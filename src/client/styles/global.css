@@ -1,0 +1,98 @@
+@import "tailwindcss";
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    text-rendering: optimizeLegibility;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.theme-darkroom {
+  color-scheme: dark;
+  background-color: #11100f;
+  color: #f3ede2;
+  font-family:
+    "Hanken Grotesk",
+    system-ui,
+    -apple-system,
+    sans-serif;
+  scrollbar-color: #3f382f #11100f;
+}
+
+.theme-darkroom ::selection {
+  background-color: #e5a243;
+  color: #15110b;
+}
+
+.theme-zine {
+  color-scheme: light;
+  background-color: #f5efe4;
+  color: #181513;
+  font-family:
+    "Albert Sans",
+    system-ui,
+    -apple-system,
+    sans-serif;
+  scrollbar-color: #c2b6a3 #f5efe4;
+}
+
+.theme-zine ::selection {
+  background-color: #7a1c24;
+  color: #fcf8f0;
+}
+
+.theme-gallery {
+  color-scheme: light;
+  background-color: #fafafa;
+  color: #111113;
+  font-family:
+    "Archivo",
+    system-ui,
+    -apple-system,
+    sans-serif;
+  scrollbar-color: #c8c8cf #fafafa;
+}
+
+.theme-gallery ::selection {
+  background-color: #111113;
+  color: #fafafa;
+}
+
+.font-display-darkroom {
+  font-family: "Bodoni Moda", Georgia, serif;
+}
+
+.font-display-zine {
+  font-family: "Bricolage Grotesque", system-ui, sans-serif;
+}
+
+.font-display-gallery {
+  font-family: "Epilogue", system-ui, sans-serif;
+}
+
+.font-mono-label {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

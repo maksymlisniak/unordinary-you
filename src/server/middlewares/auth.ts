@@ -4,7 +4,7 @@ import { createMiddleware } from "hono/factory";
 
 export type AppEnv = {
   Bindings: {
-    DB: D1Database;
+    DB?: D1Database;
     CLERK_SECRET_KEY?: string;
     CLERK_PUBLISHABLE_KEY?: string;
     CLERK_JWT_KEY?: string;

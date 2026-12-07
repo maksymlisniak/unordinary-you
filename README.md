@@ -6,7 +6,7 @@ Starter based on LinkShelf: Astro and React for the client, Hono on Cloudflare W
 - `bun run dev` starts Astro in the background. Manage it with `bun run astro dev status`, `bun run astro dev logs`, and `bun run astro dev stop`.
 - `bun run worker` starts Wrangler locally. Build the client first with `bun run build:client`; Astro proxies `/api` to the Worker on port 8787.
 - `bun run lint`, `bunx tsc --noEmit`, and `bun run prettify` check and format the project.
-- Define tables in `src/server/db/schema.ts` and use `bun run db:generate` to generate migrations. Create a separate Cloudflare D1 database and configure its binding in `wrangler.jsonc` before using it.
+- Define tables in `src/server/db/schema.ts` and use `bun run db:generate` to generate migrations. The Wrangler config includes a local D1 binding; apply migrations locally with `bunx wrangler d1 migrations apply DB --local`. Before deploying, create a Cloudflare D1 database and replace the placeholder `database_id` in `wrangler.jsonc` with its ID.
 - The `impeccable` skill from LinkShelf is available locally in `.agent/skills` (ignored by Git).
 
 No Cloudflare resources or deployment environments are configured yet.

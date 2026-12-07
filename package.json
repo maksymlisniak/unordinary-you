@@ -14,7 +14,7 @@
     "lint": "eslint \"src/**/*.{js,ts,tsx,astro}\"",
     "prettify": "prettier --plugin prettier-plugin-astro --write \"src/**/*.{js,ts,tsx,astro,css}\" \"*.{json,jsonc,js,mjs,ts}\"",
     "worker": "wrangler dev",
-    "dev": "bun run client",
+    "dev": "bun run client && bun run worker",
     "db:generate": "drizzle-kit generate",
     "test": "bun test"
   },

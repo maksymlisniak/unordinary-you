@@ -3,6 +3,13 @@
   "name": "unordinary-you",
   "main": "src/server/index.ts",
   "compatibility_date": "2026-12-05",
-  "assets": { "directory": "./dist", "binding": "ASSETS" }
-  // Add a D1 binding here after creating a database for this project.
+  "assets": { "directory": "./dist", "binding": "ASSETS" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "unordinary-you",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "src/server/db/migrations",
+    },
+  ],
 }

@@ -12,6 +12,15 @@ const requestStyles = () =>
   app.request("/api/styles", {}, { DB: testDb.database });
 
 describe("GET /api/styles", () => {
+  it("returns a service unavailable response when D1 is not configured", async () => {
+    const response = await app.request("/api/styles", {}, {});
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({
+      error: "Database is not configured",
+    });
+  });
+
   it("returns an empty list when no styles exist", async () => {
     const response = await requestStyles();
 

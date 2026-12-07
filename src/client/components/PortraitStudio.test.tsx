@@ -1,0 +1,66 @@
+import { describe, expect, it } from "bun:test";
+
+import { useTestDom } from "../../../test/dom";
+import { PRESET_PORTRAIT_STYLES } from "../../server/db/seed";
+import { FALLBACK_PUBLIC_STYLES } from "../lib/styles";
+import DarkroomLanding from "./DarkroomLanding";
+import GalleryLanding from "./GalleryLanding";
+import ZineLanding from "./ZineLanding";
+
+const dom = useTestDom();
+
+const VARIANTS = [
+  { name: "DarkroomLanding", Component: DarkroomLanding },
+  { name: "ZineLanding", Component: ZineLanding },
+  { name: "GalleryLanding", Component: GalleryLanding },
+] as const;
+
+describe("landing variants", () => {
+  for (const { name, Component } of VARIANTS) {
+    it(`${name} renders style previews and names without exposing prompts`, () => {
+      const view = dom.render(
+        <Component initialStyles={FALLBACK_PUBLIC_STYLES} />,
+      );
+
+      for (const style of PRESET_PORTRAIT_STYLES) {
+        expect(view.getAllByText(style.name).length).toBeGreaterThan(0);
+        expect(
+          view.getAllByRole("img", { name: `${style.name} style preview` })
+            .length,
+        ).toBeGreaterThan(0);
+        expect(dom.document.body.textContent).not.toContain(style.prompt);
+        expect(dom.document.body.innerHTML).not.toContain(
+          style.prompt.slice(0, 32),
+        );
+      }
+    });
+
+    it(`${name} lets the user select a style, upload a photo, and queue generation`, async () => {
+      const view = dom.render(
+        <Component initialStyles={FALLBACK_PUBLIC_STYLES} />,
+      );
+
+      const motionOption = view.getByRole("option", { name: /Motion Poetry/i });
+      dom.fireEvent.click(motionOption);
+      expect(motionOption.getAttribute("aria-selected")).toBe("true");
+
+      const fileInput = view.getByLabelText("Upload reference portrait");
+      const file = new File(["fake-image-bytes"], "my-selfie.png", {
+        type: "image/png",
+      });
+      dom.fireEvent.change(fileInput, { target: { files: [file] } });
+      expect(view.getAllByText("my-selfie.png").length).toBeGreaterThan(0);
+
+      const generateButton = view.getByRole("button", {
+        name: /Generate Motion Poetry/i,
+      });
+      dom.fireEvent.click(generateButton);
+
+      const status = view.getByRole("status");
+      expect(status.textContent).toContain("Motion Poetry");
+      for (const style of PRESET_PORTRAIT_STYLES) {
+        expect(status.textContent).not.toContain(style.prompt);
+      }
+    });
+  }
+});
