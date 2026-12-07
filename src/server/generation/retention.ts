@@ -19,7 +19,8 @@ export function generationRetention(repo: Repository, storage: Storage) {
       if (TERMINAL_STATUSES.has(row.status)) await storage.delete(row.inputKey);
       if (row.status !== "completed" || row.expiresAt === null || row.expiresAt > timestamp) return;
       if (row.outputKey) await storage.delete(row.outputKey);
-      await repo.transition(row.id, "completed", { status: "expired", outputKey: null, updatedAt: timestamp });
+      if (row.watermarkedKey) await storage.delete(row.watermarkedKey);
+      await repo.transition(row.id, "completed", { status: "expired", outputKey: null, watermarkedKey: null, updatedAt: timestamp });
     },
     async reconcile(timestamp: number) {
       for (const prefix of ["input/", "output/"]) {
@@ -33,7 +34,7 @@ export function generationRetention(repo: Repository, storage: Storage) {
               const row = await repo.get(id);
               const referenced = prefix === "input/"
                 ? row && INPUT_STATUSES.has(row.status)
-                : row?.status === "completed" && row.outputKey === object.key;
+                : row?.status === "completed" && (row.outputKey === object.key || row.watermarkedKey === object.key);
               if (!referenced) await storage.delete(object.key);
             } catch { console.error({ event: "generation_orphan_cleanup_failed" }); }
           }

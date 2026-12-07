@@ -25,6 +25,8 @@ async function setup() {
 }
 const testImage = new Uint8Array(await Bun.file(`${import.meta.dir}/../../../public/images/optimized/woman.webp`).arrayBuffer()).buffer;
 
+const testWatermark = async (_images: GenerationEnv["IMAGES"], image: ArrayBuffer) => new Uint8Array([99, ...new Uint8Array(image)]).buffer;
+
 describe("generation integration", () => {
   it("persists a job, processes a result, deletes its input and expires its output", async () => {
     const { mf, db, bucket, env, messages } = await setup();
@@ -32,18 +34,21 @@ describe("generation integration", () => {
       const id = await generationLifecycle(env).create({ userId: "integration-user", idempotencyKey: "one", styleId: 1, image: testImage, contentType: "image/webp" });
       expect(messages).toEqual([{ id }]);
       const provider: PortraitProvider = { async submit() { return "test-request"; }, async result() { return { state: "completed", image: new Uint8Array([82,73,70,70]).buffer, contentType: "image/webp" }; } };
-      expect(await generationLifecycle(env).process(id, provider)).toBe(true);
-      expect(await generationLifecycle(env).process(id, provider)).toBe(false);
+      expect(await generationLifecycle(env).process(id, provider, testWatermark)).toBe(true);
+      expect(await generationLifecycle(env).process(id, provider, testWatermark)).toBe(false);
       let row = await getDb(db).select().from(portraitGenerations).where(eq(portraitGenerations.id, id)).get();
       expect(row?.status).toBe("completed");
       expect(await bucket.get(`input/${id}`)).toBeNull();
       expect(await bucket.get(row!.outputKey!)).not.toBeNull();
+      expect(await bucket.get(row!.watermarkedKey!)).not.toBeNull();
       const outputKey = row!.outputKey!;
+      const watermarkedKey = row!.watermarkedKey!;
       await getDb(db).update(portraitGenerations).set({ expiresAt: Date.now() - 1 }).where(eq(portraitGenerations.id, id));
       await generationLifecycle(env).maintain();
       row = await getDb(db).select().from(portraitGenerations).where(eq(portraitGenerations.id, id)).get();
       expect(row?.status).toBe("expired");
       expect(await bucket.get(outputKey)).toBeNull();
+      expect(await bucket.get(watermarkedKey)).toBeNull();
     } finally { await mf.dispose(); }
   });
   it("submits only once when two queue deliveries start together", async () => {
@@ -56,11 +61,11 @@ describe("generation integration", () => {
       const entered = new Promise<void>((resolve) => { started = resolve; });
       const hold = new Promise<void>((resolve) => { release = resolve; });
       const provider: PortraitProvider = { async submit() { count++; started(); await hold; return "req-1"; }, async result() { return { state: "pending" }; } };
-      const first = lifecycle.process(id, provider);
+      const first = lifecycle.process(id, provider, testWatermark);
       await entered;
-      await lifecycle.process(id, provider);
+      await lifecycle.process(id, provider, testWatermark);
       release(); await first;
-      await lifecycle.process(id, provider);
+      await lifecycle.process(id, provider, testWatermark);
       expect(count).toBe(1);
     } finally { await mf.dispose(); }
   });
@@ -74,10 +79,10 @@ describe("generation integration", () => {
       const entered = new Promise<void>((resolve) => { started = resolve; });
       const hold = new Promise<void>((resolve) => { release = resolve; });
       const provider: PortraitProvider = { async submit() { return "req-1"; }, async result() { polls++; started(); await hold; return { state: "pending" }; } };
-      await generationLifecycle(env).process(id, provider);
-      const first = generationLifecycle(env).process(id, provider);
+      await generationLifecycle(env).process(id, provider, testWatermark);
+      const first = generationLifecycle(env).process(id, provider, testWatermark);
       await entered;
-      expect(await generationLifecycle(env).process(id, provider)).toBe(false);
+      expect(await generationLifecycle(env).process(id, provider, testWatermark)).toBe(false);
       release(); await first;
       expect(polls).toBe(1);
     } finally { await mf.dispose(); }
@@ -87,7 +92,7 @@ describe("generation integration", () => {
     try {
       const id = await generationLifecycle(env).create({ userId: "user", idempotencyKey: "rejected", styleId: 1, image: testImage, contentType: "image/webp" });
       const provider: PortraitProvider = { async submit() { throw new ProviderRejectedError(401); }, async result() { return { state: "pending" }; } };
-      await generationLifecycle(env).process(id, provider);
+      await generationLifecycle(env).process(id, provider, testWatermark);
       const row = await getDb(db).select().from(portraitGenerations).where(eq(portraitGenerations.id, id)).get();
       expect(row?.status).toBe("failed");
       expect(row?.errorCode).toBe("provider_rejected_401");
@@ -146,8 +151,8 @@ describe("generation integration", () => {
       const entered = new Promise<void>((resolve) => { started = resolve; });
       const hold = new Promise<void>((resolve) => { release = resolve; });
       const provider: PortraitProvider = { async submit() { return "req-1"; }, async result() { started(); await hold; return { state: "completed", image: new Uint8Array([1]).buffer, contentType: "image/webp" }; } };
-      await generationLifecycle(env).process(id, provider);
-      const processing = generationLifecycle(env).process(id, provider);
+      await generationLifecycle(env).process(id, provider, testWatermark);
+      const processing = generationLifecycle(env).process(id, provider, testWatermark);
       await entered;
       await getDb(db).update(portraitGenerations).set({ leaseToken: "replacement", leaseUntil: Date.now() + 120000 }).where(eq(portraitGenerations.id, id));
       release(); await processing;
@@ -211,12 +216,13 @@ describe("generation integration", () => {
       const id = await generationLifecycle(env).create({ userId: "user", idempotencyKey: "download", styleId: 1, image: testImage, contentType: "image/webp" });
       let submits = 0; let polls = 0;
       const provider: PortraitProvider = { async submit() { submits++; return "req-1"; }, async result() { if (++polls === 1) throw new Error("download failed"); return { state: "completed", image: new Uint8Array([1]).buffer, contentType: "image/webp" }; } };
-      await generationLifecycle(env).process(id, provider);
-      await expect(generationLifecycle(env).process(id, provider)).rejects.toThrow("download failed");
-      await generationLifecycle(env).process(id, provider);
+      await generationLifecycle(env).process(id, provider, testWatermark);
+      await expect(generationLifecycle(env).process(id, provider, testWatermark)).rejects.toThrow("download failed");
+      await generationLifecycle(env).process(id, provider, testWatermark);
       const row = await getDb(db).select().from(portraitGenerations).where(eq(portraitGenerations.id, id)).get();
       expect(row?.status).toBe("completed");
       expect(await bucket.get(row!.outputKey!)).not.toBeNull();
+      expect(await bucket.get(row!.watermarkedKey!)).not.toBeNull();
       expect(submits).toBe(1);
     } finally { await mf.dispose(); }
   });
@@ -277,6 +283,29 @@ describe("generation integration", () => {
     } finally { await mf.dispose(); }
   });
 
+  it("retries watermark failures without creating a second paid request or exposing an original", async () => {
+    const { mf, db, bucket, env } = await setup();
+    try {
+      const lifecycle = generationLifecycle(env);
+      const id = await lifecycle.create({ userId: "user", idempotencyKey: "watermark-failure", styleId: 1, image: testImage, contentType: "image/webp" });
+      let submits = 0;
+      const provider: PortraitProvider = { async submit() { submits++; return "req-1"; }, async result() { return { state: "completed", image: new Uint8Array([1, 2]).buffer, contentType: "image/webp" }; } };
+      await lifecycle.process(id, provider, testWatermark);
+      await expect(lifecycle.process(id, provider, async () => { throw new Error("images unavailable"); })).rejects.toThrow("images unavailable");
+      let row = await getDb(db).select().from(portraitGenerations).where(eq(portraitGenerations.id, id)).get();
+      expect(row?.status).toBe("processing");
+      expect(row?.outputKey).toBeNull();
+      expect(row?.watermarkedKey).toBeNull();
+      expect((await bucket.list({ prefix: `output/${id}/` })).objects).toHaveLength(0);
+      await lifecycle.process(id, provider, testWatermark);
+      row = await getDb(db).select().from(portraitGenerations).where(eq(portraitGenerations.id, id)).get();
+      expect(row?.status).toBe("completed");
+      expect(await bucket.get(row!.outputKey!)).not.toBeNull();
+      expect(await bucket.get(row!.watermarkedKey!)).not.toBeNull();
+      expect(submits).toBe(1);
+    } finally { await mf.dispose(); }
+  });
+
 });
 
 describe.if(process.env.RUN_PAID_FAL_TEST === "1")("paid fal end-to-end", () => {
@@ -286,14 +315,14 @@ describe.if(process.env.RUN_PAID_FAL_TEST === "1")("paid fal end-to-end", () => 
     try {
       const id = await generationLifecycle(env).create({ userId: "paid-test", idempotencyKey: crypto.randomUUID(), styleId: 1, image: testImage, contentType: "image/webp" });
       const provider = createPortraitProvider((await getDb(db).select().from(portraitGenerations).where(eq(portraitGenerations.id, id)).get())!.modelId, env);
-      await generationLifecycle(env).process(id, provider);
+      await generationLifecycle(env).process(id, provider, testWatermark);
       const deadline = Date.now() + 240000;
       while (Date.now() < deadline) {
         const row = await getDb(db).select().from(portraitGenerations).where(eq(portraitGenerations.id, id)).get();
-        if (row?.status === "completed") { expect(await bucket.get(row.outputKey!)).not.toBeNull(); expect(await bucket.get(`input/${id}`)).toBeNull(); return; }
+        if (row?.status === "completed") { expect(await bucket.get(row.outputKey!)).not.toBeNull(); expect(await bucket.get(row.watermarkedKey!)).not.toBeNull(); expect(await bucket.get(`input/${id}`)).toBeNull(); return; }
         if (row?.status !== "processing") throw new Error(`Generation ended with status ${row?.status}`);
         await Bun.sleep(5000);
-        await generationLifecycle(env).process(id, provider);
+        await generationLifecycle(env).process(id, provider, testWatermark);
       }
       throw new Error("Generation did not complete before timeout");
     } finally { await mf.dispose(); }

@@ -30,6 +30,7 @@ export const portraitGenerations = sqliteTable("portrait_generations", {
   inputKey: text("input_key").notNull(),
   inputType: text("input_type").notNull(),
   outputKey: text("output_key"),
+  watermarkedKey: text("watermarked_key"),
   providerRequestId: text("provider_request_id"),
   leaseUntil: integer("lease_until"),
   leaseToken: text("lease_token"),

@@ -1,13 +1,14 @@
-import type { D1Database, R2Bucket, Queue, MessageBatch } from "@cloudflare/workers-types";
+import type { D1Database, R2Bucket, Queue, MessageBatch, ImagesBinding } from "@cloudflare/workers-types";
 import { generationRepository } from "./repository";
 import { generationStorage, generationQueue } from "./storage";
 import { generationRetention, OUTPUT_RETENTION_MS, PROCESSING_LEASE_MS } from "./retention";
 import { createPortraitProvider, ProviderRejectedError, type PortraitProvider, type ProviderEnv } from "../providers";
 import { selectedPortraitModel } from "./config";
 import { falDailyLimit, reserveFalSubmission } from "./quota";
+import { watermarkPortrait } from "../watermark";
 import { getPortraitModel } from "../providers";
 
-export type GenerationEnv = ProviderEnv & { DB: D1Database; PORTRAITS: R2Bucket; GENERATION_QUEUE: Queue<{ id: string }>; PORTRAIT_MODEL_ID?: string; FAL_DAILY_LIMIT?: string };
+export type GenerationEnv = ProviderEnv & { DB: D1Database; PORTRAITS: R2Bucket; GENERATION_QUEUE: Queue<{ id: string }>; PORTRAIT_MODEL_ID?: string; FAL_DAILY_LIMIT?: string; IMAGES: ImagesBinding };
 const now = () => Date.now();
 
 
@@ -42,7 +43,7 @@ async function createGeneration(env: GenerationEnv, input: { userId: string; ide
   return id;
 }
 
-async function processGeneration(env: GenerationEnv, id: string, provider?: PortraitProvider): Promise<boolean> {
+async function processGeneration(env: GenerationEnv, id: string, provider?: PortraitProvider, watermark = watermarkPortrait): Promise<boolean> {
   const repo = generationRepository(env.DB); const timestamp = now();
   const row = await repo.get(id);
   if (!row || ["uploading", "completed", "failed", "expired", "unknown"].includes(row.status)) return false;
@@ -95,11 +96,14 @@ async function processGeneration(env: GenerationEnv, id: string, provider?: Port
     }
     const result = await provider.result(row.providerRequestId);
     if (result.state === "pending") return true;
-    const outputKey = `output/${id}/${token}`;
+    const preview = await watermark(env.IMAGES, result.image);
+    const outputKey = `output/${id}/${token}/original`;
+    const watermarkedKey = `output/${id}/${token}/watermarked`;
     await generationStorage(env.PORTRAITS).put(outputKey, result.image, result.contentType);
+    await generationStorage(env.PORTRAITS).put(watermarkedKey, preview, "image/webp");
     const completedAt = now();
-    const completed = await repo.transition(id, "processing", { status: "completed", outputKey, expiresAt: generationRetention(repo, generationStorage(env.PORTRAITS)).expiresAt(completedAt), leaseToken: null, leaseUntil: null, updatedAt: completedAt }, { leaseToken: token });
-    if (!completed) { await generationStorage(env.PORTRAITS).delete(outputKey); return false; }
+    const completed = await repo.transition(id, "processing", { status: "completed", outputKey, watermarkedKey, expiresAt: generationRetention(repo, generationStorage(env.PORTRAITS)).expiresAt(completedAt), leaseToken: null, leaseUntil: null, updatedAt: completedAt }, { leaseToken: token });
+    if (!completed) { await generationStorage(env.PORTRAITS).delete(outputKey); await generationStorage(env.PORTRAITS).delete(watermarkedKey); return false; }
     await generationStorage(env.PORTRAITS).delete(row.inputKey); return false;
   } finally {
     await repo.transition(id, "processing", { leaseToken: null, leaseUntil: null }, { leaseToken: token });
@@ -127,7 +131,7 @@ async function maintainGenerations(env: GenerationEnv) {
 export function generationLifecycle(env: GenerationEnv) {
   return {
     create: (input: Parameters<typeof createGeneration>[1]) => createGeneration(env, input),
-    process: (id: string, provider?: PortraitProvider) => processGeneration(env, id, provider),
+    process: (id: string, provider?: PortraitProvider, watermark?: typeof watermarkPortrait) => processGeneration(env, id, provider, watermark),
     maintain: () => maintainGenerations(env),
     async handleQueue(batch: MessageBatch<{ id: string }>) {
       for (const message of batch.messages) {
