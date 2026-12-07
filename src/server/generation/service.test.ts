@@ -1,3 +1,4 @@
+import { testImagesBinding } from "../../../test/images";
 import { describe, expect, it } from "bun:test";
 import { eq } from "drizzle-orm";
 import { useTestDatabase } from "../../../test/database";
@@ -15,7 +16,7 @@ function environment() {
     async get(key: string) { const data = objects.get(key); return data ? { async arrayBuffer() { return data; } } : null; },
     async delete(key: string) { objects.delete(key); },
   };
-  return { env: { DB: testDb.database, PORTRAITS: bucket, GENERATION_QUEUE: { async send() {} }, FAL_KEY: "test" } as unknown as GenerationEnv, objects };
+  return { env: { DB: testDb.database, PORTRAITS: bucket, IMAGES: testImagesBinding(), GENERATION_QUEUE: { async send() {} }, FAL_KEY: "test" } as unknown as GenerationEnv, objects };
 }
 
 describe("portrait generation", () => {

@@ -1,3 +1,4 @@
+import { testImagesBinding } from "../../../test/images";
 import { describe, expect, it } from "bun:test";
 import { eq } from "drizzle-orm";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
@@ -20,10 +21,10 @@ async function setup() {
   await migrate(getDb(db), { migrationsFolder: `${import.meta.dir}/../db/migrations` });
   await seedPortraitStyles(getDb(db));
   const messages: { id: string }[] = [];
-  const env = { DB: db, PORTRAITS: bucket, GENERATION_QUEUE: { async send(message: { id: string }) { messages.push(message); } }, FAL_KEY: process.env.FAL_KEY ?? process.env.FAL_API_KEY ?? "" } as unknown as GenerationEnv;
+  const env = { DB: db, PORTRAITS: bucket, IMAGES: testImagesBinding(), GENERATION_QUEUE: { async send(message: { id: string }) { messages.push(message); } }, FAL_KEY: process.env.FAL_KEY ?? process.env.FAL_API_KEY ?? "" } as unknown as GenerationEnv;
   return { mf, db, bucket, env, messages };
 }
-const testImage = new Uint8Array(await Bun.file(`${import.meta.dir}/../../../public/images/optimized/woman.webp`).arrayBuffer()).buffer;
+const testImage = new Uint8Array(await Bun.file(`${import.meta.dir}/../../../test/fixtures/reference.jpg`).arrayBuffer()).buffer;
 
 const testWatermark = async (_images: GenerationEnv["IMAGES"], image: ArrayBuffer) => new Uint8Array([99, ...new Uint8Array(image)]).buffer;
 
@@ -31,7 +32,7 @@ describe("generation integration", () => {
   it("persists a job, processes a result, deletes its input and expires its output", async () => {
     const { mf, db, bucket, env, messages } = await setup();
     try {
-      const id = await generationLifecycle(env).create({ userId: "integration-user", idempotencyKey: "one", styleId: 1, image: testImage, contentType: "image/webp" });
+      const id = await generationLifecycle(env).create({ userId: "integration-user", idempotencyKey: "one", styleId: 1, image: testImage, contentType: "image/jpeg" });
       expect(messages).toEqual([{ id }]);
       const provider: PortraitProvider = { async submit() { return "test-request"; }, async result() { return { state: "completed", image: new Uint8Array([82,73,70,70]).buffer, contentType: "image/webp" }; } };
       expect(await generationLifecycle(env).process(id, provider, testWatermark)).toBe(true);
@@ -55,7 +56,7 @@ describe("generation integration", () => {
     const { mf, env } = await setup();
     try {
       const lifecycle = generationLifecycle(env);
-      const id = await lifecycle.create({ userId: "user", idempotencyKey: "concurrent-submit", styleId: 1, image: testImage, contentType: "image/webp" });
+      const id = await lifecycle.create({ userId: "user", idempotencyKey: "concurrent-submit", styleId: 1, image: testImage, contentType: "image/jpeg" });
       let count = 0;
       let release!: () => void; let started!: () => void;
       const entered = new Promise<void>((resolve) => { started = resolve; });
@@ -72,7 +73,7 @@ describe("generation integration", () => {
   it("only one concurrent delivery polls a processing job", async () => {
     const { mf, env } = await setup();
     try {
-      const id = await generationLifecycle(env).create({ userId: "user", idempotencyKey: "race", styleId: 1, image: testImage, contentType: "image/webp" });
+      const id = await generationLifecycle(env).create({ userId: "user", idempotencyKey: "race", styleId: 1, image: testImage, contentType: "image/jpeg" });
       let polls = 0;
       let release!: () => void;
       let started!: () => void;
@@ -90,7 +91,7 @@ describe("generation integration", () => {
   it("records explicit provider rejection separately from an unknown submission", async () => {
     const { mf, db, bucket, env } = await setup();
     try {
-      const id = await generationLifecycle(env).create({ userId: "user", idempotencyKey: "rejected", styleId: 1, image: testImage, contentType: "image/webp" });
+      const id = await generationLifecycle(env).create({ userId: "user", idempotencyKey: "rejected", styleId: 1, image: testImage, contentType: "image/jpeg" });
       const provider: PortraitProvider = { async submit() { throw new ProviderRejectedError(401); }, async result() { return { state: "pending" }; } };
       await generationLifecycle(env).process(id, provider, testWatermark);
       const row = await getDb(db).select().from(portraitGenerations).where(eq(portraitGenerations.id, id)).get();
@@ -103,8 +104,8 @@ describe("generation integration", () => {
   it("continues cleanup when another job cannot be enqueued", async () => {
     const { mf, db, bucket, env } = await setup();
     try {
-      await generationLifecycle(env).create({ userId: "user", idempotencyKey: "queued", styleId: 1, image: testImage, contentType: "image/webp" });
-      const completed = await generationLifecycle(env).create({ userId: "user", idempotencyKey: "finished", styleId: 1, image: testImage, contentType: "image/webp" });
+      await generationLifecycle(env).create({ userId: "user", idempotencyKey: "queued", styleId: 1, image: testImage, contentType: "image/jpeg" });
+      const completed = await generationLifecycle(env).create({ userId: "user", idempotencyKey: "finished", styleId: 1, image: testImage, contentType: "image/jpeg" });
       const key = `output/${completed}/test`;
       await bucket.put(key, new Uint8Array([1]));
       await getDb(db).update(portraitGenerations).set({ status: "completed", outputKey: key, expiresAt: Date.now() - 1 }).where(eq(portraitGenerations.id, completed));
@@ -132,7 +133,7 @@ describe("generation integration", () => {
   it("retries input deletion after R2 fails during cleanup", async () => {
     const { mf, db, bucket, env } = await setup();
     try {
-      const id = await generationLifecycle(env).create({ userId: "user", idempotencyKey: "delete-failure", styleId: 1, image: testImage, contentType: "image/webp" });
+      const id = await generationLifecycle(env).create({ userId: "user", idempotencyKey: "delete-failure", styleId: 1, image: testImage, contentType: "image/jpeg" });
       await getDb(db).update(portraitGenerations).set({ status: "failed" }).where(eq(portraitGenerations.id, id));
       const proxied = new Proxy(bucket, { get(target, prop) { if (prop === "delete") return async () => { throw new Error("temporary R2 failure"); }; const value = Reflect.get(target, prop, target); return typeof value === "function" ? value.bind(target) : value; } });
       env.PORTRAITS = proxied;
@@ -146,7 +147,7 @@ describe("generation integration", () => {
   it("discards a late result after its processing lease has been replaced", async () => {
     const { mf, db, bucket, env } = await setup();
     try {
-      const id = await generationLifecycle(env).create({ userId: "user", idempotencyKey: "stale", styleId: 1, image: testImage, contentType: "image/webp" });
+      const id = await generationLifecycle(env).create({ userId: "user", idempotencyKey: "stale", styleId: 1, image: testImage, contentType: "image/jpeg" });
       let release!: () => void; let started!: () => void;
       const entered = new Promise<void>((resolve) => { started = resolve; });
       const hold = new Promise<void>((resolve) => { release = resolve; });
@@ -167,7 +168,7 @@ describe("generation integration", () => {
     const { mf, bucket, env } = await setup();
     const originalNow = Date.now;
     try {
-      const id = await generationLifecycle(env).create({ userId: "user", idempotencyKey: "orphans", styleId: 1, image: testImage, contentType: "image/webp" });
+      const id = await generationLifecycle(env).create({ userId: "user", idempotencyKey: "orphans", styleId: 1, image: testImage, contentType: "image/jpeg" });
       await bucket.put("output/missing/old", new Uint8Array([1]));
       Date.now = () => originalNow() + 2 * 86400000;
       await bucket.put("output/missing/recent", new Uint8Array([1]));
@@ -183,7 +184,7 @@ describe("generation integration", () => {
   it("acknowledges handled queue messages and retries transient failures", async () => {
     const { mf, env } = await setup();
     try {
-      const id = await generationLifecycle(env).create({ userId: "user", idempotencyKey: "queue-handler", styleId: 1, image: testImage, contentType: "image/webp" });
+      const id = await generationLifecycle(env).create({ userId: "user", idempotencyKey: "queue-handler", styleId: 1, image: testImage, contentType: "image/jpeg" });
       env.FAL_KEY = undefined; env.FAL_API_KEY = undefined;
       const calls: string[] = [];
       const messages = [
@@ -199,7 +200,7 @@ describe("generation integration", () => {
     const { mf, db, env } = await setup(); const originalFetch = globalThis.fetch;
     try {
       env.FAL_KEY = "test";
-      const id = await generationLifecycle(env).create({ userId: "user", idempotencyKey: "model", styleId: 1, image: testImage, contentType: "image/webp" });
+      const id = await generationLifecycle(env).create({ userId: "user", idempotencyKey: "model", styleId: 1, image: testImage, contentType: "image/jpeg" });
       env.PORTRAIT_MODEL_ID = "no-longer-valid";
       let endpoint = "";
       globalThis.fetch = (async (input: string | URL | Request) => { endpoint = String(input); return Response.json({ request_id: "req-123" }); }) as unknown as typeof fetch;
@@ -213,7 +214,7 @@ describe("generation integration", () => {
   it("retries a failed result download without resubmitting to the provider", async () => {
     const { mf, db, env, bucket } = await setup();
     try {
-      const id = await generationLifecycle(env).create({ userId: "user", idempotencyKey: "download", styleId: 1, image: testImage, contentType: "image/webp" });
+      const id = await generationLifecycle(env).create({ userId: "user", idempotencyKey: "download", styleId: 1, image: testImage, contentType: "image/jpeg" });
       let submits = 0; let polls = 0;
       const provider: PortraitProvider = { async submit() { submits++; return "req-1"; }, async result() { if (++polls === 1) throw new Error("download failed"); return { state: "completed", image: new Uint8Array([1]).buffer, contentType: "image/webp" }; } };
       await generationLifecycle(env).process(id, provider, testWatermark);
@@ -231,7 +232,7 @@ describe("generation integration", () => {
     const { mf, db, bucket, env } = await setup();
     try {
       const lifecycle = generationLifecycle(env);
-      const id = await lifecycle.create({ userId: "user", idempotencyKey: "retention-boundary", styleId: 1, image: testImage, contentType: "image/webp" });
+      const id = await lifecycle.create({ userId: "user", idempotencyKey: "retention-boundary", styleId: 1, image: testImage, contentType: "image/jpeg" });
       const outputKey = `output/${id}/test`;
       await bucket.put(outputKey, new Uint8Array([1]));
       const retention = generationRetention(generationRepository(db), generationStorage(bucket));
@@ -253,8 +254,8 @@ describe("generation integration", () => {
     try {
       env.FAL_DAILY_LIMIT = "1";
       const lifecycle = generationLifecycle(env);
-      const first = await lifecycle.create({ userId: "user-a", idempotencyKey: "one", styleId: 1, image: testImage, contentType: "image/webp" });
-      const second = await lifecycle.create({ userId: "user-b", idempotencyKey: "two", styleId: 1, image: testImage, contentType: "image/webp" });
+      const first = await lifecycle.create({ userId: "user-a", idempotencyKey: "one", styleId: 1, image: testImage, contentType: "image/jpeg" });
+      const second = await lifecycle.create({ userId: "user-b", idempotencyKey: "two", styleId: 1, image: testImage, contentType: "image/jpeg" });
       let calls = 0;
       const provider: PortraitProvider = { async submit() { calls++; return "req-1"; }, async result() { return { state: "pending" }; } };
       await lifecycle.process(first, provider);
@@ -287,7 +288,7 @@ describe("generation integration", () => {
     const { mf, db, bucket, env } = await setup();
     try {
       const lifecycle = generationLifecycle(env);
-      const id = await lifecycle.create({ userId: "user", idempotencyKey: "watermark-failure", styleId: 1, image: testImage, contentType: "image/webp" });
+      const id = await lifecycle.create({ userId: "user", idempotencyKey: "watermark-failure", styleId: 1, image: testImage, contentType: "image/jpeg" });
       let submits = 0;
       const provider: PortraitProvider = { async submit() { submits++; return "req-1"; }, async result() { return { state: "completed", image: new Uint8Array([1, 2]).buffer, contentType: "image/webp" }; } };
       await lifecycle.process(id, provider, testWatermark);
@@ -306,6 +307,34 @@ describe("generation integration", () => {
     } finally { await mf.dispose(); }
   });
 
+  it("does not enqueue or reserve a paid request when image conversion fails", async () => {
+    const { mf, db, env, messages, bucket } = await setup();
+    try {
+      env.IMAGES = { input() { throw new Error("images unavailable"); } } as unknown as GenerationEnv["IMAGES"];
+      await expect(generationLifecycle(env).create({ userId: "user", idempotencyKey: "image-fail", styleId: 1, image: testImage, contentType: "image/jpeg" })).rejects.toThrow("images unavailable");
+      const rows = await getDb(db).select().from(portraitGenerations);
+      expect(rows[0].status).toBe("failed");
+      expect(messages).toHaveLength(0);
+      expect(await bucket.get(rows[0].inputKey)).toBeNull();
+      const quota = await db.prepare("SELECT COUNT(*) AS count FROM fal_daily_usage").first<{ count: number }>();
+      expect(quota?.count).toBe(0);
+    } finally { await mf.dispose(); }
+  });
+  it("stores and sends the model's prepared image format", async () => {
+    const { mf, db, env, bucket } = await setup();
+    try {
+      const lifecycle = generationLifecycle(env);
+      const id = await lifecycle.create({ userId: "user", idempotencyKey: "image-format", styleId: 1, image: testImage, contentType: "image/png" });
+      const row = await getDb(db).select().from(portraitGenerations).where(eq(portraitGenerations.id, id)).get();
+      expect(row?.inputType).toBe("image/jpeg");
+      expect((await bucket.get(row!.inputKey))?.httpMetadata?.contentType).toBe("image/jpeg");
+      let received = "";
+      const provider: PortraitProvider = { async submit(input) { received = input.contentType; return "req-1"; }, async result() { return { state: "pending" }; } };
+      await lifecycle.process(id, provider, testWatermark);
+      expect(received).toBe("image/jpeg");
+    } finally { await mf.dispose(); }
+  });
+
 });
 
 describe.if(process.env.RUN_PAID_FAL_TEST === "1")("paid fal end-to-end", () => {
@@ -313,7 +342,7 @@ describe.if(process.env.RUN_PAID_FAL_TEST === "1")("paid fal end-to-end", () => 
     if (!process.env.FAL_KEY && !process.env.FAL_API_KEY) throw new Error("FAL_KEY or FAL_API_KEY is required");
     const { mf, db, bucket, env } = await setup();
     try {
-      const id = await generationLifecycle(env).create({ userId: "paid-test", idempotencyKey: crypto.randomUUID(), styleId: 1, image: testImage, contentType: "image/webp" });
+      const id = await generationLifecycle(env).create({ userId: "paid-test", idempotencyKey: crypto.randomUUID(), styleId: 1, image: testImage, contentType: "image/jpeg" });
       const provider = createPortraitProvider((await getDb(db).select().from(portraitGenerations).where(eq(portraitGenerations.id, id)).get())!.modelId, env);
       await generationLifecycle(env).process(id, provider, testWatermark);
       const deadline = Date.now() + 240000;

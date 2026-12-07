@@ -5,6 +5,7 @@ export const falModels = {
     name: "GPT Image 2.5 Flare (Low)",
     provider: "fal",
     operation: "image-edit",
+    inputImage: { format: "image/jpeg", maxWidth: 1024, maxHeight: 1024, quality: 82 },
     providerModel: "openai/gpt-image-2.5/flare/edit",
     requestNamespace: "openai/gpt-image-2.5",
     quality: "low",

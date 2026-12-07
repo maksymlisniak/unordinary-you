@@ -27,7 +27,7 @@ The website loads styles from D1 through the Worker. If the style catalogue is u
 
 The backend queues portrait generation using fal's GPT Image 2.5 Flare at low quality. It is designed to support other models and providers. The selected model is retained with each job.
 
-The input photo is kept privately in R2 during processing and deleted after completion or a terminal failure. The generated portrait and a version with an Unordinary You watermark are stored privately for approximately 24 hours, then scheduled for deletion. Scheduled cleanup can be delayed by failures. fal also processes the input and may retain data according to its own policies.
+Before generation, Cloudflare Images prepares the reference photo using the selected model’s supported format and size: the current model uses JPEG up to 1024 × 1024 pixels without cropping or enlarging. Reducing dimensions can reduce image-token usage; JPEG compression reduces transfer size but does not by itself guarantee fewer tokens. The prepared input is kept privately in R2 during processing and deleted after completion or a terminal failure. The generated portrait and a version with an Unordinary You watermark are stored privately for approximately 24 hours, then scheduled for deletion. Scheduled cleanup can be delayed by failures. fal also processes the input and may retain data according to its own policies.
 
 A scheduled task recovers pending work and cleans up unused objects. If a submission outcome is uncertain, it is not automatically sent again, avoiding a possible duplicate charge. The site does not yet expose generation or portrait viewing endpoints.
 
@@ -40,7 +40,7 @@ A scheduled task recovers pending work and cleans up unused objects. If a submis
 | Generated portraits | Original and watermarked version retained for approximately 24 hours |
 | Recovery and cleanup | Scheduled every five minutes; completion and deletion can be delayed by failures |
 
-Rejected and uncertain submissions count toward the fal limit; already submitted requests can still finish when the limit is set to zero. The D1 limit cannot control other applications or environments using the same fal key without sharing that database and configuration. fal generation and Cloudflare Images transformations may incur charges.
+Rejected and uncertain submissions count toward the fal limit; already submitted requests can still finish when the limit is set to zero. The D1 limit cannot control other applications or environments using the same fal key without sharing that database and configuration. fal generation and Cloudflare Images transformations, including reference preparation and watermarking, may incur charges.
 
 ## API
 

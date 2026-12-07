@@ -5,6 +5,7 @@ import { generationRetention, OUTPUT_RETENTION_MS, PROCESSING_LEASE_MS } from ".
 import { createPortraitProvider, ProviderRejectedError, type PortraitProvider, type ProviderEnv } from "../providers";
 import { selectedPortraitModel } from "./config";
 import { falDailyLimit, reserveFalSubmission } from "./quota";
+import { prepareReferenceImage } from "../image-processing/reference";
 import { watermarkPortrait } from "../watermark";
 import { getPortraitModel } from "../providers";
 
@@ -25,14 +26,15 @@ async function createGeneration(env: GenerationEnv, input: { userId: string; ide
   if (!style) throw new Error("style_not_found");
   const id = crypto.randomUUID(); const inputKey = `input/${id}`; const timestamp = now();
   try {
-    await repo.insert({ id, userId: input.userId, idempotencyKey: key, styleId: input.styleId, modelId: model.id, status: "uploading", inputKey, inputType: input.contentType, createdAt: timestamp, updatedAt: timestamp });
+    await repo.insert({ id, userId: input.userId, idempotencyKey: key, styleId: input.styleId, modelId: model.id, status: "uploading", inputKey, inputType: model.inputImage.format, createdAt: timestamp, updatedAt: timestamp });
   } catch (error) {
     const duplicate = await repo.findByKey(key);
     if (duplicate) return duplicate.id;
     throw error;
   }
   try {
-    await generationStorage(env.PORTRAITS).put(inputKey, input.image, input.contentType);
+    const prepared = await prepareReferenceImage(env.IMAGES, input.image, model.inputImage);
+    await generationStorage(env.PORTRAITS).put(inputKey, prepared.image, prepared.contentType);
     const updated = await repo.transition(id, "uploading", { status: "queued", updatedAt: now() });
     if (!updated) { await generationStorage(env.PORTRAITS).delete(inputKey); throw new Error("upload_expired"); }
   } catch (error) {
