@@ -4,7 +4,6 @@ import type { PublicStyle } from "../lib/styles";
 import { usePortraitStudio } from "../lib/usePortraitStudio";
 import { AuthAction } from "./AuthAction";
 import { StyleArtwork } from "./StyleArtwork";
-import { VariantSwitcher } from "./VariantSwitcher";
 
 export default function DarkroomLanding({
   initialStyles,
@@ -25,7 +24,6 @@ export default function DarkroomLanding({
           <span>Unordinary You</span>
         </a>
         <div className="flex items-center gap-3">
-          <VariantSwitcher active="darkroom" tone="dark" />
           <AuthAction buttonClassName="rounded-full border border-[#3a332b] px-4 py-1.5 text-xs font-medium text-[#f3ede2] transition-colors hover:border-[#e5a243] hover:text-[#e5a243] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e5a243]" />
         </div>
       </header>

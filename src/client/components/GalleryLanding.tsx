@@ -4,7 +4,6 @@ import type { PublicStyle } from "../lib/styles";
 import { usePortraitStudio } from "../lib/usePortraitStudio";
 import { AuthAction } from "./AuthAction";
 import { StyleArtwork } from "./StyleArtwork";
-import { VariantSwitcher } from "./VariantSwitcher";
 
 export default function GalleryLanding({
   initialStyles,
@@ -24,7 +23,6 @@ export default function GalleryLanding({
           Unordinary You
         </a>
         <div className="flex items-center gap-3">
-          <VariantSwitcher active="gallery" tone="light" />
           <AuthAction buttonClassName="rounded-full border border-[#d6d6dc] bg-white px-4 py-1.5 text-xs font-medium text-[#111113] transition-colors hover:border-[#111113] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#111113]" />
         </div>
       </header>

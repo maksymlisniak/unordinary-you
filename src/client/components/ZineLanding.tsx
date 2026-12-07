@@ -1,10 +1,10 @@
-import { ArrowUpRight, Check, RotateCcw, Upload } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowUpRight, RotateCcw, Upload } from "lucide-react";
 
 import type { PublicStyle } from "../lib/styles";
 import { usePortraitStudio } from "../lib/usePortraitStudio";
 import { AuthAction } from "./AuthAction";
 import { StyleArtwork } from "./StyleArtwork";
-import { VariantSwitcher } from "./VariantSwitcher";
 
 export default function ZineLanding({
   initialStyles,
@@ -13,18 +13,31 @@ export default function ZineLanding({
 }) {
   const studio = usePortraitStudio(initialStyles);
   const selected = studio.selectedStyle;
+  const previewRef = useRef<HTMLElement>(null);
+  const [subjects, setSubjects] = useState<Record<string, "man" | "woman">>({});
+  useEffect(() => {
+    setSubjects((previous) => {
+      const next = { ...previous };
+      for (const style of studio.styles) {
+        if (!next[style.slug]) next[style.slug] = Math.random() < 0.5 ? "man" : "woman";
+      }
+      return next;
+    });
+  }, [studio.styles]);
+  const subject = (slug: string) => subjects[slug] ?? "woman";
+  const artwork = (slug: string) => `/images/optimized/${subject(slug)}-${slug}.webp`;
+
 
   return (
     <div className="min-h-screen bg-[#f5efe4] text-[#181513]">
       <header className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 border-b border-[#181513]/18 px-5 py-4 sm:px-8">
         <a
-          href="/zine"
+          href="/"
           className="font-display-zine text-lg font-extrabold tracking-tight text-[#181513] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#7a1c24]"
         >
           Unordinary You
         </a>
         <div className="flex items-center gap-3">
-          <VariantSwitcher active="zine" tone="light" />
           <AuthAction buttonClassName="border border-[#181513] bg-transparent px-3.5 py-1.5 text-xs font-semibold text-[#181513] transition-colors hover:bg-[#181513] hover:text-[#fcf8f0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7a1c24]" />
         </div>
       </header>
@@ -41,85 +54,67 @@ export default function ZineLanding({
           </p>
         </section>
 
-        <section className="grid border-b border-[#181513]/18 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.2fr)_minmax(0,0.95fr)] lg:divide-x lg:divide-[#181513]/18">
-          <div className="min-w-0 py-6 lg:pr-6">
-            <div className="mb-3 flex items-baseline justify-between">
-              <h2 className="font-display-zine text-sm font-bold uppercase tracking-wider text-[#524a42]">
-                Style index
-              </h2>
-              <span className="font-mono-label tabular-nums text-xs text-[#524a42]">
-                {studio.styles.length} styles
-              </span>
-            </div>
-
-            {studio.styles.length === 0 ? (
-              <p className="py-6 text-sm text-[#524a42]">
-                No portrait styles available yet.
-              </p>
-            ) : (
-              <div
-                role="listbox"
-                aria-label="Portrait styles"
-                className="divide-y divide-[#181513]/12 border-y border-[#181513]/12"
-              >
-                {studio.styles.map((style) => {
-                  const isSelected = style.slug === selected?.slug;
-                  return (
-                    <button
-                      key={style.slug}
-                      type="button"
-                      role="option"
-                      aria-selected={isSelected}
-                      onClick={() => studio.selectStyle(style.slug)}
-                      className={`flex w-full min-w-0 items-center gap-3.5 px-2.5 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#7a1c24] ${
-                        isSelected
-                          ? "bg-[#7a1c24] text-[#fcf8f0]"
-                          : "hover:bg-[#ebe2d2]"
-                      }`}
-                    >
-                      <div className="h-12 w-12 shrink-0 overflow-hidden border border-[#181513]/20 bg-[#fcf8f0]">
-                        <StyleArtwork
-                          slug={style.slug}
-                          name={style.name}
-                          imageUrl={style.imageUrl}
-                        />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-display-zine text-base font-bold">
-                          {style.name}
-                        </p>
-                        <p
-                          className={`truncate text-xs ${
-                            isSelected ? "text-[#f2dce0]" : "text-[#524a42]"
-                          }`}
-                        >
-                          {style.description}
-                        </p>
-                      </div>
-                      {isSelected && (
-                        <Check
-                          className="h-4 w-4 shrink-0 text-[#fcf8f0]"
-                          aria-hidden="true"
-                        />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+        <section className="border-b border-[#181513]/18 py-8">
+          <div className="mb-6 flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="font-display-zine text-2xl font-extrabold text-[#181513]">
+              Choose your style
+            </h2>
+            <span className="text-xs font-medium text-[#524a42]">
+              Select an edition to preview it below
+            </span>
           </div>
-
-          <div className="min-w-0 border-t border-[#181513]/18 py-6 lg:border-t-0 lg:px-7">
+          <div className="grid gap-3 pb-3 lg:grid-cols-5 lg:gap-4">
+            {studio.styles.map((style) => {
+              const isSelected = style.slug === selected?.slug;
+              return (
+                <button
+                  key={style.slug}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => {
+                    studio.selectStyle(style.slug);
+                    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+                    previewRef.current?.scrollIntoView({ behavior: reduceMotion ? "instant" : "smooth", block: "start" });
+                  }}
+                  className={`flex w-full min-w-0 flex-col items-stretch border p-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7a1c24] ${
+                    isSelected
+                      ? "border-[#7a1c24] bg-[#fcf8f0]"
+                      : "border-[#181513]/15 bg-[#fcf8f0]/70 hover:border-[#181513]/40"
+                  }`}
+                >
+                  <div className="aspect-square w-full overflow-hidden border border-[#181513]/10">
+                    <StyleArtwork
+                      slug={style.slug}
+                      name={style.name}
+                      imageUrl={artwork(style.slug)}
+                    />
+                  </div>
+                  <div className="min-w-0">
+                  <p className="mt-3 font-display-zine text-sm font-bold text-[#181513]">
+                    {style.name}
+                  </p>
+                  <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[#524a42]">
+                    {style.description}
+                  </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+        <section ref={previewRef} className="scroll-mt-4 grid border-b border-[#181513]/18 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,0.7fr)] lg:divide-x lg:divide-[#181513]/18">
+          <div className="flex min-w-0 flex-col justify-center py-6 lg:pr-7">
             {selected ? (
               <div className="flex flex-col gap-4">
-                <div className="aspect-square w-full overflow-hidden border border-[#181513]/22 bg-[#fcf8f0] p-2">
-                  <div className="h-full w-full overflow-hidden">
+                <div className="grid grid-cols-2 gap-2">
+                  <figure><img src={`/images/optimized/${subject(selected.slug)}.webp`} alt="Reference portrait before transformation" className="aspect-square w-full object-cover" /><figcaption className="mt-1 text-xs uppercase">Before</figcaption></figure>
+                  <figure><div className="aspect-square w-full overflow-hidden">
                     <StyleArtwork
                       slug={selected.slug}
                       name={selected.name}
-                      imageUrl={selected.imageUrl}
+                      imageUrl={artwork(selected.slug)}
                     />
-                  </div>
+                  </div><figcaption className="mt-1 text-xs uppercase">After</figcaption></figure>
                 </div>
                 <div className="flex items-start justify-between gap-4">
                   <div className="min-w-0">
@@ -161,36 +156,36 @@ export default function ZineLanding({
                   className="sr-only"
                   aria-label="Upload reference portrait"
                 />
-                <div className="aspect-[4/3] w-full overflow-hidden border border-[#181513]/15 bg-[#efe6d6]">
-                  <img
-                    src={studio.photoSrc}
-                    alt="Selected reference portrait"
-                    className="h-full w-full object-cover"
-                  />
-                </div>
-                <div className="mt-3 flex items-center justify-between gap-2">
-                  <p className="min-w-0 truncate text-xs font-medium text-[#524a42]">
-                    {studio.photoLabel}
-                  </p>
-                  <div className="flex shrink-0 items-center gap-2">
-                    {studio.isCustomPhoto && (
-                      <button
-                        type="button"
-                        onClick={studio.resetPhoto}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-[#524a42] underline underline-offset-4 hover:text-[#181513] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7a1c24]"
-                      >
-                        <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                        <span>Reset</span>
-                      </button>
-                    )}
+                <div className="bg-[#fffdf8] p-3 pb-5 shadow-[0_6px_18px_rgba(24,21,19,0.12)]">
+                  {studio.isCustomPhoto ? (
+                    <img
+                      src={studio.photoSrc}
+                      alt="Your uploaded reference portrait"
+                      className="aspect-square w-full object-cover"
+                    />
+                  ) : (
                     <button
                       type="button"
                       onClick={studio.openFilePicker}
-                      className="inline-flex items-center gap-1.5 border border-[#181513]/30 bg-[#f5efe4] px-2.5 py-1 text-xs font-semibold text-[#181513] transition-colors hover:border-[#7a1c24] hover:text-[#7a1c24] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7a1c24]"
+                      className="flex aspect-square w-full flex-col items-center justify-center gap-3 border border-dashed border-[#9d8e7c] bg-[#efe6d6] p-5 text-center text-[#524a42] transition-colors hover:bg-[#e9ddcc] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7a1c24]"
                     >
-                      <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Replace</span>
+                      <Upload className="h-7 w-7 text-[#7a1c24]" aria-hidden="true" />
+                      <span className="font-display-zine text-lg font-bold text-[#181513]">Add your photo</span>
+                      <span className="text-xs leading-relaxed">Choose a portrait or drag it here</span>
                     </button>
+                  )}
+                  <div className="mt-4 flex min-h-8 items-center justify-between gap-2">
+                    <p className="min-w-0 truncate text-xs font-medium text-[#524a42]">
+                      {studio.isCustomPhoto ? studio.photoLabel : "Your portrait starts here"}
+                    </p>
+                    {studio.isCustomPhoto && (
+                      <div className="flex shrink-0 items-center gap-2">
+                        <button type="button" onClick={studio.resetPhoto} className="inline-flex items-center gap-1 text-xs font-medium text-[#524a42] underline underline-offset-4 hover:text-[#181513] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7a1c24]">
+                          <RotateCcw className="h-3 w-3" aria-hidden="true" /> Remove
+                        </button>
+                        <button type="button" onClick={studio.openFilePicker} className="border border-[#181513]/30 px-2.5 py-1 text-xs font-semibold hover:border-[#7a1c24] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7a1c24]">Replace</button>
+                      </div>
+                    )}
                   </div>
                 </div>
                 {studio.uploadError && (
@@ -230,10 +225,10 @@ export default function ZineLanding({
                 ) : (
                   <button
                     type="button"
-                    onClick={studio.startGeneration}
+                    onClick={studio.isCustomPhoto ? studio.startGeneration : studio.openFilePicker}
                     className="flex w-full items-center justify-between bg-[#7a1c24] px-5 py-4 text-sm font-bold text-[#fcf8f0] transition-colors hover:bg-[#61151c] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7a1c24]"
                   >
-                    <span>Generate {selected.name}</span>
+                    <span>{studio.isCustomPhoto ? `Generate ${selected.name}` : "Upload a photo to begin"}</span>
                     <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
                   </button>
                 )}
@@ -242,47 +237,6 @@ export default function ZineLanding({
           </div>
         </section>
 
-        <section className="pt-12">
-          <div className="mb-6 flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="font-display-zine text-2xl font-extrabold text-[#181513]">
-              Complete specimen sheet
-            </h2>
-            <span className="text-xs font-medium text-[#524a42]">
-              Click any plate to load it on the press
-            </span>
-          </div>
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-5">
-            {studio.styles.map((style) => {
-              const isSelected = style.slug === selected?.slug;
-              return (
-                <button
-                  key={style.slug}
-                  type="button"
-                  onClick={() => studio.selectStyle(style.slug)}
-                  className={`flex min-w-0 flex-col border p-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7a1c24] ${
-                    isSelected
-                      ? "border-[#7a1c24] bg-[#fcf8f0]"
-                      : "border-[#181513]/15 bg-[#fcf8f0]/70 hover:border-[#181513]/40"
-                  }`}
-                >
-                  <div className="aspect-square w-full overflow-hidden border border-[#181513]/10">
-                    <StyleArtwork
-                      slug={style.slug}
-                      name={style.name}
-                      imageUrl={style.imageUrl}
-                    />
-                  </div>
-                  <p className="mt-3 font-display-zine text-sm font-bold text-[#181513]">
-                    {style.name}
-                  </p>
-                  <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[#524a42]">
-                    {style.description}
-                  </p>
-                </button>
-              );
-            })}
-          </div>
-        </section>
       </main>
     </div>
   );

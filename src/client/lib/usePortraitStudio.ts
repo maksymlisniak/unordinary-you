@@ -6,7 +6,7 @@ import {
   type DragEvent,
 } from "react";
 
-import samplePortrait from "../../images/woman.png";
+
 import {
   FALLBACK_PUBLIC_STYLES,
   toPublicStyle,
@@ -32,8 +32,7 @@ export function usePortraitStudio(initialStyles?: ReadonlyArray<PublicStyle>) {
     return (initialStyles?.[0] ?? FALLBACK_PUBLIC_STYLES[0])?.slug ?? "";
   });
 
-  const sampleSrc =
-    typeof samplePortrait === "string" ? samplePortrait : samplePortrait.src;
+  const sampleSrc = "/images/optimized/woman.webp";
   const [photoSrc, setPhotoSrc] = useState<string>(sampleSrc);
   const [photoLabel, setPhotoLabel] = useState<string>("Sample reference");
   const [isCustomPhoto, setIsCustomPhoto] = useState<boolean>(false);

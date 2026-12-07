@@ -25,7 +25,7 @@ describe("landing variants", () => {
       for (const style of PRESET_PORTRAIT_STYLES) {
         expect(view.getAllByText(style.name).length).toBeGreaterThan(0);
         expect(
-          view.getAllByRole("img", { name: `${style.name} style preview` })
+          view.getAllByRole("img", { name: name === "ZineLanding" ? `${style.name} portrait style sample` : `${style.name} style preview` })
             .length,
         ).toBeGreaterThan(0);
         expect(dom.document.body.textContent).not.toContain(style.prompt);
@@ -40,9 +40,11 @@ describe("landing variants", () => {
         <Component initialStyles={FALLBACK_PUBLIC_STYLES} />,
       );
 
-      const motionOption = view.getByRole("option", { name: /Motion Poetry/i });
+      const motionOption = name === "ZineLanding"
+        ? view.getByRole("button", { name: /Motion Poetry/i })
+        : view.getByRole("option", { name: /Motion Poetry/i });
       dom.fireEvent.click(motionOption);
-      expect(motionOption.getAttribute("aria-selected")).toBe("true");
+      expect(motionOption.getAttribute(name === "ZineLanding" ? "aria-pressed" : "aria-selected")).toBe("true");
 
       const fileInput = view.getByLabelText("Upload reference portrait");
       const file = new File(["fake-image-bytes"], "my-selfie.png", {
