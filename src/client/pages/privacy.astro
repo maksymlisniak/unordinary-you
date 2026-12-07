@@ -1,0 +1,14 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+---
+<BaseLayout themeClass="theme-zine" title="Privacy — Unordinary You" description="How the current Unordinary You preview handles information.">
+  <main class="mx-auto min-h-[65vh] max-w-3xl px-5 py-16 text-[#181513] sm:px-8">
+    <a href="/" class="text-sm font-semibold text-[#7a1c24] underline underline-offset-4">← Back to the studio</a>
+    <h1 class="font-display-zine mt-8 text-5xl font-extrabold tracking-tight">Privacy</h1>
+    <div class="mt-8 space-y-8 text-base leading-relaxed text-[#524a42]">
+      <section><h2 class="font-display-zine mb-3 text-xl font-bold text-[#181513]">Your photo</h2><p>In the current preview, the photo you select is displayed locally in your browser. The generation flow is not connected, and the photo is not uploaded by the studio.</p></section>
+      <section><h2 class="font-display-zine mb-3 text-xl font-bold text-[#181513]">Sign-in and hosting</h2><p>Clerk provides sign-in when configured, and Cloudflare hosts the application. These providers process information needed to deliver their services under their own privacy policies. Your browser also requests fonts from Google Fonts.</p></section>
+      <section><h2 class="font-display-zine mb-3 text-xl font-bold text-[#181513]">As the studio develops</h2><p>Portrait generation is not available yet. This page will need to be updated when photo upload and generation are introduced.</p></section>
+    </div>
+  </main>
+</BaseLayout>
