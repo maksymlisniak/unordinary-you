@@ -8,7 +8,6 @@ import {
 
 
 import {
-  FALLBACK_PUBLIC_STYLES,
   toPublicStyle,
   type PublicStyle,
 } from "./styles";
@@ -21,15 +20,16 @@ export type GenerationState =
 
 export function usePortraitStudio(initialStyles?: ReadonlyArray<PublicStyle>) {
   const [styles, setStyles] = useState<PublicStyle[]>(() =>
-    initialStyles ? [...initialStyles] : [...FALLBACK_PUBLIC_STYLES],
+    initialStyles ? [...initialStyles] : [],
   );
   const [isLoadingStyles, setIsLoadingStyles] = useState(!initialStyles);
+  const [stylesError, setStylesError] = useState(false);
   const [selectedSlug, setSelectedSlug] = useState<string>(() => {
     if (typeof window !== "undefined") {
       const fromUrl = new URLSearchParams(window.location.search).get("style");
       if (fromUrl) return fromUrl;
     }
-    return (initialStyles?.[0] ?? FALLBACK_PUBLIC_STYLES[0])?.slug ?? "";
+    return initialStyles?.[0]?.slug ?? "";
   });
 
   const sampleSrc = "/images/optimized/woman.webp";
@@ -53,11 +53,11 @@ export function usePortraitStudio(initialStyles?: ReadonlyArray<PublicStyle>) {
         const response = await fetch("/api/styles", {
           signal: controller.signal,
         });
-        if (!response.ok) return;
+        if (!response.ok) throw new Error("styles_unavailable");
         const data = (await response.json()) as {
           items?: Array<Record<string, unknown>>;
         };
-        if (!Array.isArray(data.items)) return;
+        if (!Array.isArray(data.items)) throw new Error("invalid_styles_response");
         const sanitized = data.items.map(toPublicStyle);
         setStyles(sanitized);
         setSelectedSlug((prev) =>
@@ -69,7 +69,7 @@ export function usePortraitStudio(initialStyles?: ReadonlyArray<PublicStyle>) {
         if (error instanceof DOMException && error.name === "AbortError") {
           return;
         }
-        // Keep the prompt-free fallback catalog when the local worker DB is not running.
+        setStylesError(true);
       } finally {
         if (!controller.signal.aborted) setIsLoadingStyles(false);
       }
@@ -171,6 +171,7 @@ export function usePortraitStudio(initialStyles?: ReadonlyArray<PublicStyle>) {
   return {
     styles,
     isLoadingStyles,
+    stylesError,
     selectedStyle,
     selectStyle,
     photoSrc,

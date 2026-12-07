@@ -16,7 +16,9 @@
     "worker": "wrangler dev",
     "dev": "bun run client && bun run worker",
     "db:generate": "drizzle-kit generate",
-    "test": "bun test"
+    "test": "bun test",
+    "db:seed:generate": "bun run scripts/generate-style-seed.ts",
+    "check:client-privacy": "bun run scripts/check-client-privacy.ts"
   },
   "dependencies": {
     "@astrojs/react": "^7.1.9",

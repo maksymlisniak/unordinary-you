@@ -63,6 +63,9 @@ export default function ZineLanding({
               Select an edition to preview it below
             </span>
           </div>
+          {studio.isLoadingStyles && <p role="status" className="py-4 text-sm text-[#524a42]">Loading styles…</p>}
+          {studio.stylesError && <p role="alert" className="py-4 text-sm text-[#7a1c24]">Styles are temporarily unavailable. Please try again later.</p>}
+          {!studio.isLoadingStyles && !studio.stylesError && studio.styles.length === 0 && <p className="py-4 text-sm text-[#524a42]">No portrait styles available yet.</p>}
           <div className="grid gap-3 pb-3 lg:grid-cols-5 lg:gap-4">
             {studio.styles.map((style) => {
               const isSelected = style.slug === selected?.slug;

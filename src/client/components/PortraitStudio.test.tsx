@@ -2,12 +2,13 @@ import { describe, expect, it } from "bun:test";
 
 import { useTestDom } from "../../../test/dom";
 import { PRESET_PORTRAIT_STYLES } from "../../server/db/seed";
-import { FALLBACK_PUBLIC_STYLES } from "../lib/styles";
+import { PUBLIC_STYLE_CATALOG } from "../../server/db/style-catalog";
 import DarkroomLanding from "./DarkroomLanding";
 import GalleryLanding from "./GalleryLanding";
 import ZineLanding from "./ZineLanding";
 
 const dom = useTestDom();
+const testStyles = PUBLIC_STYLE_CATALOG.map((style, index) => ({ ...style, id: index + 1 }));
 
 const VARIANTS = [
   { name: "DarkroomLanding", Component: DarkroomLanding },
@@ -19,7 +20,7 @@ describe("landing variants", () => {
   for (const { name, Component } of VARIANTS) {
     it(`${name} renders style previews and names without exposing prompts`, () => {
       const view = dom.render(
-        <Component initialStyles={FALLBACK_PUBLIC_STYLES} />,
+        <Component initialStyles={testStyles} />,
       );
 
       for (const style of PRESET_PORTRAIT_STYLES) {
@@ -37,7 +38,7 @@ describe("landing variants", () => {
 
     it(`${name} lets the user select a style, upload a photo, and queue generation`, async () => {
       const view = dom.render(
-        <Component initialStyles={FALLBACK_PUBLIC_STYLES} />,
+        <Component initialStyles={testStyles} />,
       );
 
       const motionOption = name === "ZineLanding"
@@ -65,4 +66,25 @@ describe("landing variants", () => {
       }
     });
   }
+});
+
+describe("style catalog loading", () => {
+  it("loads styles from the API", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () => Response.json({ items: testStyles })) as unknown as typeof fetch;
+    try {
+      const view = dom.render(<ZineLanding />);
+      expect(await view.findByRole("button", { name: /Paper Identity/i })).toBeDefined();
+    } finally { globalThis.fetch = originalFetch; }
+  });
+
+  it("reports an unavailable catalog without displaying fallback styles", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(null, { status: 503 })) as unknown as typeof fetch;
+    try {
+      const view = dom.render(<ZineLanding />);
+      expect((await view.findByRole("alert")).textContent).toContain("Styles are temporarily unavailable");
+      expect(view.queryByRole("button", { name: /Paper Identity/i })).toBeNull();
+    } finally { globalThis.fetch = originalFetch; }
+  });
 });

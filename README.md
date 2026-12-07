@@ -20,7 +20,7 @@ The local D1 binding is configured in `wrangler.jsonc`. Apply migrations with:
 bunx wrangler d1 migrations apply DB --local
 ```
 
-Seed the preset styles with `bunx wrangler d1 execute DB --local --file=src/server/db/seed.sql`. When the API is unavailable, the client uses a built-in fallback catalog. For a new deployment, create a separate Cloudflare D1 database and replace the placeholder database ID. Set `CLERK_PUBLISHABLE_KEY` as a Worker variable and `CLERK_SECRET_KEY` as a Worker secret; provide `PUBLIC_CLERK_PUBLISHABLE_KEY` during the Astro build.
+Seed the preset styles with `bunx wrangler d1 execute DB --local --file=src/server/db/seed.sql`. The client loads styles from the API and shows an error when the catalog is unavailable. Edit the server-side style catalog and prompts, then run `bun run db:seed:generate` to regenerate the Wrangler seed SQL. For a new deployment, create a separate Cloudflare D1 database and replace the placeholder database ID. Set `CLERK_PUBLISHABLE_KEY` as a Worker variable and `CLERK_SECRET_KEY` as a Worker secret; provide `PUBLIC_CLERK_PUBLISHABLE_KEY` during the Astro build.
 
 ## Project layout
 
