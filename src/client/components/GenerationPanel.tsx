@@ -1,0 +1,133 @@
+import { SignInButton, useAuth } from "@clerk/react";
+import { useEffect, useRef, useState } from "react";
+import type { usePortraitStudio } from "../lib/usePortraitStudio";
+import { PortraitPolaroid } from "./PortraitPolaroid";
+
+const buttonClass = "mt-5 w-full bg-[#7a1c24] px-5 py-4 text-left font-semibold text-white hover:bg-[#5e151b] disabled:cursor-not-allowed disabled:opacity-50";
+type Props = { styleId: number; styleName: string; studio: ReturnType<typeof usePortraitStudio>; authConfigured: boolean };
+
+function ReferenceIntro() {
+  return <><h3 className="font-display-zine text-xl font-bold">Your reference portrait</h3><p className="mt-2 text-sm leading-relaxed text-[#62564d]">Choose a clear photo of yourself to get started.</p></>;
+}
+
+export function GenerationPanel(props: Props) {
+  if (!props.authConfigured) return <><ReferenceIntro /><PortraitPolaroid studio={props.studio} phase="reference" /><p className="mt-5 text-sm text-[#7a1c24]">Portrait generation is unavailable until sign-in is configured.</p></>;
+  return <AuthGeneration {...props} />;
+}
+
+function AuthGeneration(props: Props) {
+  const { isLoaded, isSignedIn } = useAuth();
+  if (!isLoaded) return <><ReferenceIntro /><PortraitPolaroid studio={props.studio} phase="reference" /><p role="status" className="mt-5 text-sm text-[#62564d]">Loading sign-in…</p></>;
+  if (!isSignedIn) return <><ReferenceIntro /><PortraitPolaroid studio={props.studio} phase="reference" /><SignInButton mode="modal"><button type="button" className={buttonClass} disabled={!props.studio.photoFile}>Sign in to create your portrait</button></SignInButton></>;
+  return <SignedInGeneration styleId={props.styleId} styleName={props.styleName} studio={props.studio} />;
+}
+
+function SignedInGeneration({ styleId, styleName, studio }: Omit<Props, "authConfigured">) {
+  const { getToken, userId } = useAuth();
+  return <GenerationExperience styleId={styleId} styleName={styleName} studio={studio} getToken={getToken} userId={userId ?? null} />;
+}
+
+export function GenerationExperience({ styleId, styleName, studio, getToken, userId }: Omit<Props, "authConfigured"> & { getToken: () => Promise<string | null>; userId: string | null }) {
+  const photo = studio.photoFile;
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [phase, setPhase] = useState<"idle" | "sending" | "waiting" | "ready" | "error" | "unknown">("idle");
+  const [message, setMessage] = useState("");
+  const [preview, setPreview] = useState<string | null>(null);
+  const [resultStyle, setResultStyle] = useState<string | null>(null);
+  const key = useRef<string | null>(null);
+  const sending = useRef(false);
+  const legacyKey = userId ? `portrait-job:${userId}` : null;
+  const storageKey = legacyKey ? `${legacyKey}:style:${styleId}` : null;
+
+  useEffect(() => {
+    if (!storageKey) return;
+    const stored = window.sessionStorage.getItem(storageKey) ?? (legacyKey ? window.sessionStorage.getItem(legacyKey) : null);
+    if (stored) { setJobId(stored); setPhase("waiting"); }
+  }, [storageKey, legacyKey]);
+
+  useEffect(() => {
+    if (!jobId || !storageKey) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let objectUrl: string | null = null;
+    async function check() {
+      try {
+        const token = await getToken();
+        if (!token) throw new Error("Please sign in again to view your portrait.");
+        const headers = { Authorization: `Bearer ${token}` };
+        const response = await fetch(`/api/generations/${jobId}`, { headers, signal: controller.signal });
+        if (!response.ok) throw new Error("We couldn't check your portrait. Please try again.");
+        const result = await response.json() as { status: string; styleId: number; errorCode: string | null };
+        if (controller.signal.aborted) return;
+        if (result.styleId !== styleId) {
+          if (window.sessionStorage.getItem(storageKey!) === jobId) window.sessionStorage.removeItem(storageKey!);
+          setJobId(null); setPhase("idle"); setMessage("");
+          return;
+        }
+        if (legacyKey && window.sessionStorage.getItem(legacyKey) === jobId) {
+          window.sessionStorage.setItem(storageKey!, jobId!);
+          window.sessionStorage.removeItem(legacyKey);
+          window.sessionStorage.removeItem(`${legacyKey}:style`);
+        }
+        setResultStyle(styleName);
+        if (result.status === "completed") {
+          const image = await fetch(`/api/generations/${jobId}/preview`, { headers, signal: controller.signal });
+          if (!image.ok) throw new Error("Your portrait is no longer available.");
+          objectUrl = URL.createObjectURL(await image.blob());
+          if (controller.signal.aborted) { URL.revokeObjectURL(objectUrl); return; }
+          setPreview(objectUrl); setPhase("ready");
+        } else if (result.status === "failed" || result.status === "expired" || result.status === "unknown") {
+          setPhase(result.status === "unknown" ? "unknown" : "error");
+          setMessage(result.status === "unknown" ? "We couldn't confirm the request outcome. It won't be submitted again automatically." : result.status === "expired" ? "This portrait has expired." : result.errorCode === "fal_daily_limit_reached" || result.errorCode === "paid_generation_disabled" ? "Portrait generation is unavailable right now. Please try again later." : "We couldn't create your portrait. Please try again.");
+          if (result.status !== "unknown" && storageKey) window.sessionStorage.removeItem(storageKey);
+        } else {
+          setPhase("waiting"); timer = setTimeout(check, 5000);
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setMessage(error instanceof Error ? error.message : "Connection interrupted. Reconnecting…");
+          timer = setTimeout(check, 10000);
+        }
+      }
+    }
+    void check();
+    return () => { controller.abort(); if (timer) clearTimeout(timer); if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [jobId, getToken, storageKey, legacyKey, styleId, styleName]);
+
+  async function submit() {
+    if (!photo || sending.current) return;
+    sending.current = true; setPhase("sending"); setMessage("");
+    key.current ??= crypto.randomUUID();
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in again.");
+      const form = new FormData(); form.set("styleId", String(styleId)); form.set("image", photo);
+      const response = await fetch("/api/generations", { method: "POST", headers: { Authorization: `Bearer ${token}`, "Idempotency-Key": key.current }, body: form });
+      if (!response.ok) throw new Error(response.status === 413 ? "Your photo is too large." : "We couldn't start your portrait. Please try again.");
+      const { id } = await response.json() as { id: string };
+      if (storageKey) window.sessionStorage.setItem(storageKey, id);
+      setResultStyle(styleName);
+      setJobId(id); setPhase("waiting");
+    } catch (error) { setPhase("error"); setMessage(error instanceof Error ? error.message : "Something went wrong."); }
+    finally { sending.current = false; }
+  }
+  function startAgain() {
+    if (storageKey) window.sessionStorage.removeItem(storageKey);
+    if (legacyKey && window.sessionStorage.getItem(legacyKey) === jobId) { window.sessionStorage.removeItem(legacyKey); window.sessionStorage.removeItem(`${legacyKey}:style`); }
+    setResultStyle(null); setJobId(null); setPreview(null); key.current = null; setPhase("idle"); setMessage("");
+  }
+  const developing = phase === "sending" || phase === "waiting";
+  const ready = phase === "ready" && Boolean(preview);
+  return <div>
+    {ready ? <><h3 className="font-display-zine text-xl font-bold">Your portrait</h3><p className="mt-2 text-sm leading-relaxed text-[#62564d]">A little more you, in a whole new light.</p></>
+      : developing ? <><h3 className="font-display-zine text-xl font-bold">Your portrait is developing</h3><p className="mt-2 text-sm leading-relaxed text-[#62564d]">Good things take a moment.</p></>
+      : <ReferenceIntro />}
+    <PortraitPolaroid studio={studio} phase={ready ? "ready" : developing ? "developing" : "reference"} preview={preview} caption={resultStyle ?? undefined} />
+    {developing && <p role="status" className="mt-5 text-center text-sm leading-relaxed text-[#62564d]">Your portrait is developing. You can return to this page in this browser.</p>}
+    {(phase === "idle" || (phase === "error" && !jobId)) && <button type="button" className={buttonClass} disabled={!photo} onClick={submit}>Create my portrait →</button>}
+    {ready && <><p className="mt-5 text-sm leading-relaxed text-[#62564d]">Your watermarked portrait is available for about 24 hours.</p><button type="button" onClick={startAgain} className="mt-4 text-sm font-semibold underline underline-offset-4">Create another portrait</button></>}
+    {message && <p role={phase === "error" || phase === "unknown" ? "alert" : "status"} className="mt-3 text-sm text-[#7a1c24]">{message}</p>}
+    {(phase === "error" && jobId) && <button type="button" onClick={startAgain} className="mt-3 text-sm font-semibold underline">Start a new portrait</button>}
+    {phase === "unknown" && <p className="mt-2 text-sm text-[#62564d]">Please contact support before trying again.</p>}
+  </div>;
+}

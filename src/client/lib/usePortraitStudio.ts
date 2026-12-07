@@ -34,6 +34,7 @@ export function usePortraitStudio(initialStyles?: ReadonlyArray<PublicStyle>) {
 
   const sampleSrc = "/images/optimized/woman.webp";
   const [photoSrc, setPhotoSrc] = useState<string>(sampleSrc);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoLabel, setPhotoLabel] = useState<string>("Sample reference");
   const [isCustomPhoto, setIsCustomPhoto] = useState<boolean>(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -100,7 +101,7 @@ export function usePortraitStudio(initialStyles?: ReadonlyArray<PublicStyle>) {
 
   function handleFileChange(file: File | null) {
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
       setUploadError("Please choose a PNG, JPG, or WebP portrait image.");
       return;
     }
@@ -111,6 +112,7 @@ export function usePortraitStudio(initialStyles?: ReadonlyArray<PublicStyle>) {
     if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
     const nextUrl = URL.createObjectURL(file);
     objectUrlRef.current = nextUrl;
+    setPhotoFile(file);
     setPhotoSrc(nextUrl);
     setPhotoLabel(file.name);
     setIsCustomPhoto(true);
@@ -123,6 +125,7 @@ export function usePortraitStudio(initialStyles?: ReadonlyArray<PublicStyle>) {
       URL.revokeObjectURL(objectUrlRef.current);
       objectUrlRef.current = null;
     }
+    setPhotoFile(null);
     setPhotoSrc(sampleSrc);
     setPhotoLabel("Sample reference");
     setIsCustomPhoto(false);
@@ -175,6 +178,7 @@ export function usePortraitStudio(initialStyles?: ReadonlyArray<PublicStyle>) {
     selectedStyle,
     selectStyle,
     photoSrc,
+    photoFile,
     photoLabel,
     isCustomPhoto,
     uploadError,

@@ -1,3 +1,7 @@
+import { Hono } from "hono";
+import { createGenerationRoutes } from "./routes";
+import { app } from "../index";
+import type { AppEnv } from "../middlewares/auth";
 import { testImagesBinding } from "../../../test/images";
 import { describe, expect, it } from "bun:test";
 import { eq } from "drizzle-orm";
@@ -29,6 +33,39 @@ const testImage = new Uint8Array(await Bun.file(`${import.meta.dir}/../../../tes
 const testWatermark = async (_images: GenerationEnv["IMAGES"], image: ArrayBuffer) => new Uint8Array([99, ...new Uint8Array(image)]).buffer;
 
 describe("generation integration", () => {
+  it("protects generation routes and returns only the owner's watermarked preview", async () => {
+    const { mf, db, env } = await setup();
+    try {
+      const anonymous = await app.request("/api/generations", { method: "POST" }, { CLERK_SECRET_KEY: "test", CLERK_PUBLISHABLE_KEY: "test" });
+      expect(anonymous.status).toBe(401);
+      const routes = new Hono<AppEnv>();
+      routes.use("*", async (c, next) => { c.set("userId", c.req.header("X-Test-User") ?? "owner"); await next(); });
+      routes.route("/api/generations", createGenerationRoutes());
+      const form = () => { const data = new FormData(); data.set("styleId", "1"); data.set("image", new File([testImage], "photo.jpg", { type: "image/jpeg" })); return data; };
+      const headers = { "Idempotency-Key": crypto.randomUUID() };
+      const response = await routes.request("/api/generations", { method: "POST", headers, body: form() }, env);
+      expect(response.status).toBe(202);
+      const { id } = await response.json() as { id: string };
+      const duplicate = await routes.request("/api/generations", { method: "POST", headers, body: form() }, env);
+      expect((await duplicate.json() as { id: string }).id).toBe(id);
+      const lifecycle = generationLifecycle(env);
+      const provider: PortraitProvider = { async submit() { return "test-request"; }, async result() { return { state: "completed", image: new Uint8Array([1, 2, 3]).buffer, contentType: "image/webp" }; } };
+      await lifecycle.process(id, provider, testWatermark);
+      await lifecycle.process(id, provider, testWatermark);
+      const stranger = { "X-Test-User": "stranger" };
+      expect((await routes.request(`/api/generations/${id}`, { headers: stranger }, env)).status).toBe(404);
+      expect((await routes.request(`/api/generations/${id}/preview`, { headers: stranger }, env)).status).toBe(404);
+      const details = await (await routes.request(`/api/generations/${id}`, {}, env)).json() as { styleId: number };
+      expect(details.styleId).toBe(1);
+      const preview = await routes.request(`/api/generations/${id}/preview`, {}, env);
+      expect(preview.status).toBe(200);
+      expect(preview.headers.get("cache-control")).toContain("no-store");
+      expect([...new Uint8Array(await preview.arrayBuffer())]).toEqual([99, 1, 2, 3]);
+      await getDb(db).update(portraitGenerations).set({ expiresAt: Date.now() - 1 }).where(eq(portraitGenerations.id, id));
+      expect((await routes.request(`/api/generations/${id}/preview`, {}, env)).status).toBe(404);
+      expect((await (await routes.request(`/api/generations/${id}`, {}, env)).json() as { status: string }).status).toBe("expired");
+    } finally { await mf.dispose(); }
+  });
   it("persists a job, processes a result, deletes its input and expires its output", async () => {
     const { mf, db, bucket, env, messages } = await setup();
     try {
@@ -193,6 +230,35 @@ describe("generation integration", () => {
       ];
       await worker.queue({ messages } as unknown as MessageBatch<{ id: string }>, env);
       expect(calls).toEqual(["ack", "retry:60"]);
+    } finally { await mf.dispose(); }
+  });
+
+  it("checks pending results through delayed queue messages without resubmitting to fal", async () => {
+    const { mf, env } = await setup();
+    try {
+      const lifecycle = generationLifecycle(env);
+      const id = await lifecycle.create({ userId: "user", idempotencyKey: "quick-poll", styleId: 1, image: testImage, contentType: "image/jpeg" });
+      let submits = 0; let polls = 0; let failedSend = false;
+      const deliveries: number[] = []; const outcomes: string[] = [];
+      env.GENERATION_QUEUE = { async send(_body: { id: string }, options: { delaySeconds: number }) {
+        if (!failedSend) { failedSend = true; throw new Error("queue unavailable"); }
+        deliveries.push(options.delaySeconds);
+      } } as unknown as GenerationEnv["GENERATION_QUEUE"];
+      const provider: PortraitProvider = {
+        async submit() { submits++; return "request"; },
+        async result() { polls++; return polls === 1 ? { state: "pending" } : { state: "completed", image: new Uint8Array([1]).buffer, contentType: "image/webp" }; },
+      };
+      const message = { body: { id }, ack() { outcomes.push("ack"); }, retry(options: { delaySeconds: number }) { outcomes.push(`retry:${options.delaySeconds}`); } };
+      const batch = { messages: [message] } as unknown as MessageBatch<{ id: string }>;
+      await lifecycle.handleQueue(batch, provider, testWatermark);
+      expect(outcomes).toEqual(["retry:60"]);
+      await lifecycle.handleQueue(batch, provider, testWatermark);
+      await lifecycle.handleQueue(batch, provider, testWatermark);
+      expect(submits).toBe(1);
+      expect(polls).toBe(2);
+      expect(deliveries).toEqual([10]);
+      expect(outcomes).toEqual(["retry:60", "ack", "ack"]);
+      expect((await lifecycle.getForUser(id, "user"))?.status).toBe("completed");
     } finally { await mf.dispose(); }
   });
 

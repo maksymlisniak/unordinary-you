@@ -1,14 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 import type { portraitQuiz } from "../../server/styles/quiz";
-import { ArrowLeft, ArrowRight, Upload, X } from "lucide-react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { usePortraitStudio } from "../lib/usePortraitStudio";
 import type { PublicStyle } from "../lib/styles";
+import { ClerkProvider } from "@clerk/react";
+import { GenerationPanel } from "./GenerationPanel";
 import { AuthAction } from "./AuthAction";
 
 type QuizData = typeof portraitQuiz;
 type Mood = keyof QuizData["directions"];
 
 export default function QuizLanding() {
+  const key = import.meta.env.PUBLIC_CLERK_PUBLISHABLE_KEY;
+  const configured = Boolean(key && key !== "pk_test_replace_me");
+  return configured ? <ClerkProvider publishableKey={key}><QuizContent authConfigured /></ClerkProvider> : <QuizContent authConfigured={false} />;
+}
+
+function QuizContent({ authConfigured }: { authConfigured: boolean }) {
   const studio = usePortraitStudio();
   const [quiz, setQuiz] = useState<QuizData | null>(null);
   const [quizError, setQuizError] = useState(false);
@@ -39,7 +47,7 @@ export default function QuizLanding() {
   return <div className="min-h-screen bg-[#f5efe4] text-[#181513]">
     <header className="mx-auto flex max-w-7xl items-center justify-between border-b border-[#181513]/20 px-5 py-5 sm:px-8">
       <a href="/" className="font-display-zine text-lg font-extrabold tracking-tight">Unordinary You</a>
-      <AuthAction buttonClassName="border border-[#181513] px-4 py-2 text-xs font-semibold hover:bg-[#181513] hover:text-white" />
+      <AuthAction insideProvider={authConfigured} buttonClassName="border border-[#181513] px-4 py-2 text-xs font-semibold hover:bg-[#181513] hover:text-white" />
     </header>
     <main className="mx-auto max-w-7xl px-5 pb-24 pt-12 sm:px-8 lg:pt-20">
       {step === 1 && <div className="grid gap-8 border-b border-[#181513]/20 pb-10 lg:grid-cols-[1fr_auto] lg:items-end">
@@ -68,13 +76,8 @@ export default function QuizLanding() {
         {selected && <div className="grid gap-10 lg:grid-cols-[1.2fr_0.8fr]"><div><h2 className="font-display-zine text-4xl font-extrabold sm:text-5xl">{selected.name}</h2><p className="mt-4 max-w-lg leading-relaxed text-[#62564d]">{selected.description}</p>
           {pair ? <div className="mt-7 grid grid-cols-2 gap-3"><figure><img src={pair.before} alt="Original sample portrait" className="h-auto w-full" /><figcaption className="mt-2 font-mono-label text-xs uppercase">Before</figcaption></figure><figure><img src={pair.after} alt={`${selected.name} example`} className="h-auto w-full" /><figcaption className="mt-2 font-mono-label text-xs uppercase">After</figcaption></figure></div> : <p className="mt-7 text-sm">Example images are coming soon.</p>}
           <button type="button" onClick={reset} className="mt-6 text-sm font-semibold underline underline-offset-4">Start over</button></div>
-          <div className="border border-[#181513]/20 bg-[#fcf8f0] p-5 sm:p-6"><h3 className="font-display-zine text-xl font-bold">Your reference portrait</h3><p className="mt-2 text-sm leading-relaxed text-[#62564d]">Choose a clear photo of yourself to get started.</p>
-            <input ref={studio.fileInputRef} type="file" accept="image/*" onChange={studio.handleInputChange} aria-label="Upload reference portrait" className="sr-only" />
-            <div onDragOver={studio.handleDragOver} onDragLeave={studio.handleDragLeave} onDrop={studio.handleDrop} className={`mt-5 bg-white p-3 pb-5 shadow-sm ${studio.isDragging ? "ring-2 ring-[#7a1c24]" : ""}`}>
-              {studio.isCustomPhoto ? <img src={studio.photoSrc} alt="Your uploaded reference portrait" className="h-auto w-full" /> : <button type="button" onClick={studio.openFilePicker} className="flex aspect-square w-full flex-col items-center justify-center gap-3 border border-dashed border-[#9d8e7c] bg-[#efe6d6] p-6 text-center"><Upload className="text-[#7a1c24]" /><span className="font-display-zine text-xl font-bold">Add your photo</span><span className="text-sm text-[#62564d]">Choose a portrait or drag it here</span></button>}
-              <div className="mt-4 flex items-center justify-between gap-2 text-xs text-[#62564d]"><span className="truncate">{studio.isCustomPhoto ? studio.photoLabel : "Your portrait starts here"}</span>{studio.isCustomPhoto && <button type="button" onClick={studio.resetPhoto} className="inline-flex items-center gap-1 underline"><X size={14} /> Remove</button>}</div>
-            </div>{studio.uploadError && <p role="alert" className="mt-2 text-sm text-[#7a1c24]">{studio.uploadError}</p>}
-            <p className="mt-5 border-t border-[#181513]/15 pt-5 text-sm leading-relaxed text-[#62564d]">Portrait generation is coming soon. Your photo stays in your browser in this preview.</p>
+          <div className="border border-[#181513]/20 bg-[#fcf8f0] p-5 sm:p-6">
+            <GenerationPanel key={`${selected.id}-${studio.photoFile?.name ?? "none"}-${studio.photoFile?.lastModified ?? 0}`} styleId={selected.id} styleName={selected.name} studio={studio} authConfigured={authConfigured} />
           </div></div>}
       </section>
     </main>

@@ -45,6 +45,22 @@ describe("portrait model configuration", () => {
     } finally { globalThis.fetch = original; }
   });
 
+  it("rejects redirects when downloading a generated image", async () => {
+    const original = globalThis.fetch;
+    let redirectMode: RequestRedirect | undefined;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/status")) return Response.json({ status: "COMPLETED" });
+      if (url.includes("/requests/")) return Response.json({ images: [{ url: "https://v3.fal.media/image.webp" }] });
+      redirectMode = init?.redirect;
+      return new Response(null, { status: 302, headers: { Location: "https://example.com/" } });
+    }) as unknown as typeof fetch;
+    try {
+      await expect(new FalProvider("test", selectedPortraitModel()).result("req-1")).rejects.toThrow("provider_download_failed");
+      expect(redirectMode).toBe("manual");
+    } finally { globalThis.fetch = original; }
+  });
+
   it("rejects malformed or untrusted provider output without downloading it", async () => {
     const original = globalThis.fetch;
     const calls: string[] = [];

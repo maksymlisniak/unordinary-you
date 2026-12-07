@@ -96,3 +96,75 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* One instant-film frame follows the photo from upload to final print. */
+.portrait-polaroid {
+  padding: 12px 12px 0;
+  background: #fffdfa;
+  box-shadow: 0 8px 25px rgb(52 39 29 / 0.13), 0 1px 3px rgb(52 39 29 / 0.12);
+}
+.portrait-polaroid-image {
+  position: relative;
+  aspect-ratio: 1;
+  overflow: hidden;
+  background: #eee7dc;
+}
+.portrait-polaroid-image > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.portrait-polaroid-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 64px;
+  padding: 13px 3px;
+  color: #62564d;
+  font-size: 0.75rem;
+}
+.portrait-upload {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border: 1px dashed #9d8e7c;
+  padding: 24px;
+  text-align: center;
+  color: #7a1c24;
+}
+.portrait-darkroom {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #302622;
+}
+.portrait-darkroom-glow {
+  position: absolute;
+  inset: -35%;
+  background: radial-gradient(ellipse at 50% 50%, rgb(142 94 79 / 0.34), transparent 55%);
+  animation: portrait-darkroom-glow 3.5s ease-in-out infinite alternate;
+}
+.portrait-polaroid-enter { animation: portrait-print-emerge 0.8s ease-out both; }
+.portrait-develop { animation: portrait-develop-reveal 4.8s ease-out both; }
+@keyframes portrait-print-emerge {
+  from { opacity: 0.5; transform: translateY(-14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes portrait-darkroom-glow {
+  from { opacity: 0.35; transform: scale(0.9); }
+  to { opacity: 1; transform: scale(1.1); }
+}
+@keyframes portrait-develop-reveal {
+  0% { opacity: 0.2; filter: brightness(1.65) saturate(0.25) sepia(0.35) blur(8px); }
+  45% { opacity: 0.75; filter: brightness(1.2) saturate(0.55) sepia(0.15) blur(3px); }
+  100% { opacity: 1; filter: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .portrait-polaroid-enter, .portrait-darkroom-glow, .portrait-develop { animation: none; }
+}

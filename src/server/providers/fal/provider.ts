@@ -20,19 +20,19 @@ export class FalProvider implements PortraitProvider {
   }
   async result(requestId: string) {
     const base = `https://queue.fal.run/${this.model.requestNamespace}/requests/${encodeURIComponent(requestId)}`;
-    const status = await fetch(`${base}/status`, { headers: this.headers() });
+    const status = await fetch(`${base}/status`, { headers: this.headers() }).catch(() => { throw new Error("provider_status_network_error"); });
     if (!status.ok) throw new Error("provider_status_failed");
     const data = await status.json() as { status?: string };
     if (data.status === "IN_QUEUE" || data.status === "IN_PROGRESS") return { state: "pending" as const };
     if (data.status !== "COMPLETED") throw new Error("provider_invalid_status");
-    const response = await fetch(base, { headers: this.headers() });
+    const response = await fetch(base, { headers: this.headers() }).catch(() => { throw new Error("provider_result_network_error"); });
     if (!response.ok) throw new Error("provider_result_failed");
     const result = await response.json() as { images?: { url?: string }[] };
     const imageUrl = result.images?.[0]?.url;
     if (!imageUrl) throw new Error("provider_invalid_result");
     const url = new URL(imageUrl);
     if (url.protocol !== "https:" || !(url.hostname === "fal.media" || url.hostname.endsWith(".fal.media"))) throw new Error("provider_invalid_image_url");
-    const image = await fetch(url, { redirect: "error" });
+    const image = await fetch(url, { redirect: "manual" }).catch(() => { throw new Error("provider_download_network_error"); });
     if (!image.ok || !image.body) throw new Error("provider_download_failed");
     return { state: "completed" as const, image: await image.arrayBuffer(), contentType: image.headers.get("content-type")?.split(";")[0] ?? "image/webp" };
   }

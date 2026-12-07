@@ -3,6 +3,7 @@ import { ClerkProvider, Show, SignInButton, UserButton } from "@clerk/react";
 type AuthActionProps = {
   buttonClassName: string;
   label?: string;
+  insideProvider?: boolean;
 };
 
 /**
@@ -12,14 +13,15 @@ type AuthActionProps = {
 export function AuthAction({
   buttonClassName,
   label = "Sign in",
+  insideProvider = false,
 }: AuthActionProps) {
   const publishableKey = import.meta.env.PUBLIC_CLERK_PUBLISHABLE_KEY;
   if (!publishableKey || publishableKey === "pk_test_replace_me") {
     return null;
   }
 
-  return (
-    <ClerkProvider publishableKey={publishableKey}>
+  const content = (
+    <>
       <Show when="signed-out">
         <SignInButton mode="modal">
           <button type="button" className={buttonClassName}>
@@ -30,6 +32,7 @@ export function AuthAction({
       <Show when="signed-in">
         <UserButton />
       </Show>
-    </ClerkProvider>
+    </>
   );
+  return insideProvider ? content : <ClerkProvider publishableKey={publishableKey}>{content}</ClerkProvider>;
 }

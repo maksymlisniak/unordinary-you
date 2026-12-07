@@ -11,5 +11,5 @@ export function generationStorage(bucket: R2Bucket) {
 }
 
 export function generationQueue(queue: Queue<{ id: string }>) {
-  return { enqueue(id: string) { return queue.send({ id }); } };
+  return { enqueue(id: string, delaySeconds = 0) { return queue.send({ id }, { delaySeconds }); } };
 }

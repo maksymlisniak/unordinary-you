@@ -2,7 +2,7 @@
 
 A portrait studio for exploring art-directed transformations of an everyday photograph. Answer two questions to find a portrait direction, compare before-and-after examples, and select or upload a reference portrait on desktop or mobile. The experience recommends one of nine styles.
 
-The website is currently a **preview**: generation and viewing generated portraits are not connected to the interface. The generation backend can be tested independently.
+Answer two questions, upload a reference photo and create a personalized portrait. Sign in to view the result with an Unordinary You watermark.
 
 Built with Astro, React, TypeScript, Tailwind CSS, daisyUI, Hono, Clerk, Cloudflare Workers, D1, Queues, R2, Images, Drizzle ORM, Bun, and fal.
 
@@ -21,7 +21,7 @@ bun run --bun astro dev --background
 bun run worker
 ```
 
-Open <http://localhost:4321>. Astro proxies `/api` to the Worker on port 8787. Stop the Worker with `Ctrl+C`; manage Astro with `bun run --bun astro dev status`, `logs`, or `stop`. The Worker serves the built website, so rebuild the client when checking it through Wrangler.
+Open <http://localhost:4321>. Astro proxies `/api` to the Worker on port 8787. Local development uses a remote Cloudflare Images binding because the offline simulator does not render watermark overlays; sign in to Wrangler and make sure Images is available on your Cloudflare account. Images transformations can use your Cloudflare allowance or incur charges. Run the Worker without Wrangler’s `--local` flag, which overrides the remote binding and does not render watermark overlays. Stop the Worker with `Ctrl+C`; manage Astro with `bun run --bun astro dev status`, `logs`, or `stop`. The Worker serves the built website, so rebuild the client when checking it through Wrangler.
 
 For a fresh clone, replace the placeholder prompts in the private prompts file with your own, then regenerate the seed. The setup command does not overwrite an existing private file. The private prompts and generated seed are ignored by Git. The website loads styles from D1 through the Worker. If the style catalogue is unavailable, it displays an error. When editing preset styles, run `bun run db:seed:generate` to regenerate the database seed.
 
@@ -31,7 +31,7 @@ The backend queues portrait generation using fal's GPT Image 2.5 Flare at low qu
 
 Before generation, Cloudflare Images prepares the reference photo using the selected model’s supported format and size: the current model uses JPEG up to 1024 × 1024 pixels without cropping or enlarging. Reducing dimensions can reduce image-token usage; JPEG compression reduces transfer size but does not by itself guarantee fewer tokens. The prepared input is kept privately in R2 during processing and deleted after completion or a terminal failure. The generated portrait and a version with an Unordinary You watermark are stored privately for approximately 24 hours, then scheduled for deletion. Scheduled cleanup can be delayed by failures. fal also processes the input and may retain data according to its own policies.
 
-A scheduled task recovers pending work and cleans up unused objects. If a submission outcome is uncertain, it is not automatically sent again, avoiding a possible duplicate charge. The site does not yet expose generation or portrait viewing endpoints.
+The queue checks pending results about every 10 seconds. A scheduled task recovers pending work after failures and cleans up unused objects. If a submission outcome is uncertain, it is not automatically sent again, avoiding a possible duplicate charge. Signed-in users can check their generation and view only their own watermarked portrait. Results remain available for approximately 24 hours.
 
 ## Application limits
 

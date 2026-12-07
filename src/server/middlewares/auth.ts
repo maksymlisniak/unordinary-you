@@ -1,10 +1,9 @@
 import { clerkMiddleware, getAuth } from "@clerk/hono";
-import type { D1Database } from "@cloudflare/workers-types";
+import type { GenerationEnv } from "../generation/service";
 import { createMiddleware } from "hono/factory";
 
 export type AppEnv = {
-  Bindings: {
-    DB?: D1Database;
+  Bindings: Partial<GenerationEnv> & {
     CLERK_SECRET_KEY?: string;
     CLERK_PUBLISHABLE_KEY?: string;
     CLERK_JWT_KEY?: string;

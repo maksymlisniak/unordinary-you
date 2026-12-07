@@ -91,6 +91,7 @@ async function processGeneration(env: GenerationEnv, id: string, provider?: Port
   const token = crypto.randomUUID();
   const claimed = await repo.transition(id, "processing", { leaseToken: token, leaseUntil: timestamp + PROCESSING_LEASE_MS, updatedAt: timestamp }, { leaseAvailableBefore: timestamp });
   if (!claimed) return false;
+  let stage: "provider_result" | "watermark" | "output_storage" = "provider_result";
   try {
     if (timestamp - row.createdAt > OUTPUT_RETENTION_MS) {
       const changed = await repo.transition(id, "processing", { status: "failed", errorCode: "processing_timeout", leaseToken: null, leaseUntil: null, updatedAt: now() }, { leaseToken: token });
@@ -98,15 +99,22 @@ async function processGeneration(env: GenerationEnv, id: string, provider?: Port
     }
     const result = await provider.result(row.providerRequestId);
     if (result.state === "pending") return true;
+    stage = "watermark";
     const preview = await watermark(env.IMAGES, result.image);
+    stage = "output_storage";
     const outputKey = `output/${id}/${token}/original`;
     const watermarkedKey = `output/${id}/${token}/watermarked`;
     await generationStorage(env.PORTRAITS).put(outputKey, result.image, result.contentType);
     await generationStorage(env.PORTRAITS).put(watermarkedKey, preview, "image/webp");
     const completedAt = now();
-    const completed = await repo.transition(id, "processing", { status: "completed", outputKey, watermarkedKey, expiresAt: generationRetention(repo, generationStorage(env.PORTRAITS)).expiresAt(completedAt), leaseToken: null, leaseUntil: null, updatedAt: completedAt }, { leaseToken: token });
+    const completed = await repo.transition(id, "processing", { status: "completed", errorCode: null, outputKey, watermarkedKey, expiresAt: generationRetention(repo, generationStorage(env.PORTRAITS)).expiresAt(completedAt), leaseToken: null, leaseUntil: null, updatedAt: completedAt }, { leaseToken: token });
     if (!completed) { await generationStorage(env.PORTRAITS).delete(outputKey); await generationStorage(env.PORTRAITS).delete(watermarkedKey); return false; }
     await generationStorage(env.PORTRAITS).delete(row.inputKey); return false;
+  } catch (error) {
+    const errorCode = error instanceof Error && /^provider_[a-z_]+$/.test(error.message) ? error.message : `${stage}_error`;
+    console.error({ event: "generation_processing_error", generationId: id, stage, errorCode, errorType: error instanceof Error ? error.name : "unknown" });
+    await repo.transition(id, "processing", { errorCode }, { leaseToken: token });
+    throw error;
   } finally {
     await repo.transition(id, "processing", { leaseToken: null, leaseUntil: null }, { leaseToken: token });
   }
@@ -135,9 +143,24 @@ export function generationLifecycle(env: GenerationEnv) {
     create: (input: Parameters<typeof createGeneration>[1]) => createGeneration(env, input),
     process: (id: string, provider?: PortraitProvider, watermark?: typeof watermarkPortrait) => processGeneration(env, id, provider, watermark),
     maintain: () => maintainGenerations(env),
-    async handleQueue(batch: MessageBatch<{ id: string }>) {
+    async getForUser(id: string, userId: string) {
+      const row = await generationRepository(env.DB).get(id);
+      if (!row || row.userId !== userId) return null;
+      if (row.status === "completed" && row.expiresAt !== null && row.expiresAt <= now()) return { status: "expired" as const, styleId: row.styleId, errorCode: null, expiresAt: row.expiresAt };
+      return { status: row.status, styleId: row.styleId, errorCode: row.errorCode, expiresAt: row.expiresAt };
+    },
+    async getPreviewForUser(id: string, userId: string) {
+      const row = await generationRepository(env.DB).get(id);
+      if (!row || row.userId !== userId || row.status !== "completed" || !row.watermarkedKey || row.expiresAt === null || row.expiresAt <= now()) return null;
+      return generationStorage(env.PORTRAITS).get(row.watermarkedKey);
+    },
+    async handleQueue(batch: MessageBatch<{ id: string }>, provider?: PortraitProvider, watermark?: typeof watermarkPortrait) {
       for (const message of batch.messages) {
-        try { await processGeneration(env, message.body.id); message.ack(); }
+        try {
+          const pending = await processGeneration(env, message.body.id, provider, watermark);
+          if (pending) await generationQueue(env.GENERATION_QUEUE).enqueue(message.body.id, 10);
+          message.ack();
+        }
         catch { message.retry({ delaySeconds: 60 }); }
       }
     },
