@@ -20,7 +20,7 @@ The local D1 binding is configured in `wrangler.jsonc`. Apply migrations with:
 bunx wrangler d1 migrations apply DB --local
 ```
 
-The initial migration includes the preset styles. When the API is unavailable, the client uses a built-in fallback catalog. For a new deployment, create a separate Cloudflare D1 database and replace the placeholder database ID. Set `CLERK_PUBLISHABLE_KEY` as a Worker variable and `CLERK_SECRET_KEY` as a Worker secret; provide `PUBLIC_CLERK_PUBLISHABLE_KEY` during the Astro build.
+Seed the preset styles with `bunx wrangler d1 execute DB --local --file=src/server/db/seed.sql`. When the API is unavailable, the client uses a built-in fallback catalog. For a new deployment, create a separate Cloudflare D1 database and replace the placeholder database ID. Set `CLERK_PUBLISHABLE_KEY` as a Worker variable and `CLERK_SECRET_KEY` as a Worker secret; provide `PUBLIC_CLERK_PUBLISHABLE_KEY` during the Astro build.
 
 ## Project layout
 
@@ -42,3 +42,13 @@ bun run build:client
 ```
 
 Generate migrations after schema changes with `bun run db:generate`. Review migrations before applying them to any remote database. Format supported files with `bun run prettify`.
+
+## Portrait generation backend
+
+The internal `createGeneration` service creates an idempotent job for an authenticated user and enqueues it. No public generation endpoint or result viewer is implemented yet. Configure a private R2 bucket `unordinary-you-portraits`, a Cloudflare Queue `unordinary-you-generation`, D1, and the `FAL_KEY` Worker secret before deployment. For local development add `FAL_KEY` or `FAL_API_KEY` to `.dev.vars`. Apply migrations before starting the Worker. Set an R2 lifecycle rule as a safety net for orphaned objects.
+
+Inputs are held temporarily in private R2 while the job runs and deleted on completion or terminal failure. Outputs are retained for 24 hours, then removed by the five-minute scheduled cleanup (actual deletion can be delayed by scheduling or failures). The fal provider also processes the input and may retain data according to its own terms. Queue messages are at-least-once: database state prevents repeat submissions; if a submission outcome is uncertain, it is marked `unknown` and is not automatically retried to avoid duplicate charges. Scheduled maintenance polls pending jobs approximately every five minutes and retries cleanup; it also scans R2 for unreferenced objects older than 24 hours plus the processing lease. Individual cleanup failures do not stop other jobs. Model metadata and token pricing live in `src/server/generation/models.ts`; the example cost is an estimate, not a fixed fee.
+
+Run the free integration test with `bun test src/server/generation/integration.test.ts`. It uses local Miniflare D1 and R2 and a simulated provider. To run the paid fal end-to-end test, use `RUN_PAID_FAL_TEST=1 bun --env-file=.dev.vars test src/server/generation/integration.test.ts`. This submits one real, billable image edit and stores the result only in temporary local test storage. The paid test is skipped by default.
+
+The active generation model defaults to the ID in `src/server/generation/config.ts`; override it with the Worker variable `PORTRAIT_MODEL_ID`. Add models and their provider-specific settings to `src/server/generation/models.ts`, and implement a provider adapter when adding a new provider. Each job retains its selected model ID so configuration changes do not switch in-flight jobs. Keep existing model definitions available while jobs using them are pending.

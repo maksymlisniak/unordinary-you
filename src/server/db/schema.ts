@@ -19,3 +19,22 @@ export const portraitStyles = sqliteTable("portrait_styles", {
 
 export type PortraitStyle = typeof portraitStyles.$inferSelect;
 export type NewPortraitStyle = typeof portraitStyles.$inferInsert;
+
+export const portraitGenerations = sqliteTable("portrait_generations", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  idempotencyKey: text("idempotency_key").notNull().unique(),
+  styleId: integer("style_id").notNull().references(() => portraitStyles.id),
+  modelId: text("model_id").notNull(),
+  status: text("status").notNull(),
+  inputKey: text("input_key").notNull(),
+  inputType: text("input_type").notNull(),
+  outputKey: text("output_key"),
+  providerRequestId: text("provider_request_id"),
+  leaseUntil: integer("lease_until"),
+  leaseToken: text("lease_token"),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+  expiresAt: integer("expires_at"),
+  errorCode: text("error_code"),
+});

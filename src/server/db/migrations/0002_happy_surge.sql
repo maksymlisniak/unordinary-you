@@ -1,0 +1,1 @@
+ALTER TABLE `portrait_generations` ADD `lease_token` text;
