@@ -29,7 +29,10 @@ describe("portrait recovery", () => {
       expect(view.queryByAltText(/with an Unordinary You watermark/i)).toBeNull();
       expect(window.sessionStorage.getItem("portrait-job:user")).toBe("job-one");
       view.rerender(<TestGeneration styleId={1} />);
-      await view.findByAltText(/with an Unordinary You watermark/i);
+      const portrait = await view.findByAltText(/with an Unordinary You watermark/i);
+      const download = view.getByRole("link", { name: /download portrait/i });
+      expect(download.getAttribute("href")).toBe(portrait.getAttribute("src"));
+      expect(download.getAttribute("download")).toBe("unordinary-you-portrait.webp");
       expect(view.getByText("Style 1")).toBeDefined();
       expect(window.sessionStorage.getItem("portrait-job:user:style:1")).toBe("job-one");
       expect(window.sessionStorage.getItem("portrait-job:user")).toBeNull();

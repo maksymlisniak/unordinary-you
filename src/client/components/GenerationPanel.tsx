@@ -125,7 +125,7 @@ export function GenerationExperience({ styleId, styleName, studio, getToken, use
     <PortraitPolaroid studio={studio} phase={ready ? "ready" : developing ? "developing" : "reference"} preview={preview} caption={resultStyle ?? undefined} />
     {developing && <p role="status" className="mt-5 text-center text-sm leading-relaxed text-[#62564d]">Your portrait is developing. You can return to this page in this browser.</p>}
     {(phase === "idle" || (phase === "error" && !jobId)) && <button type="button" className={buttonClass} disabled={!photo} onClick={submit}>Create my portrait →</button>}
-    {ready && <><p className="mt-5 text-sm leading-relaxed text-[#62564d]">Your watermarked portrait is available for about 24 hours.</p><button type="button" onClick={startAgain} className="mt-4 text-sm font-semibold underline underline-offset-4">Create another portrait</button></>}
+    {ready && preview && <><p className="mt-5 text-sm leading-relaxed text-[#62564d]">Your watermarked portrait is available for about 24 hours.</p><a href={preview} download="unordinary-you-portrait.webp" className={`${buttonClass} block`}>Download portrait ↓</a><button type="button" onClick={startAgain} className="mt-4 text-sm font-semibold underline underline-offset-4">Create another portrait</button></>}
     {message && <p role={phase === "error" || phase === "unknown" ? "alert" : "status"} className="mt-3 text-sm text-[#7a1c24]">{message}</p>}
     {(phase === "error" && jobId) && <button type="button" onClick={startAgain} className="mt-3 text-sm font-semibold underline">Start a new portrait</button>}
     {phase === "unknown" && <p className="mt-2 text-sm text-[#62564d]">Please contact support before trying again.</p>}
