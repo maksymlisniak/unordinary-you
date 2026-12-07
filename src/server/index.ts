@@ -1,7 +1,10 @@
 import { clerkMiddleware, getAuth } from "@clerk/hono";
 import { Hono } from "hono";
 
-const app = new Hono<{ Bindings: { CLERK_SECRET_KEY?: string; CLERK_PUBLISHABLE_KEY?: string; CLERK_JWT_KEY?: string } }>();
+import type { AppEnv } from "./middlewares/auth";
+import { createStylesRoutes } from "./styles";
+
+const app = new Hono<AppEnv>();
 
 app.get("/api/health", (c) => c.json({ status: "ok" }));
 app.use("/api/me", async (c, next) => {
@@ -18,5 +21,7 @@ app.get("/api/me", (c) => {
   if (!userId) return c.json({ error: "Unauthorized" }, 401);
   return c.json({ userId });
 });
+app.route("/api/styles", createStylesRoutes());
 
+export { app };
 export default app;
