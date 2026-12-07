@@ -1,36 +1,60 @@
 # Unordinary You
 
-Unordinary You is a portrait studio for exploring art-directed transformations of a reference photo. The current experience showcases five styles with before-and-after examples, lets visitors choose a style and upload a photo, and provides a preview of the generation flow. **Image generation is not connected yet**: the queue shown in the interface is local UI state and does not create an image.
+Unordinary You is a portrait studio for turning an everyday photograph into an art-directed portrait. Explore a collection of creative styles, see how each one transforms a photo, and choose a direction for your own portrait.
 
-## Stack
+## What you can do
 
-- Astro and React for the client; Tailwind CSS and DaisyUI for styling.
-- Hono on Cloudflare Workers for the API, with D1 and Drizzle for the style catalog.
-- Clerk for authentication; Bun for dependencies, scripts and tests.
+- **Explore five portrait styles**, from a paper collage to a portrait made with colour and shadow.
+- **Compare before and after** examples for each style. The examples feature either a man or a woman, chosen independently for each style when the page loads.
+- **Choose a photo** from your device or drag it into the studio. Your selected photo is shown in a Polaroid-style preview.
+- **Sign in** using Clerk when authentication is configured.
 
-## Getting started
+The site works on desktop and mobile. Its style catalogue is loaded from the server; if the catalogue is unavailable, the page displays an error instead of using an outdated local copy.
 
-Install dependencies with `bun install`. Copy `.env.example` to `.env` and `.dev.vars.example` to `.dev.vars`; fill in the Clerk keys when using authentication. Never commit secret keys. Without Clerk configuration, the sign-in action is unavailable.
+## Current status
 
-Start the Astro development server with `bun run client`. It runs in the background; use `bun run astro dev status`, `bun run astro dev logs`, and `bun run astro dev stop` to manage it. Run `bun run worker` in another terminal for the API, or use `bun run dev` to start both. Astro proxies `/api` to the Worker on port 8787. The Worker serves the built client, so run `bun run build:client` before checking it through Wrangler.
+The website is a **preview**. You can explore styles and select a photo, but the generation button does not yet create a real portrait. It shows a local preview of the intended workflow.
 
-The local D1 binding is configured in `wrangler.jsonc`. Apply migrations with:
+The generation backend has been built and tested separately. Connecting it to the website and adding a way to view generated portraits are still to do.
 
-```sh
-bunx wrangler d1 migrations apply DB --local
-```
+## How generation is intended to work
 
-Seed the preset styles with `bunx wrangler d1 execute DB --local --file=src/server/db/seed.sql`. The client loads styles from the API and shows an error when the catalog is unavailable. Edit the server-side style catalog and prompts, then run `bun run db:seed:generate` to regenerate the Wrangler seed SQL. For a new deployment, create a separate Cloudflare D1 database and replace the placeholder database ID. Set `CLERK_PUBLISHABLE_KEY` as a Worker variable and `CLERK_SECRET_KEY` as a Worker secret; provide `PUBLIC_CLERK_PUBLISHABLE_KEY` during the Astro build.
+A generation request is placed in a queue and processed by an image provider. The current model is GPT Image 2.5 Flare at low quality, hosted by fal. The backend is designed so another provider or model can be added later.
 
-## Project layout
+The input photo is kept privately while the request is being processed and is deleted after completion or a terminal failure. The generated portrait is stored privately for approximately **24 hours**, then scheduled for deletion. Cleanup may take longer if a scheduled run or storage operation fails. fal also processes the input and may retain data according to its own policies.
 
-- `src/client/pages/` contains Astro routes. `/` uses Zine; `/zine`, `/gallery`, and `/darkroom` retain the design variants.
-- `src/client/components/` and `src/client/lib/` contain the React studio and client state.
-- `src/server/` contains the Hono Worker, style API, authentication and D1 schema/migrations.
-- `public/images/` contains source images; `public/images/optimized/` contains the WebP files used by the site.
-- `PRODUCT.md` describes the product and visual direction.
+If the outcome of a provider submission is uncertain, the backend does not automatically submit it again, avoiding a possible duplicate charge. Generation through fal is paid; cost varies with the model and request.
 
-The style examples are selected independently for each style on page load. Each before-and-after pair uses the same subject.
+## Run locally
+
+You need Bun and a local Cloudflare development environment.
+
+1. Install dependencies:
+
+   ```sh
+   bun install
+   ```
+
+2. Copy `.env.example` to `.env` and `.dev.vars.example` to `.dev.vars`. Add your Clerk keys to enable sign-in. For backend generation tests, add your fal key as `FAL_KEY` or `FAL_API_KEY` in `.dev.vars`. Keep secret keys out of Git.
+
+3. Prepare the local database and styles:
+
+   ```sh
+   bunx wrangler d1 migrations apply DB --local
+   bunx wrangler d1 execute DB --local --file=src/server/db/seed.sql
+   ```
+
+4. Start the website and Worker:
+
+   ```sh
+   bun run dev
+   ```
+
+   Astro runs in the background. Use `bun run astro dev status`, `bun run astro dev logs`, or `bun run astro dev stop` to manage it. The Worker runs in the foreground. You can also start them separately with `bun run client` and `bun run worker`.
+
+Astro forwards requests for `/api` to the local Worker on port 8787. To view the website through the Worker, first build it with `bun run build:client`.
+
+For deployment, create a Cloudflare D1 database, a private R2 bucket, and a queue; configure their bindings and the Clerk and fal credentials. The database ID in the checked-in configuration is a placeholder. Configure an R2 lifecycle rule as an additional safeguard for orphaned objects.
 
 ## Checks
 
@@ -39,16 +63,17 @@ bun run lint
 bunx tsc --noEmit
 bun test
 bun run build:client
+bun run check:client-privacy
 ```
 
-Generate migrations after schema changes with `bun run db:generate`. Review migrations before applying them to any remote database. Format supported files with `bun run prettify`.
+The regular tests are free and use local test resources. The optional command below sends **one billable request** to fal and verifies that a generated image can be stored and the input removed:
 
-## Portrait generation backend
+```sh
+RUN_PAID_FAL_TEST=1 bun --env-file=.dev.vars test src/server/generation/integration.test.ts
+```
 
-The internal `generationLifecycle(env)` module creates an idempotent job for an authenticated user and enqueues it. The Worker delegates queue delivery and scheduled recovery to the same lifecycle module. Its D1 transitions, R2 object operations and queue publishing are internal adapters. No public generation endpoint or result viewer is implemented yet. Configure a private R2 bucket `unordinary-you-portraits`, a Cloudflare Queue `unordinary-you-generation`, D1, and the `FAL_KEY` Worker secret before deployment. For local development add `FAL_KEY` or `FAL_API_KEY` to `.dev.vars`. Apply migrations before starting the Worker. Set an R2 lifecycle rule as a safety net for orphaned objects.
+When updating the preset styles, run `bun run db:seed:generate` to regenerate the database seed. Review and apply database migrations separately before deploying schema changes.
 
-Inputs are held temporarily in private R2 while the job runs and deleted on completion or terminal failure. Outputs are retained for 24 hours, then removed by the five-minute scheduled cleanup (actual deletion can be delayed by scheduling or failures). The fal provider also processes the input and may retain data according to its own terms. Queue messages are at-least-once: database state prevents repeat submissions; if a submission outcome is uncertain, it is marked `unknown` and is not automatically retried to avoid duplicate charges. Scheduled maintenance polls pending jobs approximately every five minutes and retries cleanup; it also scans R2 for unreferenced objects older than 24 hours plus the processing lease. Individual cleanup failures do not stop other jobs. Model metadata and token pricing live in `src/server/providers/fal/models.ts`; the example cost is an estimate, not a fixed fee.
+## Built with
 
-Run the free integration test with `bun test src/server/generation/integration.test.ts`. It uses local Miniflare D1 and R2 and a simulated provider. To run the paid fal end-to-end test, use `RUN_PAID_FAL_TEST=1 bun --env-file=.dev.vars test src/server/generation/integration.test.ts`. This submits one real, billable image edit and stores the result only in temporary local test storage. The paid test is skipped by default.
-
-The active generation model defaults to the ID in `src/server/generation/config.ts`; override it with the Worker variable `PORTRAIT_MODEL_ID`. Each provider owns its model catalog and adapter under `src/server/providers/`; register new providers in `src/server/providers/index.ts`. Each job retains its selected model ID so configuration changes do not switch in-flight jobs. Keep existing model definitions available while jobs using them are pending.
+Astro, React, Hono, Bun, Cloudflare Workers, D1, R2 and Queues, Drizzle, Clerk, and fal.

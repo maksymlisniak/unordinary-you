@@ -1,13 +1,13 @@
 import type { D1Database, R2Bucket, Queue, MessageBatch } from "@cloudflare/workers-types";
 import { generationRepository } from "./repository";
 import { generationStorage, generationQueue } from "./storage";
+import { generationRetention, OUTPUT_RETENTION_MS, PROCESSING_LEASE_MS } from "./retention";
 import { createPortraitProvider, ProviderRejectedError, type PortraitProvider, type ProviderEnv } from "../providers";
 import { selectedPortraitModel } from "./config";
 
 export type GenerationEnv = ProviderEnv & { DB: D1Database; PORTRAITS: R2Bucket; GENERATION_QUEUE: Queue<{ id: string }>; PORTRAIT_MODEL_ID?: string };
 const now = () => Date.now();
-const DAY = 86400000;
-const LEASE = 120000;
+
 
 /** Internal entry point. The caller must authenticate and supply an application-level unique key. */
 async function createGeneration(env: GenerationEnv, input: { userId: string; idempotencyKey: string; styleId: number; image: ArrayBuffer; contentType: string }) {
@@ -50,7 +50,7 @@ async function processGeneration(env: GenerationEnv, id: string, provider?: Port
   }
   provider ??= createPortraitProvider(row.modelId, env);
   if (row.status === "queued") {
-    const claimed = await repo.transition(id, "queued", { status: "submitting", leaseUntil: timestamp + LEASE, updatedAt: timestamp });
+    const claimed = await repo.transition(id, "queued", { status: "submitting", leaseUntil: timestamp + PROCESSING_LEASE_MS, updatedAt: timestamp });
     if (!claimed) return false;
     const object = await generationStorage(env.PORTRAITS).get(row.inputKey);
     const style = await repo.getStyle(row.styleId);
@@ -70,10 +70,10 @@ async function processGeneration(env: GenerationEnv, id: string, provider?: Port
   }
   if (row.status !== "processing" || !row.providerRequestId) return false;
   const token = crypto.randomUUID();
-  const claimed = await repo.transition(id, "processing", { leaseToken: token, leaseUntil: timestamp + LEASE, updatedAt: timestamp }, { leaseAvailableBefore: timestamp });
+  const claimed = await repo.transition(id, "processing", { leaseToken: token, leaseUntil: timestamp + PROCESSING_LEASE_MS, updatedAt: timestamp }, { leaseAvailableBefore: timestamp });
   if (!claimed) return false;
   try {
-    if (timestamp - row.createdAt > DAY) {
+    if (timestamp - row.createdAt > OUTPUT_RETENTION_MS) {
       const changed = await repo.transition(id, "processing", { status: "failed", errorCode: "processing_timeout", leaseToken: null, leaseUntil: null, updatedAt: now() }, { leaseToken: token });
       if (changed) await generationStorage(env.PORTRAITS).delete(row.inputKey); return false;
     }
@@ -82,7 +82,7 @@ async function processGeneration(env: GenerationEnv, id: string, provider?: Port
     const outputKey = `output/${id}/${token}`;
     await generationStorage(env.PORTRAITS).put(outputKey, result.image, result.contentType);
     const completedAt = now();
-    const completed = await repo.transition(id, "processing", { status: "completed", outputKey, expiresAt: completedAt + DAY, leaseToken: null, leaseUntil: null, updatedAt: completedAt }, { leaseToken: token });
+    const completed = await repo.transition(id, "processing", { status: "completed", outputKey, expiresAt: generationRetention(repo, generationStorage(env.PORTRAITS)).expiresAt(completedAt), leaseToken: null, leaseUntil: null, updatedAt: completedAt }, { leaseToken: token });
     if (!completed) { await generationStorage(env.PORTRAITS).delete(outputKey); return false; }
     await generationStorage(env.PORTRAITS).delete(row.inputKey); return false;
   } finally {
@@ -91,7 +91,7 @@ async function processGeneration(env: GenerationEnv, id: string, provider?: Port
 }
 
 async function maintainGenerations(env: GenerationEnv) {
-  const repo = generationRepository(env.DB); const timestamp = now(); let cursor = "";
+  const repo = generationRepository(env.DB); const retention = generationRetention(repo, generationStorage(env.PORTRAITS)); const timestamp = now(); let cursor = "";
   for (;;) {
     const rows = await repo.listAfter(cursor);
     if (!rows.length) break;
@@ -100,30 +100,11 @@ async function maintainGenerations(env: GenerationEnv) {
       try {
         if (row.status === "uploading" && row.createdAt < timestamp - 10 * 60000) await repo.transition(row.id, "uploading", { status: "failed", errorCode: "input_upload_timeout", updatedAt: timestamp });
         if (row.status === "queued" || row.status === "processing" || (row.status === "submitting" && (row.leaseUntil ?? 0) < timestamp)) await generationQueue(env.GENERATION_QUEUE).enqueue(row.id);
-        if (["completed", "failed", "unknown", "expired"].includes(row.status)) await generationStorage(env.PORTRAITS).delete(row.inputKey);
-        if (row.status === "completed" && row.expiresAt !== null && row.expiresAt <= timestamp) {
-          if (row.outputKey) await generationStorage(env.PORTRAITS).delete(row.outputKey);
-          await repo.transition(row.id, "completed", { status: "expired", outputKey: null, updatedAt: timestamp });
-        }
+        await retention.clean(row, timestamp);
       } catch { console.error({ event: "generation_maintenance_failed", generationId: row.id }); }
     }
   }
-  for (const prefix of ["input/", "output/"]) {
-    let r2Cursor: string | undefined;
-    do {
-      const page = await generationStorage(env.PORTRAITS).list(prefix, r2Cursor);
-      for (const object of page.objects) {
-        if (object.uploaded.getTime() > timestamp - DAY - LEASE) continue;
-        try {
-          const id = object.key.split("/")[1];
-          const row = await repo.get(id);
-          const referenced = prefix === "input/" ? row && ["uploading", "queued", "submitting", "processing"].includes(row.status) : row?.status === "completed" && row.outputKey === object.key;
-          if (!referenced) await generationStorage(env.PORTRAITS).delete(object.key);
-        } catch { console.error({ event: "generation_orphan_cleanup_failed" }); }
-      }
-      r2Cursor = page.truncated ? page.cursor : undefined;
-    } while (r2Cursor);
-  }
+  await retention.reconcile(timestamp);
 }
 
 /** The Worker and callers share this lifecycle interface; storage and transitions stay internal. */

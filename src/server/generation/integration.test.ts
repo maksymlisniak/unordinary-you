@@ -8,6 +8,9 @@ import { seedPortraitStyles } from "../db/seed";
 import { getDb } from "../db/db";
 import { portraitGenerations } from "../db/schema";
 import { generationLifecycle, type GenerationEnv } from "./service";
+import { generationRetention, OUTPUT_RETENTION_MS } from "./retention";
+import { generationRepository } from "./repository";
+import { generationStorage } from "./storage";
 import { createPortraitProvider, ProviderRejectedError, type PortraitProvider } from "../providers";
 
 async function setup() {
@@ -215,6 +218,27 @@ describe("generation integration", () => {
       expect(row?.status).toBe("completed");
       expect(await bucket.get(row!.outputKey!)).not.toBeNull();
       expect(submits).toBe(1);
+    } finally { await mf.dispose(); }
+  });
+
+  it("retains a completed portrait until its expiry and deletes it at the deadline", async () => {
+    const { mf, db, bucket, env } = await setup();
+    try {
+      const lifecycle = generationLifecycle(env);
+      const id = await lifecycle.create({ userId: "user", idempotencyKey: "retention-boundary", styleId: 1, image: testImage, contentType: "image/webp" });
+      const outputKey = `output/${id}/test`;
+      await bucket.put(outputKey, new Uint8Array([1]));
+      const retention = generationRetention(generationRepository(db), generationStorage(bucket));
+      const completedAt = 1700000000000;
+      expect(retention.expiresAt(completedAt)).toBe(completedAt + OUTPUT_RETENTION_MS);
+      await getDb(db).update(portraitGenerations).set({ status: "completed", outputKey, expiresAt: retention.expiresAt(completedAt) }).where(eq(portraitGenerations.id, id));
+      const row = (await generationRepository(db).get(id))!;
+      await retention.clean(row, row.expiresAt! - 1);
+      expect(await bucket.get(outputKey)).not.toBeNull();
+      expect((await generationRepository(db).get(id))?.status).toBe("completed");
+      await retention.clean(row, row.expiresAt!);
+      expect(await bucket.get(outputKey)).toBeNull();
+      expect((await generationRepository(db).get(id))?.status).toBe("expired");
     } finally { await mf.dispose(); }
   });
 
