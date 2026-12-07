@@ -12,14 +12,15 @@ People seeking editorial, fine-art, or experimental portraits from an everyday p
 
 ## Product purpose
 
-Unordinary You turns a reference photograph into an art-directed portrait. Visitors explore curated styles, compare examples, upload a portrait, and choose a direction for their edition.
+Unordinary You turns a reference photograph into an art-directed portrait. Visitors answer two questions about mood and visual direction, receive a recommended style, compare examples, and upload a portrait.
 
 ## Experience
 
-- Present each style as a distinct artistic edition with a before-and-after example.
-- Keep style selection and the reference portrait accessible on desktop and mobile.
+- Guide visitors through two questions leading to one of nine artistic portrait styles.
+- Show matching before-and-after examples for the recommended style.
+- Keep the questions, recommendation, and reference portrait accessible on desktop and mobile.
 - Let visitors explore the studio before signing in.
-- Generation is not implemented yet; the current queue is a client-side preview.
+- The generation backend exists, but the V2 website does not yet submit generation requests or display generated portraits.
 
 ## Visual direction
 

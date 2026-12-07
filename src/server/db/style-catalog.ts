@@ -47,5 +47,9 @@ export const PUBLIC_STYLE_CATALOG: ReadonlyArray<StyleDefinition> = [
     sortOrder: 5,
     isActive: true,
   },
+  { slug: "quiet-light", name: "Quiet Light", description: "A natural portrait in soft daylight and gentle tones.", sortOrder: 6, isActive: true },
+  { slug: "soft-canvas", name: "Soft Canvas", description: "A delicate portrait with painterly strokes and canvas texture.", sortOrder: 7, isActive: true },
+  { slug: "still-frame", name: "Still Frame", description: "A contemplative portrait with the warmth and grain of film.", sortOrder: 8, isActive: true },
+  { slug: "hidden-light", name: "Hidden Light", description: "A cinematic portrait shaped by shadow and a narrow beam of light.", sortOrder: 9, isActive: true },
 ];
 

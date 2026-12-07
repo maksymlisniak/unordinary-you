@@ -1,6 +1,6 @@
 # Unordinary You
 
-A portrait studio for exploring art-directed transformations of an everyday photograph. Browse five styles, compare before-and-after examples, and select or upload a reference portrait on desktop or mobile.
+A portrait studio for exploring art-directed transformations of an everyday photograph. Answer two questions to find a portrait direction, compare before-and-after examples, and select or upload a reference portrait on desktop or mobile. The experience recommends one of nine styles.
 
 The website is currently a **preview**: generation and viewing generated portraits are not connected to the interface. The generation backend can be tested independently.
 
@@ -14,14 +14,16 @@ Requires Bun and Node.js 22.23.4 or newer. Copy `.env.example` to `.env` and `.d
 bun install
 bun run build:client
 bunx wrangler d1 migrations apply DB --local
-bunx wrangler d1 execute DB --local --file=src/server/db/seed.sql
+test -e src/server/db/style-prompts.private.json || cp src/server/db/style-prompts.example.json src/server/db/style-prompts.private.json
+bun run db:seed:generate
+bunx wrangler d1 execute DB --local --file=src/server/db/seed.private.sql
 bun run --bun astro dev --background
 bun run worker
 ```
 
 Open <http://localhost:4321>. Astro proxies `/api` to the Worker on port 8787. Stop the Worker with `Ctrl+C`; manage Astro with `bun run --bun astro dev status`, `logs`, or `stop`. The Worker serves the built website, so rebuild the client when checking it through Wrangler.
 
-The website loads styles from D1 through the Worker. If the style catalogue is unavailable, it displays an error. When editing preset styles, run `bun run db:seed:generate` to regenerate the database seed.
+For a fresh clone, replace the placeholder prompts in the private prompts file with your own, then regenerate the seed. The setup command does not overwrite an existing private file. The private prompts and generated seed are ignored by Git. The website loads styles from D1 through the Worker. If the style catalogue is unavailable, it displays an error. When editing preset styles, run `bun run db:seed:generate` to regenerate the database seed.
 
 ## Background processing
 
@@ -47,6 +49,7 @@ Rejected and uncertain submissions count toward the fal limit; already submitted
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/api/health` | Worker health check |
+| `GET` | `/api/portrait-quiz` | Questions and portrait directions |
 | `GET` | `/api/styles` | List active styles and their available before-and-after examples |
 | `GET` | `/api/me` | Return the authenticated user's ID |
 

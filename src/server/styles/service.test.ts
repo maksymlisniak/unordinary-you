@@ -76,21 +76,25 @@ describe("styles service", () => {
     });
 
     const allStyles = await service.list();
-    expect(allStyles).toHaveLength(6);
+    expect(allStyles).toHaveLength(10);
     expect(allStyles[0].slug).toBe(inactive.slug);
 
     const activeStyles = await service.list({ activeOnly: true });
-    expect(activeStyles).toHaveLength(5);
+    expect(activeStyles).toHaveLength(9);
     expect(activeStyles.every((style) => style.isActive)).toBe(true);
 
     const publicStyles = await service.listPublic();
-    expect(publicStyles).toHaveLength(5);
+    expect(publicStyles).toHaveLength(9);
     expect(publicStyles.map((style) => style.slug)).toEqual([
       "paper-identity",
       "motion-poetry",
       "painted-reality",
       "dream-fragment",
       "chromatic-shadow",
+      "quiet-light",
+      "soft-canvas",
+      "still-frame",
+      "hidden-light",
     ]);
     for (const style of publicStyles) {
       expect("prompt" in style).toBe(false);

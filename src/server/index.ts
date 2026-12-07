@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { generationLifecycle, type GenerationEnv } from "./generation/service";
 import type { MessageBatch } from "@cloudflare/workers-types";
 import type { AppEnv } from "./middlewares/auth";
+import { portraitQuiz } from "./styles/quiz";
 import { createStylesRoutes } from "./styles";
 
 const app = new Hono<AppEnv>();
@@ -24,6 +25,7 @@ app.get("/api/me", (c) => {
   return c.json({ userId });
 });
 app.route("/api/styles", createStylesRoutes());
+app.get("/api/portrait-quiz", (c) => c.json(portraitQuiz));
 
 export { app };
 export default {

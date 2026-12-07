@@ -24,7 +24,7 @@ async function expectMatchesPresetStyles(
     .from(schema.portraitStyles)
     .orderBy(asc(schema.portraitStyles.sortOrder));
 
-  expect(rows).toHaveLength(5);
+  expect(rows).toHaveLength(9);
   expect(
     rows.map(({ slug, name, description, prompt, sortOrder, isActive }) => ({
       slug,
@@ -38,7 +38,7 @@ async function expectMatchesPresetStyles(
 }
 
 describe("portraitStyles migration and seed", () => {
-  test("seedPortraitStyles inserts all 5 preset styles idempotently", async () => {
+  test("seedPortraitStyles inserts all 9 preset styles idempotently", async () => {
     const { sqlite, db } = createMigratedTestDb();
 
     try {
@@ -50,9 +50,9 @@ describe("portraitStyles migration and seed", () => {
     }
   });
 
-  test("seed.sql matches PRESET_PORTRAIT_STYLES and is idempotent", async () => {
+  test("private seed SQL matches PRESET_PORTRAIT_STYLES and is idempotent", async () => {
     const { sqlite, db } = createMigratedTestDb();
-    const seedSql = readFileSync(resolve(import.meta.dir, "seed.sql"), "utf8");
+    const seedSql = readFileSync(resolve(import.meta.dir, "seed.private.sql"), "utf8");
 
     try {
       sqlite.exec(seedSql);

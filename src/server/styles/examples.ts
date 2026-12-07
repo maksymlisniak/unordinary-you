@@ -5,11 +5,16 @@ const exampleSlugs = new Set([
   "painted-reality",
   "dream-fragment",
   "chromatic-shadow",
+  "quiet-light",
+  "soft-canvas",
+  "still-frame",
+  "hidden-light",
 ]);
 
 export function examplesForStyle(slug: string) {
   if (!exampleSlugs.has(slug)) return [];
-  return ["woman", "man"].map((subject) => ({
+  return (["woman", "man"] as const).map((subject) => ({
+    subject,
     before: `/images/optimized/${subject}.webp`,
     after: `/images/optimized/${subject}-${slug}.webp`,
   }));

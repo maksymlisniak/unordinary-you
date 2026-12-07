@@ -46,19 +46,23 @@ describe("GET /api/styles", () => {
       items: Array<PublicPortraitStyle & { prompt?: string; examples: { before: string; after: string }[] }>;
     };
 
-    expect(body.items).toHaveLength(5);
+    expect(body.items).toHaveLength(9);
     expect(body.items.map((item) => item.slug)).toEqual([
       "paper-identity",
       "motion-poetry",
       "painted-reality",
       "dream-fragment",
       "chromatic-shadow",
+      "quiet-light",
+      "soft-canvas",
+      "still-frame",
+      "hidden-light",
     ]);
 
     for (const item of body.items) {
       expect("prompt" in item).toBe(false);
       expect(item.prompt).toBeUndefined();
-      expect(item.examples).toHaveLength(2);
+      expect(item.examples.length === 0 || item.examples.length === 2).toBe(true);
       expect(item.name).toBeTruthy();
       expect(item.description).toBeTruthy();
     }

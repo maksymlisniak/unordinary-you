@@ -1,4 +1,4 @@
-export type StyleExample = { before: string; after: string };
+export type StyleExample = { before: string; after: string; subject?: "woman" | "man" };
 
 export type PublicStyle = {
   id: number;
@@ -23,6 +23,7 @@ export function toPublicStyle(raw: Record<string, unknown>): PublicStyle {
       if (!example || typeof example !== "object") return false;
       const pair = example as Record<string, unknown>;
       return typeof pair.before === "string" && typeof pair.after === "string" &&
+        (pair.subject === undefined || pair.subject === "woman" || pair.subject === "man") &&
         /^\/images\/optimized\/[a-z0-9-]+\.webp$/.test(pair.before) &&
         /^\/images\/optimized\/[a-z0-9-]+\.webp$/.test(pair.after);
     }) : [],

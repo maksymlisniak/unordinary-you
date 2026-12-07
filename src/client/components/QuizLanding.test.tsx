@@ -1,0 +1,66 @@
+import { describe, expect, it } from "bun:test";
+import { useTestDom } from "../../../test/dom";
+import { portraitQuiz } from "../../server/styles/quiz";
+import { PUBLIC_STYLE_CATALOG } from "../../server/db/style-catalog";
+import { examplesForStyle } from "../../server/styles/examples";
+import QuizLanding from "./QuizLanding";
+
+const dom = useTestDom();
+const styles = PUBLIC_STYLE_CATALOG.map((style, index) => ({ ...style, id: index + 1, examples: examplesForStyle(style.slug) }));
+
+describe("portrait quiz", () => {
+  for (const mood of portraitQuiz.moods) {
+    for (const choice of portraitQuiz.directions[mood.id]) {
+      it(`recommends ${choice.slug} after ${mood.id} and ${choice.name}`, async () => {
+        const original = globalThis.fetch;
+        globalThis.fetch = (async (input: string | URL | Request) => Response.json(String(input).endsWith("portrait-quiz") ? portraitQuiz : { items: styles })) as unknown as typeof fetch;
+        try {
+          const view = dom.render(<QuizLanding />);
+          dom.fireEvent.click(await view.findByRole("button", { name: new RegExp(mood.name, "i") }));
+          dom.fireEvent.click(view.getByRole("button", { name: new RegExp(choice.name, "i") }));
+          expect(view.getByRole("heading", { name: styles.find((style) => style.slug === choice.slug)!.name })).toBeDefined();
+          expect(view.getByAltText("Original sample portrait")).toBeDefined();
+          expect(view.getByLabelText("Upload reference portrait")).toBeDefined();
+        } finally { globalThis.fetch = original; }
+      });
+    }
+  }
+  for (const [randomValue, subject] of [[0.1, "woman"], [0.9, "man"]] as const) {
+    it(`uses the same ${subject} examples for all choices and the result`, async () => {
+      const originalFetch = globalThis.fetch;
+      const originalRandom = Math.random;
+      globalThis.fetch = (async (input: string | URL | Request) => Response.json(String(input).endsWith("portrait-quiz") ? portraitQuiz : { items: styles })) as unknown as typeof fetch;
+      try {
+        const view = dom.render(<QuizLanding />);
+        const first = await view.findByRole("button", { name: /Quiet/i });
+        Math.random = () => randomValue;
+        dom.fireEvent.click(first);
+        Math.random = originalRandom;
+        for (const choice of portraitQuiz.directions.calm) {
+          const button = view.getByRole("button", { name: new RegExp(choice.name, "i") });
+          expect(button.querySelector("img")?.getAttribute("src")).toBe(`/images/optimized/${subject}-${choice.slug}.webp`);
+        }
+        dom.fireEvent.click(view.getByRole("button", { name: /Soft daylight/i }));
+        expect(view.getByAltText("Original sample portrait").getAttribute("src")).toBe(`/images/optimized/${subject}.webp`);
+        expect(view.getByAltText("Quiet Light example").getAttribute("src")).toBe(`/images/optimized/${subject}-quiet-light.webp`);
+      } finally { Math.random = originalRandom; globalThis.fetch = originalFetch; }
+    });
+  }
+
+  it("scrolls to the top when navigating between steps", async () => {
+    const originalFetch = globalThis.fetch;
+    const originalScroll = window.scrollTo;
+    const calls: ScrollToOptions[] = [];
+    globalThis.fetch = (async (input: string | URL | Request) => Response.json(String(input).endsWith("portrait-quiz") ? portraitQuiz : { items: styles })) as unknown as typeof fetch;
+    window.scrollTo = ((options: ScrollToOptions) => { calls.push(options); }) as typeof window.scrollTo;
+    try {
+      const view = dom.render(<QuizLanding />);
+      dom.fireEvent.click(await view.findByRole("button", { name: /Quiet/i }));
+      dom.fireEvent.click(view.getByRole("button", { name: /Soft daylight/i }));
+      dom.fireEvent.click(view.getByRole("button", { name: /Back/i }));
+      expect(calls).toHaveLength(3);
+      expect(calls.every((call) => call.top === 0)).toBe(true);
+    } finally { globalThis.fetch = originalFetch; window.scrollTo = originalScroll; }
+  });
+
+});
