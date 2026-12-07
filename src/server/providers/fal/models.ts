@@ -1,5 +1,5 @@
-/** Provider-independent model identifiers and published pricing metadata. */
-export const portraitModels = {
+/** fal model definitions and published pricing metadata. */
+export const falModels = {
   "gpt-image-2.5-flare-low": {
     id: "gpt-image-2.5-flare-low",
     name: "GPT Image 2.5 Flare (Low)",
@@ -25,9 +25,9 @@ export const portraitModels = {
   },
 } as const;
 
-export type PortraitModelId = keyof typeof portraitModels;
+export type FalModelId = keyof typeof falModels;
 
-export type PortraitModel = {
+export type FalModel = {
   providerModel: string;
   requestNamespace: string;
   quality: string;

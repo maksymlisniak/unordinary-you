@@ -4,8 +4,8 @@ import { useTestDatabase } from "../../../test/database";
 import { getDb } from "../db/db";
 import { seedPortraitStyles } from "../db/seed";
 import { portraitGenerations } from "../db/schema";
-import { createGeneration, processGeneration, type GenerationEnv } from "./service";
-import type { PortraitProvider } from "./provider";
+import { generationLifecycle, type GenerationEnv } from "./service";
+import type { PortraitProvider } from "../providers";
 
 const testDb = useTestDatabase();
 function environment() {
@@ -23,22 +23,22 @@ describe("portrait generation", () => {
     await seedPortraitStyles(getDb(testDb.database));
     const { env } = environment();
     const input = { userId: "user", idempotencyKey: "one", styleId: 1, image: new Uint8Array([1]).buffer, contentType: "image/png" };
-    const id = await createGeneration(env, input);
-    expect(await createGeneration(env, input)).toBe(id);
+    const id = await generationLifecycle(env).create(input);
+    expect(await generationLifecycle(env).create(input)).toBe(id);
     let submissions = 0;
     const provider: PortraitProvider = { async submit() { submissions++; return "request-1"; }, async result() { return { state: "pending" }; } };
-    expect(await processGeneration(env, id, provider)).toBe(true);
-    expect(await processGeneration(env, id, provider)).toBe(true);
+    expect(await generationLifecycle(env).process(id, provider)).toBe(true);
+    expect(await generationLifecycle(env).process(id, provider)).toBe(true);
     expect(submissions).toBe(1);
   });
   it("does not retry an uncertain submission and removes the input", async () => {
     await seedPortraitStyles(getDb(testDb.database));
     const { env, objects } = environment();
-    const id = await createGeneration(env, { userId: "user", idempotencyKey: "two", styleId: 1, image: new Uint8Array([1]).buffer, contentType: "image/png" });
+    const id = await generationLifecycle(env).create({ userId: "user", idempotencyKey: "two", styleId: 1, image: new Uint8Array([1]).buffer, contentType: "image/png" });
     let submissions = 0;
     const provider: PortraitProvider = { async submit() { submissions++; throw new Error("network"); }, async result() { return { state: "pending" }; } };
-    await processGeneration(env, id, provider);
-    await processGeneration(env, id, provider);
+    await generationLifecycle(env).process(id, provider);
+    await generationLifecycle(env).process(id, provider);
     const row = await getDb(testDb.database).select().from(portraitGenerations).where(eq(portraitGenerations.id, id)).get();
     expect(row?.status).toBe("unknown"); expect(objects.size).toBe(0); expect(submissions).toBe(1);
   });

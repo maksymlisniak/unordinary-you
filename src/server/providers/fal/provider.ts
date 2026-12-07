@@ -1,16 +1,8 @@
-import type { PortraitModel } from "./models";
-
-export interface PortraitProvider {
-  submit(input: { prompt: string; image: ArrayBuffer; contentType: string }): Promise<string>;
-  result(requestId: string): Promise<{ state: "pending" } | { state: "completed"; imageUrl: string }>;
-}
-
-export class ProviderRejectedError extends Error {
-  constructor(public readonly status: number) { super("provider_rejected"); }
-}
+import type { FalModel } from "./models";
+import { ProviderRejectedError, type PortraitProvider } from "../types";
 
 export class FalProvider implements PortraitProvider {
-  constructor(private readonly key: string, private readonly model: PortraitModel) {}
+  constructor(private readonly key: string, private readonly model: FalModel) {}
   private headers() { return { Authorization: `Key ${this.key}` }; }
   async submit(input: { prompt: string; image: ArrayBuffer; contentType: string }) {
     const bytes = new Uint8Array(input.image);
@@ -40,6 +32,8 @@ export class FalProvider implements PortraitProvider {
     if (!imageUrl) throw new Error("provider_invalid_result");
     const url = new URL(imageUrl);
     if (url.protocol !== "https:" || !(url.hostname === "fal.media" || url.hostname.endsWith(".fal.media"))) throw new Error("provider_invalid_image_url");
-    return { state: "completed" as const, imageUrl };
+    const image = await fetch(url, { redirect: "error" });
+    if (!image.ok || !image.body) throw new Error("provider_download_failed");
+    return { state: "completed" as const, image: await image.arrayBuffer(), contentType: image.headers.get("content-type")?.split(";")[0] ?? "image/webp" };
   }
 }

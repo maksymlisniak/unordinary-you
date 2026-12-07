@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { getPortraitModel, selectedPortraitModel } from "./config";
-import { FalProvider } from "./provider";
+import { selectedPortraitModel } from "./config";
+import { getPortraitModel } from "../providers";
+import { FalProvider } from "../providers/fal/provider";
 
 describe("portrait model configuration", () => {
   it("rejects unknown model IDs", () => {
@@ -24,4 +25,48 @@ describe("portrait model configuration", () => {
       expect(requests[1].url).toBe("https://queue.fal.run/other/image/requests/abc-123/status");
     } finally { globalThis.fetch = original; }
   });
+  it("downloads completed fal results and returns image bytes to the caller", async () => {
+    const original = globalThis.fetch;
+    const calls: string[] = [];
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input); calls.push(url);
+      if (url.endsWith("/status")) return Response.json({ status: "COMPLETED" });
+      if (url.includes("/requests/")) return Response.json({ images: [{ url: "https://v3.fal.media/image.webp" }] });
+      return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/webp" } });
+    }) as unknown as typeof fetch;
+    try {
+      const result = await new FalProvider("test", selectedPortraitModel()).result("abc-123");
+      expect(result.state).toBe("completed");
+      if (result.state === "completed") {
+        expect(Array.from(new Uint8Array(result.image))).toEqual([1, 2, 3]);
+        expect(result.contentType).toBe("image/webp");
+      }
+      expect(calls[2]).toBe("https://v3.fal.media/image.webp");
+    } finally { globalThis.fetch = original; }
+  });
+
+  it("rejects malformed or untrusted provider output without downloading it", async () => {
+    const original = globalThis.fetch;
+    const calls: string[] = [];
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input); calls.push(url);
+      return Response.json(url.endsWith("/status") ? { status: "COMPLETED" } : { images: [{ url: "https://evil.example/secret" }] });
+    }) as unknown as typeof fetch;
+    try {
+      await expect(new FalProvider("test", selectedPortraitModel()).result("req-1")).rejects.toThrow("provider_invalid_image_url");
+      expect(calls).toHaveLength(2);
+    } finally { globalThis.fetch = original; }
+  });
+  it("rejects malformed submission responses and propagates network errors", async () => {
+    const original = globalThis.fetch;
+    try {
+      globalThis.fetch = (async () => Response.json({ request_id: "../bad" })) as unknown as typeof fetch;
+      const provider = new FalProvider("test", selectedPortraitModel());
+      const input = { prompt: "test", image: new Uint8Array([1]).buffer, contentType: "image/png" };
+      await expect(provider.submit(input)).rejects.toThrow("provider_invalid_response");
+      globalThis.fetch = (async () => { throw new Error("network unavailable"); }) as unknown as typeof fetch;
+      await expect(provider.submit(input)).rejects.toThrow("network unavailable");
+    } finally { globalThis.fetch = original; }
+  });
+
 });

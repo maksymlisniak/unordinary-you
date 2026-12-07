@@ -1,7 +1,7 @@
 import { clerkMiddleware, getAuth } from "@clerk/hono";
 import { Hono } from "hono";
 
-import { maintainGenerations, processGeneration, type GenerationEnv } from "./generation/service";
+import { generationLifecycle, type GenerationEnv } from "./generation/service";
 import type { MessageBatch } from "@cloudflare/workers-types";
 import type { AppEnv } from "./middlewares/auth";
 import { createStylesRoutes } from "./styles";
@@ -29,12 +29,7 @@ export { app };
 export default {
   fetch: app.fetch,
   async queue(batch: MessageBatch<{ id: string }>, env: GenerationEnv) {
-    for (const message of batch.messages) {
-      try {
-        await processGeneration(env, message.body.id);
-        message.ack();
-      } catch { message.retry({ delaySeconds: 60 }); }
-    }
+    await generationLifecycle(env).handleQueue(batch);
   },
-  async scheduled(_event: unknown, env: GenerationEnv) { await maintainGenerations(env); },
+  async scheduled(_event: unknown, env: GenerationEnv) { await generationLifecycle(env).maintain(); },
 };
