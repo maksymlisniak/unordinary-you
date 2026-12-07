@@ -23,7 +23,7 @@ A generation request is placed in a queue and processed by an image provider. Th
 
 The input photo is kept privately while the request is being processed and is deleted after completion or a terminal failure. The generated portrait is stored privately for approximately **24 hours**, then scheduled for deletion. Cleanup may take longer if a scheduled run or storage operation fails. fal also processes the input and may retain data according to its own policies.
 
-If the outcome of a provider submission is uncertain, the backend does not automatically submit it again, avoiding a possible duplicate charge. Generation through fal is paid; cost varies with the model and request.
+If the outcome of a provider submission is uncertain, the backend does not automatically submit it again, avoiding a possible duplicate charge. Generation through fal is paid; cost varies with the model and request. The application allows up to 20 fal submission attempts per UTC day across all users by default. Change `FAL_DAILY_LIMIT` in the Worker variables to configure the limit; set it to `0` to disable new paid generation. Requests already submitted can still finish. Rejected or uncertain submissions count toward the limit. The limit is enforced by this application's D1 database: any other app or environment using the same fal key must share the same database and limit, or it can make additional requests.
 
 ## Run locally
 

@@ -3,6 +3,7 @@
   "name": "unordinary-you",
   "main": "src/server/index.ts",
   "compatibility_date": "2026-12-05",
+  "vars": { "FAL_DAILY_LIMIT": "20" },
   "assets": { "directory": "./dist", "binding": "ASSETS" },
   "r2_buckets": [{ "binding": "PORTRAITS", "bucket_name": "unordinary-you-portraits" }],
   "queues": {

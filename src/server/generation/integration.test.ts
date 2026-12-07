@@ -242,6 +242,41 @@ describe("generation integration", () => {
     } finally { await mf.dispose(); }
   });
 
+  it("enforces one shared daily quota across users and never charges again on redelivery", async () => {
+    const { mf, db, env, bucket } = await setup();
+    try {
+      env.FAL_DAILY_LIMIT = "1";
+      const lifecycle = generationLifecycle(env);
+      const first = await lifecycle.create({ userId: "user-a", idempotencyKey: "one", styleId: 1, image: testImage, contentType: "image/webp" });
+      const second = await lifecycle.create({ userId: "user-b", idempotencyKey: "two", styleId: 1, image: testImage, contentType: "image/webp" });
+      let calls = 0;
+      const provider: PortraitProvider = { async submit() { calls++; return "req-1"; }, async result() { return { state: "pending" }; } };
+      await lifecycle.process(first, provider);
+      await lifecycle.process(first, provider);
+      await lifecycle.process(second, provider);
+      const row = await getDb(db).select().from(portraitGenerations).where(eq(portraitGenerations.id, second)).get();
+      expect(calls).toBe(1);
+      expect(row?.status).toBe("failed");
+      expect(row?.errorCode).toBe("fal_daily_limit_reached");
+      expect(await bucket.get(`input/${second}`)).toBeNull();
+    } finally { await mf.dispose(); }
+  });
+  it("blocks new and already queued paid jobs when the limit is zero", async () => {
+    const { mf, db, env, bucket } = await setup();
+    try {
+      const lifecycle = generationLifecycle(env);
+      const input = { userId: "user", idempotencyKey: "zero", styleId: 1, image: testImage, contentType: "image/webp" };
+      const queued = await lifecycle.create(input);
+      env.FAL_DAILY_LIMIT = "0";
+      await expect(lifecycle.create({ ...input, idempotencyKey: "new" })).rejects.toThrow("paid_generation_disabled");
+      env.FAL_KEY = undefined; env.FAL_API_KEY = undefined;
+      await lifecycle.process(queued);
+      const row = await getDb(db).select().from(portraitGenerations).where(eq(portraitGenerations.id, queued)).get();
+      expect(row?.errorCode).toBe("paid_generation_disabled");
+      expect(await bucket.get(`input/${queued}`)).toBeNull();
+    } finally { await mf.dispose(); }
+  });
+
 });
 
 describe.if(process.env.RUN_PAID_FAL_TEST === "1")("paid fal end-to-end", () => {

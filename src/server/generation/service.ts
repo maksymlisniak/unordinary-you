@@ -4,15 +4,19 @@ import { generationStorage, generationQueue } from "./storage";
 import { generationRetention, OUTPUT_RETENTION_MS, PROCESSING_LEASE_MS } from "./retention";
 import { createPortraitProvider, ProviderRejectedError, type PortraitProvider, type ProviderEnv } from "../providers";
 import { selectedPortraitModel } from "./config";
+import { falDailyLimit, reserveFalSubmission } from "./quota";
+import { getPortraitModel } from "../providers";
 
-export type GenerationEnv = ProviderEnv & { DB: D1Database; PORTRAITS: R2Bucket; GENERATION_QUEUE: Queue<{ id: string }>; PORTRAIT_MODEL_ID?: string };
+export type GenerationEnv = ProviderEnv & { DB: D1Database; PORTRAITS: R2Bucket; GENERATION_QUEUE: Queue<{ id: string }>; PORTRAIT_MODEL_ID?: string; FAL_DAILY_LIMIT?: string };
 const now = () => Date.now();
 
 
 /** Internal entry point. The caller must authenticate and supply an application-level unique key. */
 async function createGeneration(env: GenerationEnv, input: { userId: string; idempotencyKey: string; styleId: number; image: ArrayBuffer; contentType: string }) {
   if (!input.userId || !input.idempotencyKey || input.idempotencyKey.length > 200 || !["image/png", "image/jpeg", "image/webp"].includes(input.contentType) || !input.image.byteLength || input.image.byteLength > 15 * 1024 * 1024) throw new Error("invalid_input");
-  const model = selectedPortraitModel(env.PORTRAIT_MODEL_ID); const repo = generationRepository(env.DB);
+  const model = selectedPortraitModel(env.PORTRAIT_MODEL_ID);
+  if (model.provider === "fal" && falDailyLimit(env.FAL_DAILY_LIMIT) === 0) throw new Error("paid_generation_disabled");
+  const repo = generationRepository(env.DB);
   const key = `${input.userId}:${input.idempotencyKey}`;
   const existing = await repo.findByKey(key);
   if (existing) return existing.id;
@@ -48,8 +52,15 @@ async function processGeneration(env: GenerationEnv, id: string, provider?: Port
     if (updated) await generationStorage(env.PORTRAITS).delete(row.inputKey);
     return false;
   }
+  if (row.status === "queued" && getPortraitModel(row.modelId).provider === "fal" && falDailyLimit(env.FAL_DAILY_LIMIT) === 0) {
+    const changed = await repo.transition(id, "queued", { status: "failed", errorCode: "paid_generation_disabled", updatedAt: timestamp });
+    if (changed) await generationStorage(env.PORTRAITS).delete(row.inputKey);
+    return false;
+  }
   provider ??= createPortraitProvider(row.modelId, env);
   if (row.status === "queued") {
+    const model = getPortraitModel(row.modelId);
+    const limit = model.provider === "fal" ? falDailyLimit(env.FAL_DAILY_LIMIT) : null;
     const claimed = await repo.transition(id, "queued", { status: "submitting", leaseUntil: timestamp + PROCESSING_LEASE_MS, updatedAt: timestamp });
     if (!claimed) return false;
     const object = await generationStorage(env.PORTRAITS).get(row.inputKey);
@@ -57,6 +68,11 @@ async function processGeneration(env: GenerationEnv, id: string, provider?: Port
     if (!object || !style) {
       const changed = await repo.transition(id, "submitting", { status: "failed", errorCode: "missing_input", updatedAt: now() });
       if (changed) await generationStorage(env.PORTRAITS).delete(row.inputKey); return false;
+    }
+    if (limit !== null && !(await reserveFalSubmission(env.DB, limit, now()))) {
+      const changed = await repo.transition(id, "submitting", { status: "failed", errorCode: limit === 0 ? "paid_generation_disabled" : "fal_daily_limit_reached", updatedAt: now() });
+      if (changed) await generationStorage(env.PORTRAITS).delete(row.inputKey);
+      return false;
     }
     let requestId: string;
     try { requestId = await provider.submit({ prompt: style.prompt, image: await object.arrayBuffer(), contentType: row.inputType }); }

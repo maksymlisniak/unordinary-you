@@ -38,3 +38,9 @@ export const portraitGenerations = sqliteTable("portrait_generations", {
   expiresAt: integer("expires_at"),
   errorCode: text("error_code"),
 });
+
+/** Counts reserved fal submissions per UTC day across all users sharing this database. */
+export const falDailyUsage = sqliteTable("fal_daily_usage", {
+  day: text("day").primaryKey(),
+  submissions: integer("submissions").notNull(),
+});
