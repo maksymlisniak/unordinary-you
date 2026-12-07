@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef } from "react";
 import { ArrowUpRight, RotateCcw, Upload } from "lucide-react";
 
 import type { PublicStyle } from "../lib/styles";
 import { usePortraitStudio } from "../lib/usePortraitStudio";
+import { useStyleExamples } from "../lib/style-examples";
 import { AuthAction } from "./AuthAction";
 import { StyleArtwork } from "./StyleArtwork";
 
@@ -14,19 +15,7 @@ export default function ZineLanding({
   const studio = usePortraitStudio(initialStyles);
   const selected = studio.selectedStyle;
   const previewRef = useRef<HTMLElement>(null);
-  const [subjects, setSubjects] = useState<Record<string, "man" | "woman">>({});
-  useEffect(() => {
-    setSubjects((previous) => {
-      const next = { ...previous };
-      for (const style of studio.styles) {
-        if (!next[style.slug]) next[style.slug] = Math.random() < 0.5 ? "man" : "woman";
-      }
-      return next;
-    });
-  }, [studio.styles]);
-  const subject = (slug: string) => subjects[slug] ?? "woman";
-  const artwork = (slug: string) => `/images/optimized/${subject(slug)}-${slug}.webp`;
-
+  const exampleFor = useStyleExamples(studio.styles);
 
   return (
     <div className="min-h-screen bg-[#f5efe4] text-[#181513]">
@@ -89,7 +78,7 @@ export default function ZineLanding({
                     <StyleArtwork
                       slug={style.slug}
                       name={style.name}
-                      imageUrl={artwork(style.slug)}
+                      imageUrl={exampleFor(style)?.after}
                     />
                   </div>
                   <div className="min-w-0">
@@ -109,16 +98,16 @@ export default function ZineLanding({
           <div className="flex min-w-0 flex-col justify-center py-6 lg:pr-7">
             {selected ? (
               <div className="flex flex-col gap-4">
-                <div className="grid grid-cols-2 gap-2">
-                  <figure><img src={`/images/optimized/${subject(selected.slug)}.webp`} alt="Reference portrait before transformation" className="aspect-square w-full object-cover" /><figcaption className="mt-1 text-xs uppercase">Before</figcaption></figure>
+                {exampleFor(selected) ? <div className="grid grid-cols-2 gap-2">
+                  <figure><img src={exampleFor(selected)!.before} alt="Reference portrait before transformation" className="aspect-square w-full object-cover" /><figcaption className="mt-1 text-xs uppercase">Before</figcaption></figure>
                   <figure><div className="aspect-square w-full overflow-hidden">
                     <StyleArtwork
                       slug={selected.slug}
                       name={selected.name}
-                      imageUrl={artwork(selected.slug)}
+                      imageUrl={exampleFor(selected)?.after}
                     />
                   </div><figcaption className="mt-1 text-xs uppercase">After</figcaption></figure>
-                </div>
+                </div> : <p className="text-sm text-[#524a42]">Example images are not available for this style yet.</p>}
                 <div className="flex items-start justify-between gap-4">
                   <div className="min-w-0">
                     <h2 className="font-display-zine text-2xl font-extrabold text-[#181513]">

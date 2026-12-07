@@ -1,3 +1,5 @@
+export type StyleExample = { before: string; after: string };
+
 export type PublicStyle = {
   id: number;
   slug: string;
@@ -6,6 +8,7 @@ export type PublicStyle = {
   sortOrder: number;
   isActive: boolean;
   imageUrl?: string;
+  examples?: StyleExample[];
 };
 
 export function toPublicStyle(raw: Record<string, unknown>): PublicStyle {
@@ -16,6 +19,13 @@ export function toPublicStyle(raw: Record<string, unknown>): PublicStyle {
     description: String(raw.description),
     sortOrder: Number(raw.sortOrder ?? 0),
     isActive: Boolean(raw.isActive ?? true),
+    examples: Array.isArray(raw.examples) ? raw.examples.filter((example): example is StyleExample => {
+      if (!example || typeof example !== "object") return false;
+      const pair = example as Record<string, unknown>;
+      return typeof pair.before === "string" && typeof pair.after === "string" &&
+        /^\/images\/optimized\/[a-z0-9-]+\.webp$/.test(pair.before) &&
+        /^\/images\/optimized\/[a-z0-9-]+\.webp$/.test(pair.after);
+    }) : [],
     ...(typeof raw.imageUrl === "string" ? { imageUrl: raw.imageUrl } : {}),
   };
 }

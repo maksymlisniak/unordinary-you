@@ -2,13 +2,14 @@ import { describe, expect, it } from "bun:test";
 
 import { useTestDom } from "../../../test/dom";
 import { PRESET_PORTRAIT_STYLES } from "../../server/db/seed";
+import { examplesForStyle } from "../../server/styles/examples";
 import { PUBLIC_STYLE_CATALOG } from "../../server/db/style-catalog";
 import DarkroomLanding from "./DarkroomLanding";
 import GalleryLanding from "./GalleryLanding";
 import ZineLanding from "./ZineLanding";
 
 const dom = useTestDom();
-const testStyles = PUBLIC_STYLE_CATALOG.map((style, index) => ({ ...style, id: index + 1 }));
+const testStyles = PUBLIC_STYLE_CATALOG.map((style, index) => ({ ...style, id: index + 1, examples: examplesForStyle(style.slug) }));
 
 const VARIANTS = [
   { name: "DarkroomLanding", Component: DarkroomLanding },
@@ -66,6 +67,22 @@ describe("landing variants", () => {
       }
     });
   }
+});
+
+describe("style examples", () => {
+  it("shows a matching pair for the selected style", () => {
+    window.history.replaceState({}, "", "/");
+    const view = dom.render(<ZineLanding initialStyles={testStyles} />);
+    const before = view.getByAltText("Reference portrait before transformation").getAttribute("src")!;
+    const images = view.getAllByRole("img", { name: "Paper Identity portrait style sample" });
+    const after = images[images.length - 1].getAttribute("src")!;
+    expect(after).toBe(before.replace(".webp", "-paper-identity.webp"));
+  });
+  it("shows a placeholder when a style has no examples", () => {
+    const view = dom.render(<ZineLanding initialStyles={[{ id: 100, slug: "new-style", name: "New style", description: "New", sortOrder: 1, isActive: true, examples: [] }]} />);
+    expect(view.getByText("Example images are not available for this style yet.")).toBeDefined();
+    expect(view.queryByAltText("Reference portrait before transformation")).toBeNull();
+  });
 });
 
 describe("style catalog loading", () => {

@@ -43,7 +43,7 @@ describe("GET /api/styles", () => {
     expect(response.status).toBe(200);
 
     const body = (await response.json()) as {
-      items: Array<PublicPortraitStyle & { prompt?: string }>;
+      items: Array<PublicPortraitStyle & { prompt?: string; examples: { before: string; after: string }[] }>;
     };
 
     expect(body.items).toHaveLength(5);
@@ -58,6 +58,7 @@ describe("GET /api/styles", () => {
     for (const item of body.items) {
       expect("prompt" in item).toBe(false);
       expect(item.prompt).toBeUndefined();
+      expect(item.examples).toHaveLength(2);
       expect(item.name).toBeTruthy();
       expect(item.description).toBeTruthy();
     }
