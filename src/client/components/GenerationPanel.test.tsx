@@ -36,11 +36,17 @@ describe("portrait recovery", () => {
       await view.findByRole("button", { name: /create my profile picture/i });
       expect(requests.filter((url) => url.startsWith("/api/generations/"))).toEqual(["/api/generations/job-one"]);
       expect(view.queryByAltText(/with an Unordinary You watermark/i)).toBeNull();
+      expect(view.queryByRole("region", { name: /your picture in a profile/i })).toBeNull();
       expect(window.sessionStorage.getItem("portrait-job:user")).toBe("job-one");
       view.rerender(<TestGeneration styleId={1} />);
       const portrait = await view.findByAltText(/with an Unordinary You watermark/i);
       const download = view.getByRole("link", { name: /download profile picture/i });
+      expect(view.queryByRole("dialog")).toBeNull();
       expect(download.getAttribute("href")).toBe(portrait.getAttribute("src"));
+      const previews = view.getByRole("region", { name: /your picture in a profile/i });
+      expect(previews.querySelectorAll("img")).toHaveLength(1);
+      expect(Array.from(previews.querySelectorAll("img")).every((image) => image.getAttribute("src") === portrait.getAttribute("src"))).toBe(true);
+      expect(previews.textContent).toContain("your.profile");
       expect(download.getAttribute("download")).toBe("unordinary-you-portrait.webp");
       expect(view.getByText("Style 1")).toBeDefined();
       expect(window.sessionStorage.getItem("portrait-job:user:style:1")).toBe("job-one");

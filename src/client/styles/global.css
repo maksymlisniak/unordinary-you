@@ -178,3 +178,4 @@
 @media (prefers-reduced-motion: reduce) {
   .style-example-transition { animation: none; opacity: 0; }
 }
+

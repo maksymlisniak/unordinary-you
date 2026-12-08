@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { usePortraitStudio } from "../lib/usePortraitStudio";
 import { PortraitPolaroid } from "./PortraitPolaroid";
 import { clearSignInDraft } from "../lib/signInDraft";
+import { ProfilePreviews } from "./ProfilePreviews";
 
 const buttonClass = "mt-5 w-full bg-[#7a1c24] px-5 py-4 text-left font-semibold text-white hover:bg-[#5e151b] disabled:cursor-not-allowed disabled:opacity-50";
 type Props = { styleId: number; styleName: string; studio: ReturnType<typeof usePortraitStudio>; authConfigured: boolean; prepareSignIn?: () => Promise<void> };
@@ -154,6 +155,7 @@ export function GenerationExperience({ styleId, styleName, studio, getToken, use
       : developing ? <><h3 className="font-display-zine text-xl font-bold">Your profile picture is developing</h3><p className="mt-2 text-sm leading-relaxed text-[#62564d]">Good things take a moment.</p></>
       : <ReferenceIntro />}
     <PortraitPolaroid studio={studio} phase={ready ? "ready" : developing ? "developing" : "reference"} preview={preview} caption={resultStyle ?? undefined} />
+    {ready && preview && <ProfilePreviews image={preview} />}
     {developing && <p role="status" className="mt-5 text-center text-sm leading-relaxed text-[#62564d]">Your profile picture is developing. You can return to this page in this browser.</p>}
     {balance ? <p className="mt-5 text-sm leading-relaxed text-[#62564d]">{balance.available} of {balance.allowance} credits available{balance.reserved > 0 ? ` · ${balance.reserved} reserved` : ""}. Refreshes {new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(balance.resetsAt))} UTC.</p>
       : balanceError ? <p role="alert" className="mt-5 text-sm text-[#7a1c24]">Credits are unavailable. <button type="button" onClick={() => void refreshBalance()} className="underline">Try again</button></p>
