@@ -150,10 +150,29 @@ describe("portrait quiz", () => {
       const view = dom.render(<QuizLanding />);
       dom.fireEvent.click(await view.findByRole("button", { name: /Quiet/i }));
       dom.fireEvent.click(view.getByRole("button", { name: /Soft daylight/i }));
-      dom.fireEvent.click(view.getByRole("button", { name: /Back/i }));
+      dom.fireEvent.popState(window, { state: { portraitQuiz: { mood: "calm", chosenSlug: null, subject: "woman" } } });
+      await view.findByRole("heading", { name: /what kind of image/i });
       expect(calls).toHaveLength(3);
       expect(calls.every((call) => call.top === 0)).toBe(true);
     } finally { globalThis.fetch = originalFetch; window.scrollTo = originalScroll; }
+  });
+
+  it("restores quiz steps on browser back and forward", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request) => Response.json(String(input).endsWith("portrait-quiz") ? portraitQuiz : { items: styles })) as unknown as typeof fetch;
+    try {
+      const view = dom.render(<QuizLanding />);
+      dom.fireEvent.click(await view.findByRole("button", { name: /quiet/i }));
+      const moodState = window.history.state;
+      dom.fireEvent.click(view.getByRole("button", { name: /soft daylight/i }));
+      const styleState = window.history.state;
+      dom.fireEvent.popState(window, { state: moodState });
+      expect(view.getByRole("heading", { name: /what kind of image/i })).toBeDefined();
+      dom.fireEvent.popState(window, { state: styleState });
+      expect(view.getByRole("heading", { name: "Quiet Light" })).toBeDefined();
+      dom.fireEvent.popState(window, { state: { portraitQuiz: { mood: null, chosenSlug: null, subject: null } } });
+      expect(view.getByRole("heading", { name: /what mood/i })).toBeDefined();
+    } finally { globalThis.fetch = originalFetch; }
   });
 
 });
