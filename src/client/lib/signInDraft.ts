@@ -67,8 +67,8 @@ export async function saveSignInDraft(draft: SignInDraft): Promise<void> {
   } finally { db?.close(); }
 }
 
-/** Read and remove the draft in one transaction so a reload cannot restore it twice. */
-export async function takeSignInDraft(): Promise<SignInDraft | null> {
+/** Read a draft without consuming it while sign-in may still redirect the page. */
+async function loadSignInDraft(consume: boolean): Promise<SignInDraft | null> {
   const tabId = window.sessionStorage.getItem(TAB_KEY);
   if (!tabId) return null;
   const db = await openDatabase();
@@ -77,12 +77,13 @@ export async function takeSignInDraft(): Promise<SignInDraft | null> {
     const done = transactionDone(tx);
     const store = tx.objectStore(STORE);
     const request = store.get(tabId);
-    store.delete(tabId);
+    if (consume) store.delete(tabId);
     purgeExpired(store);
     await done;
-    window.sessionStorage.removeItem(TAB_KEY);
     const saved = request.result as StoredDraft | undefined;
-    if (!saved || typeof saved.savedAt !== "number" || saved.savedAt <= Date.now() - MAX_AGE_MS) return null;
+    const expired = !saved || typeof saved.savedAt !== "number" || saved.savedAt <= Date.now() - MAX_AGE_MS;
+    if ((consume || expired) && window.sessionStorage.getItem(TAB_KEY) === tabId) window.sessionStorage.removeItem(TAB_KEY);
+    if (expired) return null;
     const mood = saved.mood === "calm" || saved.mood === "energy" || saved.mood === "mystery" ? saved.mood : null;
     const subject = saved.subject === "woman" || saved.subject === "man" ? saved.subject : null;
     const chosenSlug = mood && typeof saved.chosenSlug === "string" && /^[a-z0-9-]+$/.test(saved.chosenSlug) ? saved.chosenSlug : null;
@@ -90,6 +91,14 @@ export async function takeSignInDraft(): Promise<SignInDraft | null> {
       ? new File([saved.photo], saved.photoName, { type: saved.photo.type, lastModified: saved.photoModified }) : null;
     return { mood, subject, chosenSlug, photo };
   } finally { db.close(); }
+}
+
+export async function readSignInDraft(): Promise<SignInDraft | null> {
+  return loadSignInDraft(false);
+}
+
+export async function takeSignInDraft(): Promise<SignInDraft | null> {
+  return loadSignInDraft(true);
 }
 
 export async function clearSignInDraft(): Promise<void> {

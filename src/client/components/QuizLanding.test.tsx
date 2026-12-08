@@ -72,7 +72,29 @@ describe("portrait quiz", () => {
       expect(view.container.querySelector("[data-before-example]")?.getAttribute("src")).toBe("/images/optimized/woman.webp");
       expect(view.getByAltText("Your uploaded reference portrait")).toBeDefined();
       expect(view.getByText("my-photo.jpg")).toBeDefined();
-      expect(await takeSignInDraft()).toBeNull();
+      expect((await takeSignInDraft())?.photo?.name).toBe("my-photo.jpg");
+    } finally {
+      globalThis.fetch = originalFetch; window.sessionStorage.clear();
+      if (originalIndexedDB) Object.defineProperty(window, "indexedDB", originalIndexedDB);
+      else Reflect.deleteProperty(window, "indexedDB");
+    }
+  });
+
+  it("keeps the selected photo and style through consecutive sign-in redirects", async () => {
+    const originalFetch = globalThis.fetch;
+    const originalIndexedDB = Object.getOwnPropertyDescriptor(window, "indexedDB");
+    Object.defineProperty(window, "indexedDB", { configurable: true, value: new IDBFactory() });
+    window.sessionStorage.clear();
+    globalThis.fetch = (async (input: string | URL | Request) => Response.json(String(input).endsWith("portrait-quiz") ? portraitQuiz : { items: styles })) as unknown as typeof fetch;
+    try {
+      await saveSignInDraft({ mood: "mystery", subject: "woman", chosenSlug: "dream-fragment", photo: new File([new Uint8Array([1, 2, 3])], "my-photo.jpg", { type: "image/jpeg" }) });
+      const first = dom.render(<QuizLanding />);
+      await first.findByRole("heading", { name: "Dream Fragment" });
+      first.unmount();
+      const second = dom.render(<QuizLanding />);
+      await second.findByRole("heading", { name: "Dream Fragment" }, { timeout: 500 });
+      expect(second.getByAltText("Your uploaded reference portrait")).toBeDefined();
+      expect(second.getByText("my-photo.jpg")).toBeDefined();
     } finally {
       globalThis.fetch = originalFetch; window.sessionStorage.clear();
       if (originalIndexedDB) Object.defineProperty(window, "indexedDB", originalIndexedDB);

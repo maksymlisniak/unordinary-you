@@ -1,4 +1,6 @@
 import { describe, expect, it } from "bun:test";
+import { useState } from "react";
+import { PortraitPolaroid } from "./PortraitPolaroid";
 import { useTestDom } from "../../../test/dom";
 import { usePortraitStudio } from "../lib/usePortraitStudio";
 import { GenerationExperience } from "./GenerationPanel";
@@ -9,6 +11,12 @@ const getToken = async () => "test-token";
 function TestGeneration({ styleId }: { styleId: number }) {
   const studio = usePortraitStudio([]);
   return <GenerationExperience key={styleId} styleId={styleId} styleName={`Style ${styleId}`} studio={studio} getToken={getToken} userId="user" />;
+}
+
+function TestSignInWithPhoto() {
+  const studio = usePortraitStudio([]);
+  const [signedIn, setSignedIn] = useState(false);
+  return signedIn ? <GenerationExperience styleId={1} styleName="Style 1" studio={studio} getToken={getToken} userId="user" /> : <><PortraitPolaroid studio={studio} phase="reference" /><button onClick={() => setSignedIn(true)}>Sign in</button></>;
 }
 
 describe("portrait recovery", () => {
@@ -41,6 +49,35 @@ describe("portrait recovery", () => {
       await view.findByRole("button", { name: /create my profile picture/i });
       expect(view.queryByAltText(/with an Unordinary You watermark/i)).toBeNull();
       expect(window.sessionStorage.getItem("portrait-job:user:style:1")).toBe("job-one");
+    } finally { globalThis.fetch = originalFetch; window.sessionStorage.clear(); }
+  });
+  it("keeps an uploaded photo visible after sign-in even if an old portrait exists", async () => {
+    const originalFetch = globalThis.fetch;
+    const requests: string[] = [];
+    window.sessionStorage.clear();
+    window.sessionStorage.setItem("portrait-job:user:style:1", "previous-job");
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input); requests.push(url);
+      if (url === "/api/credits") return Response.json({ available: 5, allowance: 5, reserved: 0, resetsAt: Date.UTC(2027, 0, 1) });
+      if (url === "/api/generations" && init?.method === "POST") {
+        expect((init.body as FormData).get("image")).toMatchObject({ name: "new-photo.jpg" });
+        return Response.json({ id: "new-job" });
+      }
+      if (url.endsWith("/preview")) return new Response(new Blob(["watermarked"], { type: "image/webp" }));
+      return Response.json({ status: "completed", styleId: 1, errorCode: null });
+    }) as unknown as typeof fetch;
+    try {
+      const view = dom.render(<TestSignInWithPhoto />);
+      const photo = new File([new Uint8Array([1, 2, 3])], "new-photo.jpg", { type: "image/jpeg" });
+      dom.fireEvent.change(view.getByLabelText("Upload reference portrait"), { target: { files: [photo] } });
+      dom.fireEvent.click(view.getByRole("button", { name: "Sign in" }));
+      await view.findByText(/5 of 5 credits available/i);
+      await view.findByAltText("Your uploaded reference portrait");
+      expect(view.getByText("new-photo.jpg")).toBeDefined();
+      expect(requests.some((url) => url.endsWith("/preview"))).toBe(false);
+      dom.fireEvent.click(view.getByRole("button", { name: /create my profile picture/i }));
+      await view.findByAltText(/with an Unordinary You watermark/i);
+      expect(requests).toContain("/api/generations/new-job/preview");
     } finally { globalThis.fetch = originalFetch; window.sessionStorage.clear(); }
   });
   it("shows the monthly balance and prevents a new generation when no credits remain", async () => {

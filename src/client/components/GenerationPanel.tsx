@@ -3,6 +3,7 @@ import { PreservedSignIn } from "./PreservedSignIn";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { usePortraitStudio } from "../lib/usePortraitStudio";
 import { PortraitPolaroid } from "./PortraitPolaroid";
+import { clearSignInDraft } from "../lib/signInDraft";
 
 const buttonClass = "mt-5 w-full bg-[#7a1c24] px-5 py-4 text-left font-semibold text-white hover:bg-[#5e151b] disabled:cursor-not-allowed disabled:opacity-50";
 type Props = { styleId: number; styleName: string; studio: ReturnType<typeof usePortraitStudio>; authConfigured: boolean; prepareSignIn?: () => Promise<void> };
@@ -39,6 +40,7 @@ export function GenerationExperience({ styleId, styleName, studio, getToken, use
   const [balanceError, setBalanceError] = useState(false);
   const key = useRef<string | null>(null);
   const sending = useRef(false);
+  const submittedJob = useRef<string | null>(null);
   const balanceRequest = useRef(0);
   const legacyKey = userId ? `portrait-job:${userId}` : null;
   const storageKey = legacyKey ? `${legacyKey}:style:${styleId}` : null;
@@ -82,6 +84,12 @@ export function GenerationExperience({ styleId, styleName, studio, getToken, use
           setJobId(null); setPhase("idle"); setMessage("");
           return;
         }
+        // A newly selected reference takes priority over an older finished portrait.
+        // Pending and uncertain jobs still resume to avoid hiding in-flight work.
+        if (result.status === "completed" && photo && submittedJob.current !== jobId) {
+          setJobId(null); setPhase("idle"); setMessage("");
+          return;
+        }
         if (legacyKey && window.sessionStorage.getItem(legacyKey) === jobId) {
           window.sessionStorage.setItem(storageKey!, jobId!);
           window.sessionStorage.removeItem(legacyKey);
@@ -110,7 +118,7 @@ export function GenerationExperience({ styleId, styleName, studio, getToken, use
     }
     void check();
     return () => { controller.abort(); if (timer) clearTimeout(timer); if (objectUrl) URL.revokeObjectURL(objectUrl); };
-  }, [jobId, getToken, storageKey, legacyKey, styleId, styleName]);
+  }, [jobId, getToken, storageKey, legacyKey, styleId, styleName, photo]);
 
   async function submit() {
     if (!photo || sending.current) return;
@@ -127,7 +135,9 @@ export function GenerationExperience({ styleId, styleName, studio, getToken, use
       }
       const { id } = await response.json() as { id: string };
       if (storageKey) window.sessionStorage.setItem(storageKey, id);
+      void clearSignInDraft().catch(() => {});
       setResultStyle(styleName);
+      submittedJob.current = id;
       setJobId(id); setPhase("waiting");
     } catch (error) { setPhase("error"); setMessage(error instanceof Error ? error.message : "Something went wrong."); }
     finally { sending.current = false; }
@@ -135,7 +145,7 @@ export function GenerationExperience({ styleId, styleName, studio, getToken, use
   function startAgain() {
     if (storageKey) window.sessionStorage.removeItem(storageKey);
     if (legacyKey && window.sessionStorage.getItem(legacyKey) === jobId) { window.sessionStorage.removeItem(legacyKey); window.sessionStorage.removeItem(`${legacyKey}:style`); }
-    setResultStyle(null); setJobId(null); setPreview(null); key.current = null; setPhase("idle"); setMessage("");
+    submittedJob.current = null; setResultStyle(null); setJobId(null); setPreview(null); key.current = null; setPhase("idle"); setMessage("");
   }
   const developing = phase === "sending" || phase === "waiting";
   const ready = phase === "ready" && Boolean(preview);
