@@ -8,11 +8,11 @@ Web, for desktop and mobile.
 
 ## Users
 
-People seeking editorial, fine-art, or experimental portraits from an everyday photograph.
+People who want a distinctive profile picture for their social accounts using an everyday photograph.
 
 ## Product purpose
 
-Unordinary You turns a reference photograph into an art-directed portrait. Visitors answer two questions about mood and visual direction, receive a recommended style, compare examples, and upload a portrait.
+Unordinary You turns a reference photograph into an art-directed profile picture for social media. Visitors answer two questions about mood and visual direction, receive a recommended style, compare examples, and upload a photo.
 
 ## Experience
 
@@ -20,7 +20,7 @@ Unordinary You turns a reference photograph into an art-directed portrait. Visit
 - Show matching before-and-after examples for the recommended style.
 - Keep the questions, recommendation, and reference portrait accessible on desktop and mobile.
 - Let visitors explore the studio before signing in.
-- The generation backend exists, but the V2 website does not yet submit generation requests or display generated portraits.
+- Let signed-in users generate and download a watermarked profile picture, using one credit per completed generation.
 
 ## Visual direction
 

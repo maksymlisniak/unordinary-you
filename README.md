@@ -1,8 +1,8 @@
 # Unordinary You
 
-A portrait studio for exploring art-directed transformations of an everyday photograph. Answer two questions to find a portrait direction, compare before-and-after examples, and select or upload a reference portrait on desktop or mobile. The experience recommends one of nine styles.
+Unordinary You creates personalized profile pictures for social media from an everyday photo. Answer two questions to discover one of nine creative styles, compare before-and-after examples, and upload a photo on desktop or mobile.
 
-Answer two questions, upload a reference photo and create a personalized portrait. Sign in to view the result with an Unordinary You watermark.
+Sign in to create and download your profile picture with an Unordinary You watermark.
 
 Built with Astro, React, TypeScript, Tailwind CSS, daisyUI, Hono, Clerk, Cloudflare Workers, D1, Queues, R2, Images, Drizzle ORM, Bun, and fal.
 

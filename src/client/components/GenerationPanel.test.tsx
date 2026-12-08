@@ -25,20 +25,20 @@ describe("portrait recovery", () => {
     }) as unknown as typeof fetch;
     try {
       const view = dom.render(<TestGeneration styleId={2} />);
-      await view.findByRole("button", { name: /create my portrait/i });
+      await view.findByRole("button", { name: /create my profile picture/i });
       expect(requests.filter((url) => url.startsWith("/api/generations/"))).toEqual(["/api/generations/job-one"]);
       expect(view.queryByAltText(/with an Unordinary You watermark/i)).toBeNull();
       expect(window.sessionStorage.getItem("portrait-job:user")).toBe("job-one");
       view.rerender(<TestGeneration styleId={1} />);
       const portrait = await view.findByAltText(/with an Unordinary You watermark/i);
-      const download = view.getByRole("link", { name: /download portrait/i });
+      const download = view.getByRole("link", { name: /download profile picture/i });
       expect(download.getAttribute("href")).toBe(portrait.getAttribute("src"));
       expect(download.getAttribute("download")).toBe("unordinary-you-portrait.webp");
       expect(view.getByText("Style 1")).toBeDefined();
       expect(window.sessionStorage.getItem("portrait-job:user:style:1")).toBe("job-one");
       expect(window.sessionStorage.getItem("portrait-job:user")).toBeNull();
       view.rerender(<TestGeneration styleId={2} />);
-      await view.findByRole("button", { name: /create my portrait/i });
+      await view.findByRole("button", { name: /create my profile picture/i });
       expect(view.queryByAltText(/with an Unordinary You watermark/i)).toBeNull();
       expect(window.sessionStorage.getItem("portrait-job:user:style:1")).toBe("job-one");
     } finally { globalThis.fetch = originalFetch; window.sessionStorage.clear(); }
@@ -52,7 +52,7 @@ describe("portrait recovery", () => {
       const photo = new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" });
       dom.fireEvent.change(view.getByLabelText("Upload reference portrait"), { target: { files: [photo] } });
       await view.findByText(/0 of 5 credits available/i);
-      expect((view.getByRole("button", { name: /create my portrait/i }) as HTMLButtonElement).disabled).toBe(true);
+      expect((view.getByRole("button", { name: /create my profile picture/i }) as HTMLButtonElement).disabled).toBe(true);
     } finally { globalThis.fetch = originalFetch; window.sessionStorage.clear(); }
   });
 

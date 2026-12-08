@@ -11,6 +11,16 @@ const dom = useTestDom();
 const styles = PUBLIC_STYLE_CATALOG.map((style, index) => ({ ...style, id: index + 1, examples: examplesForStyle(style.slug) }));
 
 describe("portrait quiz", () => {
+  it("introduces the service as a profile picture creator for social accounts", async () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request) => Response.json(String(input).endsWith("portrait-quiz") ? portraitQuiz : { items: styles })) as unknown as typeof fetch;
+    try {
+      const view = dom.render(<QuizLanding />);
+      expect(view.getByRole("heading", { level: 1, name: /a profile picture that feels like you/i })).toBeDefined();
+      expect(view.getByText(/profile picture for your social accounts/i)).toBeDefined();
+      await view.findByRole("button", { name: /quiet/i });
+    } finally { globalThis.fetch = original; }
+  });
   for (const mood of portraitQuiz.moods) {
     for (const choice of portraitQuiz.directions[mood.id]) {
       it(`recommends ${choice.slug} after ${mood.id} and ${choice.name}`, async () => {
@@ -21,7 +31,7 @@ describe("portrait quiz", () => {
           dom.fireEvent.click(await view.findByRole("button", { name: new RegExp(mood.name, "i") }));
           dom.fireEvent.click(view.getByRole("button", { name: new RegExp(choice.name, "i") }));
           expect(view.getByRole("heading", { name: styles.find((style) => style.slug === choice.slug)!.name })).toBeDefined();
-          expect(view.getByAltText("Original sample portrait")).toBeDefined();
+          expect(view.getByText("Before → After")).toBeDefined();
           expect(view.getByLabelText("Upload reference portrait")).toBeDefined();
         } finally { globalThis.fetch = original; }
       });
@@ -43,7 +53,7 @@ describe("portrait quiz", () => {
           expect(button.querySelector("img")?.getAttribute("src")).toBe(`/images/optimized/${subject}-${choice.slug}.webp`);
         }
         dom.fireEvent.click(view.getByRole("button", { name: /Soft daylight/i }));
-        expect(view.getByAltText("Original sample portrait").getAttribute("src")).toBe(`/images/optimized/${subject}.webp`);
+        expect(view.container.querySelector("[data-before-example]")?.getAttribute("src")).toBe(`/images/optimized/${subject}.webp`);
         expect(view.getByAltText("Quiet Light example").getAttribute("src")).toBe(`/images/optimized/${subject}-quiet-light.webp`);
       } finally { Math.random = originalRandom; globalThis.fetch = originalFetch; }
     });
@@ -59,7 +69,7 @@ describe("portrait quiz", () => {
       await saveSignInDraft({ mood: "mystery", subject: "woman", chosenSlug: "dream-fragment", photo: new File([new Uint8Array([1, 2, 3])], "my-photo.jpg", { type: "image/jpeg" }) });
       const view = dom.render(<QuizLanding />);
       await view.findByRole("heading", { name: "Dream Fragment" });
-      expect(view.getByAltText("Original sample portrait").getAttribute("src")).toBe("/images/optimized/woman.webp");
+      expect(view.container.querySelector("[data-before-example]")?.getAttribute("src")).toBe("/images/optimized/woman.webp");
       expect(view.getByAltText("Your uploaded reference portrait")).toBeDefined();
       expect(view.getByText("my-photo.jpg")).toBeDefined();
       expect(await takeSignInDraft()).toBeNull();
@@ -68,6 +78,23 @@ describe("portrait quiz", () => {
       if (originalIndexedDB) Object.defineProperty(window, "indexedDB", originalIndexedDB);
       else Reflect.deleteProperty(window, "indexedDB");
     }
+  });
+
+  it("transitions from the original to the selected example in one frame after both load", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request) => Response.json(String(input).endsWith("portrait-quiz") ? portraitQuiz : { items: styles })) as unknown as typeof fetch;
+    try {
+      const view = dom.render(<QuizLanding />);
+      dom.fireEvent.click(await view.findByRole("button", { name: /Quiet/i }));
+      dom.fireEvent.click(view.getByRole("button", { name: /Soft daylight/i }));
+      const before = view.container.querySelector("[data-before-example]")!;
+      const after = view.getByAltText("Quiet Light example");
+      expect(before.parentElement).toBe(after.parentElement);
+      dom.fireEvent.load(before);
+      expect(before.classList.contains("style-example-transition")).toBe(false);
+      dom.fireEvent.load(after);
+      expect(before.classList.contains("style-example-transition")).toBe(true);
+    } finally { globalThis.fetch = originalFetch; }
   });
 
   it("scrolls to the top when navigating between steps", async () => {

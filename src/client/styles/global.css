@@ -168,3 +168,13 @@
 @media (prefers-reduced-motion: reduce) {
   .portrait-polaroid-enter, .portrait-darkroom-glow, .portrait-develop { animation: none; }
 }
+
+/* Crossfade from the source photo to the chosen style in one frame. */
+.style-example-transition { animation: style-example-transition 2.4s ease-in-out 0.35s both; }
+@keyframes style-example-transition {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .style-example-transition { animation: none; opacity: 0; }
+}
