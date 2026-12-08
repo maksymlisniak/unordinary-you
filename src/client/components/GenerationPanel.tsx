@@ -1,10 +1,11 @@
-import { SignInButton, useAuth } from "@clerk/react";
+import { useAuth } from "@clerk/react";
+import { PreservedSignIn } from "./PreservedSignIn";
 import { useEffect, useRef, useState } from "react";
 import type { usePortraitStudio } from "../lib/usePortraitStudio";
 import { PortraitPolaroid } from "./PortraitPolaroid";
 
 const buttonClass = "mt-5 w-full bg-[#7a1c24] px-5 py-4 text-left font-semibold text-white hover:bg-[#5e151b] disabled:cursor-not-allowed disabled:opacity-50";
-type Props = { styleId: number; styleName: string; studio: ReturnType<typeof usePortraitStudio>; authConfigured: boolean };
+type Props = { styleId: number; styleName: string; studio: ReturnType<typeof usePortraitStudio>; authConfigured: boolean; prepareSignIn?: () => Promise<void> };
 
 function ReferenceIntro() {
   return <><h3 className="font-display-zine text-xl font-bold">Your reference portrait</h3><p className="mt-2 text-sm leading-relaxed text-[#62564d]">Choose a clear photo of yourself to get started.</p></>;
@@ -18,7 +19,7 @@ export function GenerationPanel(props: Props) {
 function AuthGeneration(props: Props) {
   const { isLoaded, isSignedIn } = useAuth();
   if (!isLoaded) return <><ReferenceIntro /><PortraitPolaroid studio={props.studio} phase="reference" /><p role="status" className="mt-5 text-sm text-[#62564d]">Loading sign-in…</p></>;
-  if (!isSignedIn) return <><ReferenceIntro /><PortraitPolaroid studio={props.studio} phase="reference" /><SignInButton mode="modal"><button type="button" className={buttonClass} disabled={!props.studio.photoFile}>Sign in to create your portrait</button></SignInButton></>;
+  if (!isSignedIn) return <><ReferenceIntro /><PortraitPolaroid studio={props.studio} phase="reference" /><PreservedSignIn prepare={props.prepareSignIn ?? (async () => {})} className={buttonClass} disabled={!props.studio.photoFile}>Sign in to create your portrait</PreservedSignIn></>;
   return <SignedInGeneration styleId={props.styleId} styleName={props.styleName} studio={props.studio} />;
 }
 

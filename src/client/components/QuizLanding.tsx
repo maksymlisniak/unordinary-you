@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight } from "lucide-react";
 import { usePortraitStudio } from "../lib/usePortraitStudio";
 import type { PublicStyle } from "../lib/styles";
 import { ClerkProvider } from "@clerk/react";
+import { saveSignInDraft, takeSignInDraft } from "../lib/signInDraft";
 import { GenerationPanel } from "./GenerationPanel";
 import { AuthAction } from "./AuthAction";
 
@@ -32,6 +33,19 @@ function QuizContent({ authConfigured }: { authConfigured: boolean }) {
   const exampleFor = (style: PublicStyle) => style.examples?.find((pair) => pair.subject === subject);
   const [mood, setMood] = useState<Mood | null>(null);
   const [chosenSlug, setChosenSlug] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState(true);
+  const [restoreError, setRestoreError] = useState(false);
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current) return;
+    restored.current = true;
+    void takeSignInDraft().then((draft) => {
+      if (!draft) return;
+      setMood(draft.mood); setChosenSlug(draft.chosenSlug); setSubject(draft.subject);
+      if (draft.photo) studio.handleFileChange(draft.photo);
+    }).catch(() => setRestoreError(true)).finally(() => setRestoring(false));
+  }, []);
+  const prepareSignIn = () => saveSignInDraft({ mood, chosenSlug, subject, photo: studio.photoFile });
   const selected = studio.styles.find((style) => style.slug === chosenSlug);
   const pair = selected ? exampleFor(selected) : undefined;
   const step = chosenSlug ? 3 : mood ? 2 : 1;
@@ -47,7 +61,7 @@ function QuizContent({ authConfigured }: { authConfigured: boolean }) {
   return <div className="min-h-screen bg-[#f5efe4] text-[#181513]">
     <header className="mx-auto flex max-w-7xl items-center justify-between border-b border-[#181513]/20 px-5 py-5 sm:px-8">
       <a href="/" className="font-display-zine text-lg font-extrabold tracking-tight">Unordinary You</a>
-      <AuthAction insideProvider={authConfigured} buttonClassName="border border-[#181513] px-4 py-2 text-xs font-semibold hover:bg-[#181513] hover:text-white" />
+      <AuthAction insideProvider={authConfigured} prepareSignIn={prepareSignIn} buttonClassName="border border-[#181513] px-4 py-2 text-xs font-semibold hover:bg-[#181513] hover:text-white" />
     </header>
     <main className="mx-auto max-w-7xl px-5 pb-24 pt-12 sm:px-8 lg:pt-20">
       {step === 1 && <div className="grid gap-8 border-b border-[#181513]/20 pb-10 lg:grid-cols-[1fr_auto] lg:items-end">
@@ -56,7 +70,8 @@ function QuizContent({ authConfigured }: { authConfigured: boolean }) {
           <p className="mt-6 max-w-xl text-base leading-relaxed text-[#524a42] sm:text-lg">Two little questions. One unexpected way to see yourself.</p></div>
         <p className="font-mono-label text-xs uppercase tracking-widest text-[#6d6055]">An independent portrait studio<br />Made for the wonderfully individual</p>
       </div>}
-      <section className="py-10" aria-label="Find your portrait style">
+      {restoreError && <p role="alert" className="mt-5 text-sm text-[#7a1c24]">We couldn't restore your photo. Check your browser's storage settings and try again.</p>}
+      {restoring ? <p role="status" className="py-10">Loading your portrait…</p> : <section className="py-10" aria-label="Find your portrait style">
         <div className="mb-7 flex items-center justify-between gap-4"><p className="font-mono-label text-xs uppercase tracking-[0.16em] text-[#7a1c24]">{step === 3 ? "Your recommendation" : `Question 0${step} / 02`}</p>
           {step > 1 && <button type="button" onClick={() => chosenSlug ? setChosenSlug(null) : setMood(null)} className="inline-flex items-center gap-2 text-sm font-semibold underline underline-offset-4"><ArrowLeft size={16} /> Back</button>}</div>
         {(studio.isLoadingStyles || (!quiz && !quizError)) && <p role="status">Loading portrait styles…</p>}
@@ -77,9 +92,9 @@ function QuizContent({ authConfigured }: { authConfigured: boolean }) {
           {pair ? <div className="mt-7 grid grid-cols-2 gap-3"><figure><img src={pair.before} alt="Original sample portrait" className="h-auto w-full" /><figcaption className="mt-2 font-mono-label text-xs uppercase">Before</figcaption></figure><figure><img src={pair.after} alt={`${selected.name} example`} className="h-auto w-full" /><figcaption className="mt-2 font-mono-label text-xs uppercase">After</figcaption></figure></div> : <p className="mt-7 text-sm">Example images are coming soon.</p>}
           <button type="button" onClick={reset} className="mt-6 text-sm font-semibold underline underline-offset-4">Start over</button></div>
           <div className="border border-[#181513]/20 bg-[#fcf8f0] p-5 sm:p-6">
-            <GenerationPanel key={`${selected.id}-${studio.photoFile?.name ?? "none"}-${studio.photoFile?.lastModified ?? 0}`} styleId={selected.id} styleName={selected.name} studio={studio} authConfigured={authConfigured} />
+            <GenerationPanel key={`${selected.id}-${studio.photoFile?.name ?? "none"}-${studio.photoFile?.lastModified ?? 0}`} styleId={selected.id} styleName={selected.name} studio={studio} authConfigured={authConfigured} prepareSignIn={prepareSignIn} />
           </div></div>}
-      </section>
+      </section>}
     </main>
   </div>;
 }

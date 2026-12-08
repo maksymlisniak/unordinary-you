@@ -50,6 +50,7 @@
     "drizzle-seed": "^0.3.1",
     "eslint": "^10.16.0",
     "eslint-plugin-astro": "^3.2.3",
+    "fake-indexeddb": "^6.2.9",
     "happy-dom": "^21.0.4",
     "miniflare": "5.20261201.0-beta",
     "prettier": "^3.10.2",

@@ -1,4 +1,6 @@
 import { describe, expect, it } from "bun:test";
+import { IDBFactory } from "fake-indexeddb";
+import { saveSignInDraft, takeSignInDraft } from "../lib/signInDraft";
 import { useTestDom } from "../../../test/dom";
 import { portraitQuiz } from "../../server/styles/quiz";
 import { PUBLIC_STYLE_CATALOG } from "../../server/db/style-catalog";
@@ -46,6 +48,27 @@ describe("portrait quiz", () => {
       } finally { Math.random = originalRandom; globalThis.fetch = originalFetch; }
     });
   }
+
+  it("restores the selected style, example subject and uploaded photo after sign-in", async () => {
+    const originalFetch = globalThis.fetch;
+    const originalIndexedDB = Object.getOwnPropertyDescriptor(window, "indexedDB");
+    Object.defineProperty(window, "indexedDB", { configurable: true, value: new IDBFactory() });
+    window.sessionStorage.clear();
+    globalThis.fetch = (async (input: string | URL | Request) => Response.json(String(input).endsWith("portrait-quiz") ? portraitQuiz : { items: styles })) as unknown as typeof fetch;
+    try {
+      await saveSignInDraft({ mood: "mystery", subject: "woman", chosenSlug: "dream-fragment", photo: new File([new Uint8Array([1, 2, 3])], "my-photo.jpg", { type: "image/jpeg" }) });
+      const view = dom.render(<QuizLanding />);
+      await view.findByRole("heading", { name: "Dream Fragment" });
+      expect(view.getByAltText("Original sample portrait").getAttribute("src")).toBe("/images/optimized/woman.webp");
+      expect(view.getByAltText("Your uploaded reference portrait")).toBeDefined();
+      expect(view.getByText("my-photo.jpg")).toBeDefined();
+      expect(await takeSignInDraft()).toBeNull();
+    } finally {
+      globalThis.fetch = originalFetch; window.sessionStorage.clear();
+      if (originalIndexedDB) Object.defineProperty(window, "indexedDB", originalIndexedDB);
+      else Reflect.deleteProperty(window, "indexedDB");
+    }
+  });
 
   it("scrolls to the top when navigating between steps", async () => {
     const originalFetch = globalThis.fetch;

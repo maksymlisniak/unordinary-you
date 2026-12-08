@@ -1,0 +1,97 @@
+/** A short-lived, per-tab draft used only while navigating through sign-in. */
+const DB_NAME = "unordinary-sign-in-drafts";
+const STORE = "drafts";
+const TAB_KEY = "portrait-sign-in-draft";
+const MAX_AGE_MS = 30 * 60 * 1000;
+
+export type SignInDraft = {
+  mood: "calm" | "energy" | "mystery" | null;
+  subject: "woman" | "man" | null;
+  chosenSlug: string | null;
+  photo: File | null;
+};
+type StoredDraft = Omit<SignInDraft, "photo"> & { photo: Blob | null; photoName: string | null; photoModified: number; savedAt: number };
+
+function openDatabase(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = window.indexedDB.open(DB_NAME, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore(STORE);
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => resolve(request.result);
+    request.onblocked = () => reject(new Error("draft_storage_blocked"));
+  });
+}
+
+function transactionDone(transaction: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error ?? new Error("draft_storage_aborted"));
+  });
+}
+
+function purgeExpired(store: IDBObjectStore) {
+  const cursor = store.openCursor();
+  cursor.onsuccess = () => {
+    const item = cursor.result;
+    if (!item) return;
+    const draft = item.value as StoredDraft;
+    if (typeof draft.savedAt !== "number" || draft.savedAt <= Date.now() - MAX_AGE_MS) item.delete();
+    item.continue();
+  };
+}
+
+export async function saveSignInDraft(draft: SignInDraft): Promise<void> {
+  const previousId = window.sessionStorage.getItem(TAB_KEY);
+  const tabId = crypto.randomUUID();
+  // Write the marker first so a failed sessionStorage write cannot strand the photo.
+  window.sessionStorage.setItem(TAB_KEY, tabId);
+  let db: IDBDatabase | undefined;
+  try {
+    db = await openDatabase();
+    const tx = db.transaction(STORE, "readwrite");
+    const done = transactionDone(tx);
+    const store = tx.objectStore(STORE);
+    purgeExpired(store);
+    if (previousId) store.delete(previousId);
+    const { photo, ...selection } = draft;
+    store.put({ ...selection, photo, photoName: photo?.name ?? null, photoModified: photo?.lastModified ?? 0, savedAt: Date.now() } satisfies StoredDraft, tabId);
+    await done;
+    window.setTimeout(() => {
+      if (window.sessionStorage.getItem(TAB_KEY) === tabId) void clearSignInDraft().catch(() => {});
+    }, MAX_AGE_MS);
+  } catch (error) {
+    if (previousId) window.sessionStorage.setItem(TAB_KEY, previousId);
+    else window.sessionStorage.removeItem(TAB_KEY);
+    throw error;
+  } finally { db?.close(); }
+}
+
+/** Read and remove the draft in one transaction so a reload cannot restore it twice. */
+export async function takeSignInDraft(): Promise<SignInDraft | null> {
+  const tabId = window.sessionStorage.getItem(TAB_KEY);
+  if (!tabId) return null;
+  const db = await openDatabase();
+  try {
+    const tx = db.transaction(STORE, "readwrite");
+    const done = transactionDone(tx);
+    const store = tx.objectStore(STORE);
+    const request = store.get(tabId);
+    store.delete(tabId);
+    purgeExpired(store);
+    await done;
+    window.sessionStorage.removeItem(TAB_KEY);
+    const saved = request.result as StoredDraft | undefined;
+    if (!saved || typeof saved.savedAt !== "number" || saved.savedAt <= Date.now() - MAX_AGE_MS) return null;
+    const mood = saved.mood === "calm" || saved.mood === "energy" || saved.mood === "mystery" ? saved.mood : null;
+    const subject = saved.subject === "woman" || saved.subject === "man" ? saved.subject : null;
+    const chosenSlug = mood && typeof saved.chosenSlug === "string" && /^[a-z0-9-]+$/.test(saved.chosenSlug) ? saved.chosenSlug : null;
+    const photo = saved.photo && saved.photoName && ["image/png", "image/jpeg", "image/webp"].includes(saved.photo.type) && saved.photo.size > 0 && saved.photo.size <= 15 * 1024 * 1024
+      ? new File([saved.photo], saved.photoName, { type: saved.photo.type, lastModified: saved.photoModified }) : null;
+    return { mood, subject, chosenSlug, photo };
+  } finally { db.close(); }
+}
+
+export async function clearSignInDraft(): Promise<void> {
+  await takeSignInDraft();
+}
