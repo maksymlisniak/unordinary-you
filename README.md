@@ -2,7 +2,7 @@
 
 Unordinary You creates personalized profile pictures for social media from an everyday photo. Answer two questions to discover one of nine creative styles, compare before-and-after examples, and upload a photo on desktop or mobile.
 
-Sign in to create and download your profile picture with an Unordinary You watermark.
+Sign in to create and download your profile picture with an Unordinary You watermark. Once it is ready, see how it looks in an example social profile.
 
 Built with Astro, React, TypeScript, Tailwind CSS, daisyUI, Hono, Clerk, Cloudflare Workers, D1, Queues, R2, Images, Drizzle ORM, Bun, and fal.
 
