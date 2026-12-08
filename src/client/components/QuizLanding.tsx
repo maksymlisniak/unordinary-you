@@ -52,6 +52,15 @@ function QuizContent({ authConfigured }: { authConfigured: boolean }) {
   useEffect(() => {
     if (restored.current) return;
     restored.current = true;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("start") === "over") {
+      void clearSignInDraft().catch(() => setRestoreError(true)).finally(() => {
+        url.searchParams.delete("start");
+        window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+        setRestoring(false);
+      });
+      return;
+    }
     void readSignInDraft().then((draft) => {
       if (!draft) return;
       setMood(draft.mood); setChosenSlug(draft.chosenSlug); setSubject(draft.subject);
@@ -80,7 +89,7 @@ function QuizContent({ authConfigured }: { authConfigured: boolean }) {
 
   return <div className="min-h-screen bg-[#f5efe4] text-[#181513]">
     <header className="mx-auto flex max-w-7xl items-center justify-between border-b border-[#181513]/20 px-5 py-5 sm:px-8">
-      <a href="/" className="font-display-zine text-lg font-extrabold tracking-tight">Unordinary You</a>
+      <a href="/?start=over" className="font-display-zine text-lg font-extrabold tracking-tight">Unordinary You</a>
       <AuthAction insideProvider={authConfigured} prepareSignIn={prepareSignIn} buttonClassName="border border-[#181513] px-4 py-2 text-xs font-semibold hover:bg-[#181513] hover:text-white" />
     </header>
     <main className="mx-auto max-w-7xl px-5 pb-24 pt-12 sm:px-8 lg:pt-20">

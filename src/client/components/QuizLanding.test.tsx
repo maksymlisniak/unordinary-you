@@ -102,6 +102,27 @@ describe("portrait quiz", () => {
     }
   });
 
+  it("starts fresh when returning home even if a sign-in draft exists", async () => {
+    const originalFetch = globalThis.fetch;
+    const originalIndexedDB = Object.getOwnPropertyDescriptor(window, "indexedDB");
+    Object.defineProperty(window, "indexedDB", { configurable: true, value: new IDBFactory() });
+    window.sessionStorage.clear();
+    globalThis.fetch = (async (input: string | URL | Request) => Response.json(String(input).endsWith("portrait-quiz") ? portraitQuiz : { items: styles })) as unknown as typeof fetch;
+    try {
+      await saveSignInDraft({ mood: "mystery", subject: "woman", chosenSlug: "dream-fragment", photo: null });
+      window.history.replaceState(null, "", "/?start=over");
+      const view = dom.render(<QuizLanding />);
+      await view.findByRole("button", { name: /quiet/i });
+      expect(view.queryByRole("heading", { name: "Dream Fragment" })).toBeNull();
+      expect(await takeSignInDraft()).toBeNull();
+    } finally {
+      window.history.replaceState(null, "", "/");
+      globalThis.fetch = originalFetch; window.sessionStorage.clear();
+      if (originalIndexedDB) Object.defineProperty(window, "indexedDB", originalIndexedDB);
+      else Reflect.deleteProperty(window, "indexedDB");
+    }
+  });
+
   it("transitions from the original to the selected example in one frame after both load", async () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async (input: string | URL | Request) => Response.json(String(input).endsWith("portrait-quiz") ? portraitQuiz : { items: styles })) as unknown as typeof fetch;
