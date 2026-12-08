@@ -1,6 +1,6 @@
 import { useAuth } from "@clerk/react";
 import { PreservedSignIn } from "./PreservedSignIn";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { usePortraitStudio } from "../lib/usePortraitStudio";
 import { PortraitPolaroid } from "./PortraitPolaroid";
 
@@ -35,10 +35,27 @@ export function GenerationExperience({ styleId, styleName, studio, getToken, use
   const [message, setMessage] = useState("");
   const [preview, setPreview] = useState<string | null>(null);
   const [resultStyle, setResultStyle] = useState<string | null>(null);
+  const [balance, setBalance] = useState<{ available: number; allowance: number; reserved: number; resetsAt: number } | null>(null);
+  const [balanceError, setBalanceError] = useState(false);
   const key = useRef<string | null>(null);
   const sending = useRef(false);
+  const balanceRequest = useRef(0);
   const legacyKey = userId ? `portrait-job:${userId}` : null;
   const storageKey = legacyKey ? `${legacyKey}:style:${styleId}` : null;
+  const refreshBalance = useCallback(async () => {
+    const requestId = ++balanceRequest.current;
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("not_signed_in");
+      const response = await fetch("/api/credits", { headers: { Authorization: `Bearer ${token}` } });
+      if (!response.ok) throw new Error("credits_unavailable");
+      const result = await response.json() as { available: number; allowance: number; reserved: number; resetsAt: number };
+      if (![result.available, result.allowance, result.reserved, result.resetsAt].every(Number.isFinite)) throw new Error("invalid_credits");
+      if (requestId === balanceRequest.current) { setBalance(result); setBalanceError(false); }
+    } catch { if (requestId === balanceRequest.current) { setBalance(null); setBalanceError(true); } }
+  }, [getToken]);
+
+  useEffect(() => { void refreshBalance(); }, [refreshBalance, phase, jobId]);
 
   useEffect(() => {
     if (!storageKey) return;
@@ -104,7 +121,10 @@ export function GenerationExperience({ styleId, styleName, studio, getToken, use
       if (!token) throw new Error("Please sign in again.");
       const form = new FormData(); form.set("styleId", String(styleId)); form.set("image", photo);
       const response = await fetch("/api/generations", { method: "POST", headers: { Authorization: `Bearer ${token}`, "Idempotency-Key": key.current }, body: form });
-      if (!response.ok) throw new Error(response.status === 413 ? "Your photo is too large." : "We couldn't start your portrait. Please try again.");
+      if (!response.ok) {
+        if (response.status === 402) { key.current = null; void refreshBalance(); throw new Error("No credits available. Your credits refresh next month."); }
+        throw new Error(response.status === 413 ? "Your photo is too large." : "We couldn't start your portrait. Please try again.");
+      }
       const { id } = await response.json() as { id: string };
       if (storageKey) window.sessionStorage.setItem(storageKey, id);
       setResultStyle(styleName);
@@ -125,7 +145,10 @@ export function GenerationExperience({ styleId, styleName, studio, getToken, use
       : <ReferenceIntro />}
     <PortraitPolaroid studio={studio} phase={ready ? "ready" : developing ? "developing" : "reference"} preview={preview} caption={resultStyle ?? undefined} />
     {developing && <p role="status" className="mt-5 text-center text-sm leading-relaxed text-[#62564d]">Your portrait is developing. You can return to this page in this browser.</p>}
-    {(phase === "idle" || (phase === "error" && !jobId)) && <button type="button" className={buttonClass} disabled={!photo} onClick={submit}>Create my portrait →</button>}
+    {balance ? <p className="mt-5 text-sm leading-relaxed text-[#62564d]">{balance.available} of {balance.allowance} credits available{balance.reserved > 0 ? ` · ${balance.reserved} reserved` : ""}. Refreshes {new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(balance.resetsAt))} UTC.</p>
+      : balanceError ? <p role="alert" className="mt-5 text-sm text-[#7a1c24]">Credits are unavailable. <button type="button" onClick={() => void refreshBalance()} className="underline">Try again</button></p>
+      : <p role="status" className="mt-5 text-sm text-[#62564d]">Checking credits…</p>}
+    {(phase === "idle" || (phase === "error" && !jobId)) && <><p className="mt-2 text-xs text-[#62564d]">1 credit per completed portrait.</p><button type="button" className={buttonClass} disabled={!photo || !balance || balance.available < 1} onClick={submit}>Create my portrait →</button></>}
     {ready && preview && <><p className="mt-5 text-sm leading-relaxed text-[#62564d]">Your watermarked portrait is available for about 24 hours.</p><a href={preview} download="unordinary-you-portrait.webp" className={`${buttonClass} block`}>Download portrait ↓</a><button type="button" onClick={startAgain} className="mt-4 text-sm font-semibold underline underline-offset-4">Create another portrait</button></>}
     {message && <p role={phase === "error" || phase === "unknown" ? "alert" : "status"} className="mt-3 text-sm text-[#7a1c24]">{message}</p>}
     {(phase === "error" && jobId) && <button type="button" onClick={startAgain} className="mt-3 text-sm font-semibold underline">Start a new portrait</button>}

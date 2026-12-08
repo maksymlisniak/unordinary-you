@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 export const portraitStyles = sqliteTable("portrait_styles", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -45,3 +45,22 @@ export const falDailyUsage = sqliteTable("fal_daily_usage", {
   day: text("day").primaryKey(),
   submissions: integer("submissions").notNull(),
 });
+
+
+/** Each authenticated user receives one allowance for each UTC calendar month. */
+export const creditPeriods = sqliteTable("credit_periods", {
+  userId: text("user_id").notNull(),
+  month: text("month").notNull(),
+  allowance: integer("allowance").notNull(),
+  createdAt: integer("created_at").notNull(),
+}, (table) => [primaryKey({ columns: [table.userId, table.month] })]);
+
+/** Each generation has at most one reservation, including after settlement. */
+export const creditReservations = sqliteTable("credit_reservations", {
+  generationId: text("generation_id").primaryKey(),
+  userId: text("user_id").notNull(),
+  month: text("month").notNull(),
+  status: text("status", { enum: ["reserved", "committed", "released"] }).notNull(),
+  createdAt: integer("created_at").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+}, (table) => [index("credit_reservations_period_idx").on(table.userId, table.month, table.status)]);

@@ -33,10 +33,15 @@ Before generation, Cloudflare Images prepares the reference photo using the sele
 
 The queue checks pending results about every 10 seconds. A scheduled task recovers pending work after failures and cleans up unused objects. If a submission outcome is uncertain, it is not automatically sent again, avoiding a possible duplicate charge. Signed-in users can check their generation and view only their own watermarked portrait. Results remain available for approximately 24 hours.
 
+## Credits
+
+Each signed-in user receives credits per UTC calendar month: set `MONTHLY_CREDITS` in `wrangler.jsonc` (default: `5`). A non-negative whole number is required; `0` grants no credits for newly created periods. The allowance is fixed when each user’s monthly period is first created, so configuration changes apply to new periods and do not alter existing balances. A portrait reserves one credit while it is being created. Successful saved portraits use one credit; an unsuccessful generation releases it. Unused credits do not roll over. A request with an uncertain submission outcome keeps its reservation for review instead of risking a second paid request. An in-progress portrait belongs to the month it was started, including when it finishes in the next month. Existing portraits created before credits were added are not charged retroactively.
+
 ## Application limits
 
 | Area | Limit |
 | --- | --- |
+| User credits | `MONTHLY_CREDITS` per UTC calendar month (default 5); 1 per completed portrait |
 | fal submissions | 20 attempts per UTC day across all users per D1 database; set `FAL_DAILY_LIMIT` to change it or `0` to disable new paid generation |
 | Reference photo | PNG, JPEG, or WebP; up to 15 MiB |
 | Generated portraits | Original and watermarked version retained for approximately 24 hours |
@@ -52,8 +57,12 @@ Rejected and uncertain submissions count toward the fal limit; already submitted
 | `GET` | `/api/portrait-quiz` | Questions and portrait directions |
 | `GET` | `/api/styles` | List active styles and their available before-and-after examples |
 | `GET` | `/api/me` | Return the authenticated user's ID |
+| `GET` | `/api/credits` | Current user's monthly balance and reset time |
+| `POST` | `/api/generations` | Reserve a credit and queue a portrait |
+| `GET` | `/api/generations/:id` | Current user's portrait status |
+| `GET` | `/api/generations/:id/preview` | Current user's watermarked portrait |
 
-`/api/me` requires a Clerk session token. Generation and portrait viewing endpoints are not implemented yet.
+The account, credits and generation endpoints require a Clerk session token. A generation request returns `402` when no monthly credits are available.
 
 ## Checks and deployment
 

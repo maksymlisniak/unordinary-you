@@ -21,6 +21,7 @@ export function createGenerationRoutes() {
       const id = await generationLifecycle(c.env as GenerationEnv).create({ userId: c.get("userId"), idempotencyKey: key, styleId: Number(rawStyle), image: await image.arrayBuffer(), contentType: image.type });
       return c.json({ id }, 202);
     } catch (error) {
+      if (error instanceof Error && error.message === "insufficient_credits") return c.json({ error: "insufficient_credits" }, 402);
       if (error instanceof Error && error.message === "paid_generation_disabled") return c.json({ error: "generation_disabled" }, 503);
       if (error instanceof Error && error.message === "style_not_found") return c.json({ error: "style_unavailable" }, 400);
       return c.json({ error: "generation_unavailable" }, 503);

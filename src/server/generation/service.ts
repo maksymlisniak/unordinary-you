@@ -1,4 +1,5 @@
 import type { D1Database, R2Bucket, Queue, MessageBatch, ImagesBinding } from "@cloudflare/workers-types";
+import { credits } from "../credits";
 import { generationRepository } from "./repository";
 import { generationStorage, generationQueue } from "./storage";
 import { generationRetention, OUTPUT_RETENTION_MS, PROCESSING_LEASE_MS } from "./retention";
@@ -9,7 +10,7 @@ import { prepareReferenceImage } from "../image-processing/reference";
 import { watermarkPortrait } from "../watermark";
 import { getPortraitModel } from "../providers";
 
-export type GenerationEnv = ProviderEnv & { DB: D1Database; PORTRAITS: R2Bucket; GENERATION_QUEUE: Queue<{ id: string }>; PORTRAIT_MODEL_ID?: string; FAL_DAILY_LIMIT?: string; IMAGES: ImagesBinding };
+export type GenerationEnv = ProviderEnv & { DB: D1Database; PORTRAITS: R2Bucket; GENERATION_QUEUE: Queue<{ id: string }>; PORTRAIT_MODEL_ID?: string; FAL_DAILY_LIMIT?: string; MONTHLY_CREDITS?: string; IMAGES: ImagesBinding };
 const now = () => Date.now();
 
 
@@ -21,7 +22,10 @@ async function createGeneration(env: GenerationEnv, input: { userId: string; ide
   const repo = generationRepository(env.DB);
   const key = `${input.userId}:${input.idempotencyKey}`;
   const existing = await repo.findByKey(key);
-  if (existing) return existing.id;
+  if (existing) {
+    if (existing.errorCode === "insufficient_credits") throw new Error("insufficient_credits");
+    return existing.id;
+  }
   const style = await repo.activeStyle(input.styleId);
   if (!style) throw new Error("style_not_found");
   const id = crypto.randomUUID(); const inputKey = `input/${id}`; const timestamp = now();
@@ -33,12 +37,17 @@ async function createGeneration(env: GenerationEnv, input: { userId: string; ide
     throw error;
   }
   try {
+    if (await credits(env.DB, env.MONTHLY_CREDITS).reserve(input.userId, id, timestamp) === "insufficient") {
+      await repo.transition(id, "uploading", { status: "failed", errorCode: "insufficient_credits", updatedAt: now() });
+      throw new Error("insufficient_credits");
+    }
     const prepared = await prepareReferenceImage(env.IMAGES, input.image, model.inputImage);
     await generationStorage(env.PORTRAITS).put(inputKey, prepared.image, prepared.contentType);
     const updated = await repo.transition(id, "uploading", { status: "queued", updatedAt: now() });
     if (!updated) { await generationStorage(env.PORTRAITS).delete(inputKey); throw new Error("upload_expired"); }
   } catch (error) {
     await repo.transition(id, "uploading", { status: "failed", errorCode: "input_upload_failed", updatedAt: now() });
+    await credits(env.DB).release(id);
     throw error;
   }
   await generationQueue(env.GENERATION_QUEUE).enqueue(id);
@@ -48,7 +57,18 @@ async function createGeneration(env: GenerationEnv, input: { userId: string; ide
 async function processGeneration(env: GenerationEnv, id: string, provider?: PortraitProvider, watermark = watermarkPortrait): Promise<boolean> {
   const repo = generationRepository(env.DB); const timestamp = now();
   const row = await repo.get(id);
-  if (!row || ["uploading", "completed", "failed", "expired", "unknown"].includes(row.status)) return false;
+  if (!row) return false;
+  if (row.status === "completed" || row.status === "expired") {
+    await credits(env.DB).commit(id);
+    await generationStorage(env.PORTRAITS).delete(row.inputKey);
+    return false;
+  }
+  if (row.status === "failed") {
+    await credits(env.DB).release(id);
+    await generationStorage(env.PORTRAITS).delete(row.inputKey);
+    return false;
+  }
+  if (row.status === "uploading" || row.status === "unknown") return false;
   if (row.status === "submitting") {
     if ((row.leaseUntil ?? 0) > timestamp) return true;
     const updated = await repo.transition(id, "submitting", { status: "unknown", errorCode: "submission_outcome_unknown", updatedAt: timestamp }, { leaseExpiredBefore: timestamp });
@@ -57,7 +77,7 @@ async function processGeneration(env: GenerationEnv, id: string, provider?: Port
   }
   if (row.status === "queued" && getPortraitModel(row.modelId).provider === "fal" && falDailyLimit(env.FAL_DAILY_LIMIT) === 0) {
     const changed = await repo.transition(id, "queued", { status: "failed", errorCode: "paid_generation_disabled", updatedAt: timestamp });
-    if (changed) await generationStorage(env.PORTRAITS).delete(row.inputKey);
+    if (changed) { await credits(env.DB).release(id); await generationStorage(env.PORTRAITS).delete(row.inputKey); }
     return false;
   }
   provider ??= createPortraitProvider(row.modelId, env);
@@ -70,11 +90,11 @@ async function processGeneration(env: GenerationEnv, id: string, provider?: Port
     const style = await repo.getStyle(row.styleId);
     if (!object || !style) {
       const changed = await repo.transition(id, "submitting", { status: "failed", errorCode: "missing_input", updatedAt: now() });
-      if (changed) await generationStorage(env.PORTRAITS).delete(row.inputKey); return false;
+      if (changed) { await credits(env.DB).release(id); await generationStorage(env.PORTRAITS).delete(row.inputKey); } return false;
     }
     if (limit !== null && !(await reserveFalSubmission(env.DB, limit, now()))) {
       const changed = await repo.transition(id, "submitting", { status: "failed", errorCode: limit === 0 ? "paid_generation_disabled" : "fal_daily_limit_reached", updatedAt: now() });
-      if (changed) await generationStorage(env.PORTRAITS).delete(row.inputKey);
+      if (changed) { await credits(env.DB).release(id); await generationStorage(env.PORTRAITS).delete(row.inputKey); }
       return false;
     }
     let requestId: string;
@@ -82,7 +102,7 @@ async function processGeneration(env: GenerationEnv, id: string, provider?: Port
     catch (error) {
       const rejected = error instanceof ProviderRejectedError;
       const changed = await repo.transition(id, "submitting", { status: rejected ? "failed" : "unknown", errorCode: rejected ? `provider_rejected_${error.status}` : "submission_outcome_unknown", updatedAt: now() });
-      if (changed) await generationStorage(env.PORTRAITS).delete(row.inputKey); return false;
+      if (changed) { if (rejected) await credits(env.DB).release(id); await generationStorage(env.PORTRAITS).delete(row.inputKey); } return false;
     }
     await repo.transition(id, "submitting", { status: "processing", providerRequestId: requestId, leaseUntil: null, updatedAt: now() });
     return true;
@@ -95,7 +115,7 @@ async function processGeneration(env: GenerationEnv, id: string, provider?: Port
   try {
     if (timestamp - row.createdAt > OUTPUT_RETENTION_MS) {
       const changed = await repo.transition(id, "processing", { status: "failed", errorCode: "processing_timeout", leaseToken: null, leaseUntil: null, updatedAt: now() }, { leaseToken: token });
-      if (changed) await generationStorage(env.PORTRAITS).delete(row.inputKey); return false;
+      if (changed) { await credits(env.DB).release(id); await generationStorage(env.PORTRAITS).delete(row.inputKey); } return false;
     }
     const result = await provider.result(row.providerRequestId);
     if (result.state === "pending") return true;
@@ -109,6 +129,7 @@ async function processGeneration(env: GenerationEnv, id: string, provider?: Port
     const completedAt = now();
     const completed = await repo.transition(id, "processing", { status: "completed", errorCode: null, outputKey, watermarkedKey, expiresAt: generationRetention(repo, generationStorage(env.PORTRAITS)).expiresAt(completedAt), leaseToken: null, leaseUntil: null, updatedAt: completedAt }, { leaseToken: token });
     if (!completed) { await generationStorage(env.PORTRAITS).delete(outputKey); await generationStorage(env.PORTRAITS).delete(watermarkedKey); return false; }
+    await credits(env.DB).commit(id);
     await generationStorage(env.PORTRAITS).delete(row.inputKey); return false;
   } catch (error) {
     const errorCode = error instanceof Error && /^provider_[a-z_]+$/.test(error.message) ? error.message : `${stage}_error`;
@@ -129,6 +150,8 @@ async function maintainGenerations(env: GenerationEnv) {
       cursor = row.id;
       try {
         if (row.status === "uploading" && row.createdAt < timestamp - 10 * 60000) await repo.transition(row.id, "uploading", { status: "failed", errorCode: "input_upload_timeout", updatedAt: timestamp });
+        if (row.status === "completed" || row.status === "expired") await credits(env.DB).commit(row.id);
+        if (row.status === "failed") await credits(env.DB).release(row.id);
         if (row.status === "queued" || row.status === "processing" || (row.status === "submitting" && (row.leaseUntil ?? 0) < timestamp)) await generationQueue(env.GENERATION_QUEUE).enqueue(row.id);
         await retention.clean(row, timestamp);
       } catch { console.error({ event: "generation_maintenance_failed", generationId: row.id }); }

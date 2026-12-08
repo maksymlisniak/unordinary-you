@@ -19,13 +19,14 @@ describe("portrait recovery", () => {
     window.sessionStorage.setItem("portrait-job:user", "job-one");
     globalThis.fetch = (async (input: string | URL | Request) => {
       const url = String(input); requests.push(url);
+      if (url === "/api/credits") return Response.json({ available: 5, allowance: 5, reserved: 0, resetsAt: Date.UTC(2027, 0, 1) });
       if (url.endsWith("/preview")) return new Response(new Blob(["watermarked"], { type: "image/webp" }));
       return Response.json({ status: "completed", styleId: 1, errorCode: null });
     }) as unknown as typeof fetch;
     try {
       const view = dom.render(<TestGeneration styleId={2} />);
       await view.findByRole("button", { name: /create my portrait/i });
-      expect(requests).toEqual(["/api/generations/job-one"]);
+      expect(requests.filter((url) => url.startsWith("/api/generations/"))).toEqual(["/api/generations/job-one"]);
       expect(view.queryByAltText(/with an Unordinary You watermark/i)).toBeNull();
       expect(window.sessionStorage.getItem("portrait-job:user")).toBe("job-one");
       view.rerender(<TestGeneration styleId={1} />);
@@ -42,4 +43,17 @@ describe("portrait recovery", () => {
       expect(window.sessionStorage.getItem("portrait-job:user:style:1")).toBe("job-one");
     } finally { globalThis.fetch = originalFetch; window.sessionStorage.clear(); }
   });
+  it("shows the monthly balance and prevents a new generation when no credits remain", async () => {
+    const originalFetch = globalThis.fetch;
+    window.sessionStorage.clear();
+    globalThis.fetch = (async () => Response.json({ available: 0, allowance: 5, reserved: 0, resetsAt: Date.UTC(2027, 0, 1) })) as unknown as typeof fetch;
+    try {
+      const view = dom.render(<TestGeneration styleId={1} />);
+      const photo = new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" });
+      dom.fireEvent.change(view.getByLabelText("Upload reference portrait"), { target: { files: [photo] } });
+      await view.findByText(/0 of 5 credits available/i);
+      expect((view.getByRole("button", { name: /create my portrait/i }) as HTMLButtonElement).disabled).toBe(true);
+    } finally { globalThis.fetch = originalFetch; window.sessionStorage.clear(); }
+  });
+
 });

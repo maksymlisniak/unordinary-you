@@ -1,7 +1,9 @@
 import { Hono } from "hono";
+import { createCreditRoutes } from "../credits/routes";
 import { createGenerationRoutes } from "./routes";
 import { app } from "../index";
 import type { AppEnv } from "../middlewares/auth";
+import { credits } from "../credits";
 import { testImagesBinding } from "../../../test/images";
 import { describe, expect, it } from "bun:test";
 import { eq } from "drizzle-orm";
@@ -64,6 +66,128 @@ describe("generation integration", () => {
       await getDb(db).update(portraitGenerations).set({ expiresAt: Date.now() - 1 }).where(eq(portraitGenerations.id, id));
       expect((await routes.request(`/api/generations/${id}/preview`, {}, env)).status).toBe(404);
       expect((await (await routes.request(`/api/generations/${id}`, {}, env)).json() as { status: string }).status).toBe("expired");
+    } finally { await mf.dispose(); }
+  });
+  it("exposes only the authenticated user's credit balance", async () => {
+    const { mf, env } = await setup();
+    try {
+      const anonymous = await app.request("/api/credits", {}, { CLERK_SECRET_KEY: "test", CLERK_PUBLISHABLE_KEY: "test" });
+      expect(anonymous.status).toBe(401);
+      await credits(env.DB).reserve("alice", "one");
+      const routes = new Hono<AppEnv>();
+      routes.use("*", async (c, next) => { c.set("userId", c.req.header("X-Test-User") ?? "alice"); await next(); });
+      routes.route("/api/credits", createCreditRoutes());
+      const alice = await routes.request("/api/credits", {}, env);
+      expect(alice.headers.get("cache-control")).toContain("no-store");
+      expect(await alice.json()).toMatchObject({ available: 4, reserved: 1, allowance: 5 });
+      const bob = await routes.request("/api/credits", { headers: { "X-Test-User": "bob" } }, env);
+      expect(await bob.json()).toMatchObject({ available: 5, reserved: 0 });
+    } finally { await mf.dispose(); }
+  });
+  it("applies the configured monthly allowance to both balance and generation", async () => {
+    const { mf, env } = await setup();
+    try {
+      env.MONTHLY_CREDITS = "2";
+      const routes = new Hono<AppEnv>();
+      routes.use("*", async (c, next) => { c.set("userId", "configured-user"); await next(); });
+      routes.route("/api/credits", createCreditRoutes());
+      expect(await (await routes.request("/api/credits", {}, env)).json()).toMatchObject({ allowance: 2, available: 2 });
+      const lifecycle = generationLifecycle(env);
+      for (let i = 0; i < 2; i++) await lifecycle.create({ userId: "configured-user", idempotencyKey: `configured-${i}`, styleId: 1, image: testImage, contentType: "image/jpeg" });
+      await expect(lifecycle.create({ userId: "configured-user", idempotencyKey: "configured-third", styleId: 1, image: testImage, contentType: "image/jpeg" })).rejects.toThrow("insufficient_credits");
+      expect(await (await routes.request("/api/credits", {}, env)).json()).toMatchObject({ allowance: 2, available: 0, reserved: 2 });
+    } finally { await mf.dispose(); }
+  });
+  it("reserves credits on creation, charges on success, and releases on rejection", async () => {
+    const { mf, env } = await setup();
+    try {
+      const lifecycle = generationLifecycle(env);
+      const good = await lifecycle.create({ userId: "user", idempotencyKey: "credit-success", styleId: 1, image: testImage, contentType: "image/jpeg" });
+      const bad = await lifecycle.create({ userId: "user", idempotencyKey: "credit-failure", styleId: 1, image: testImage, contentType: "image/jpeg" });
+      expect(await credits(env.DB).balance("user")).toMatchObject({ available: 3, reserved: 2, spent: 0 });
+      const ok: PortraitProvider = { async submit() { return "req-1"; }, async result() { return { state: "completed", image: new Uint8Array([1]).buffer, contentType: "image/webp" }; } };
+      const rejected: PortraitProvider = { async submit() { throw new ProviderRejectedError(400); }, async result() { return { state: "pending" }; } };
+      await lifecycle.process(good, ok, testWatermark);
+      await lifecycle.process(good, ok, testWatermark);
+      await lifecycle.process(good, ok, testWatermark);
+      await lifecycle.process(bad, rejected, testWatermark);
+      expect(await credits(env.DB).balance("user")).toMatchObject({ available: 4, reserved: 0, spent: 1 });
+    } finally { await mf.dispose(); }
+  });
+  it("keeps credits reserved for an uncertain provider submission", async () => {
+    const { mf, env } = await setup();
+    try {
+      const lifecycle = generationLifecycle(env);
+      const id = await lifecycle.create({ userId: "user", idempotencyKey: "credit-unknown", styleId: 1, image: testImage, contentType: "image/jpeg" });
+      const provider: PortraitProvider = { async submit() { throw new Error("network"); }, async result() { return { state: "pending" }; } };
+      await lifecycle.process(id, provider, testWatermark);
+      await lifecycle.maintain();
+      expect((await lifecycle.getForUser(id, "user"))?.status).toBe("unknown");
+      expect(await credits(env.DB).balance("user")).toMatchObject({ available: 4, reserved: 1, spent: 0 });
+    } finally { await mf.dispose(); }
+  });
+  it("recovers settlement after a completed generation's credit write fails", async () => {
+    const { mf, env, bucket } = await setup();
+    try {
+      const realDb = env.DB;
+      const id = await generationLifecycle(env).create({ userId: "user", idempotencyKey: "credit-recovery", styleId: 1, image: testImage, contentType: "image/jpeg" });
+      let failed = false;
+      env.DB = new Proxy(realDb, { get(target, prop) {
+        if (prop === "prepare") return (sql: string) => {
+          if (!failed && sql.startsWith("UPDATE credit_reservations SET status = 'committed'")) { failed = true; throw new Error("temporary D1 failure"); }
+          return target.prepare(sql);
+        };
+        return Reflect.get(target, prop, target);
+      } });
+      const provider: PortraitProvider = { async submit() { return "req-1"; }, async result() { return { state: "completed", image: new Uint8Array([1]).buffer, contentType: "image/webp" }; } };
+      const lifecycle = generationLifecycle(env);
+      await lifecycle.process(id, provider, testWatermark);
+      await expect(lifecycle.process(id, provider, testWatermark)).rejects.toThrow();
+      expect((await lifecycle.getForUser(id, "user"))?.status).toBe("completed");
+      expect(await credits(realDb).balance("user")).toMatchObject({ available: 4, reserved: 1, spent: 0 });
+      await lifecycle.process(id, provider, testWatermark);
+      expect(await credits(realDb).balance("user")).toMatchObject({ available: 4, reserved: 0, spent: 1 });
+      expect(await bucket.get(`input/${id}`)).toBeNull();
+    } finally { await mf.dispose(); }
+  });
+  it("recovers a failed generation's credit release after a transient database failure", async () => {
+    const { mf, env } = await setup();
+    try {
+      const realDb = env.DB;
+      const id = await generationLifecycle(env).create({ userId: "user", idempotencyKey: "release-recovery", styleId: 1, image: testImage, contentType: "image/jpeg" });
+      let failed = false;
+      env.DB = new Proxy(realDb, { get(target, prop) {
+        if (prop === "prepare") return (sql: string) => {
+          if (!failed && sql.startsWith("UPDATE credit_reservations SET status = 'released'")) { failed = true; throw new Error("temporary D1 failure"); }
+          return target.prepare(sql);
+        };
+        return Reflect.get(target, prop, target);
+      } });
+      const provider: PortraitProvider = { async submit() { throw new ProviderRejectedError(400); }, async result() { return { state: "pending" }; } };
+      const lifecycle = generationLifecycle(env);
+      await expect(lifecycle.process(id, provider, testWatermark)).rejects.toThrow();
+      expect((await lifecycle.getForUser(id, "user"))?.status).toBe("failed");
+      expect(await credits(realDb).balance("user")).toMatchObject({ available: 4, reserved: 1, spent: 0 });
+      await lifecycle.process(id, provider, testWatermark);
+      expect(await credits(realDb).balance("user")).toMatchObject({ available: 5, reserved: 0, spent: 0 });
+    } finally { await mf.dispose(); }
+  });
+  it("rejects creation when all five monthly credits are reserved", async () => {
+    const { mf, env } = await setup();
+    try {
+      const lifecycle = generationLifecycle(env);
+      for (let i = 0; i < 5; i++) await lifecycle.create({ userId: "user", idempotencyKey: `limit-${i}`, styleId: 1, image: testImage, contentType: "image/jpeg" });
+      const input = { userId: "user", idempotencyKey: "over-limit", styleId: 1, image: testImage, contentType: "image/jpeg" };
+      await expect(lifecycle.create(input)).rejects.toThrow("insufficient_credits");
+      await expect(lifecycle.create(input)).rejects.toThrow("insufficient_credits");
+      const routes = new Hono<AppEnv>();
+      routes.use("*", async (c, next) => { c.set("userId", "user"); await next(); });
+      routes.route("/api/generations", createGenerationRoutes());
+      const form = new FormData(); form.set("styleId", "1"); form.set("image", new File([testImage], "photo.jpg", { type: "image/jpeg" }));
+      const response = await routes.request("/api/generations", { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }, body: form }, env);
+      expect(response.status).toBe(402);
+      expect(await response.json()).toEqual({ error: "insufficient_credits" });
+      expect(await credits(env.DB).balance("user")).toMatchObject({ available: 0, reserved: 5, spent: 0 });
     } finally { await mf.dispose(); }
   });
   it("persists a job, processes a result, deletes its input and expires its output", async () => {
