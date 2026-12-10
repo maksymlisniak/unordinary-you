@@ -6,8 +6,6 @@ Sign in to create and download your profile picture with an Unordinary You water
 
 Built with Astro, React, TypeScript, Tailwind CSS, daisyUI, Hono, Clerk, Cloudflare Workers, D1, Queues, R2, Images, Drizzle ORM, Bun, and fal.
 
-Licensed under the [MIT License](LICENSE).
-
 ## Project documentation
 
 - [Architecture](./ARCHITECTURE.md): system boundaries, generation flow, credits, and privacy.
