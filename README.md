@@ -8,6 +8,13 @@ Built with Astro, React, TypeScript, Tailwind CSS, daisyUI, Hono, Clerk, Cloudfl
 
 Licensed under the [MIT License](LICENSE).
 
+## Project documentation
+
+- [Architecture](./ARCHITECTURE.md): system boundaries, generation flow, credits, and privacy.
+- [Glossary](./GLOSSARY.md): the project's domain language.
+- [Reliability](./RELIABILITY.md): review and testing guidance for background processing and credits.
+- [Agent guidelines](./AGENTS.md) and [local tickets](./tickets/README.md): development conventions and the private local ticket workflow.
+
 ## Local development
 
 Requires Bun and Node.js 22.23.4 or newer. Copy `.env.example` to `.env` and `.dev.vars.example` to `.dev.vars`. Set the Clerk publishable and secret keys from the same Clerk environment to enable sign-in; keep secret keys out of Git. For generation tests, set `FAL_KEY` or `FAL_API_KEY` in `.dev.vars`.

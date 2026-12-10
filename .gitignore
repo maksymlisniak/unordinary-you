@@ -26,10 +26,20 @@ pnpm-debug.log*
 # jetbrains setting folder
 .idea/
 .wrangler
-docs/
+docs/*
+!docs/agents/
+!docs/adr/
 .agent
 !.dev.vars.example
 
 # Private generation prompts and generated seed
 src/server/db/style-prompts.private.json
 src/server/db/seed.private.sql
+
+# Local ticket contents
+tickets/*
+!tickets/README.md
+!tickets/TEMPLATE.md
+
+# Project-local agent skills
+.agents/skills/
