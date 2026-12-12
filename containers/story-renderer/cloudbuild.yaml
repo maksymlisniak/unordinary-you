@@ -1,0 +1,23 @@
+# Builds the story renderer image from the repository root and pushes it to
+# Artifact Registry. Submitted by scripts/deploy-renderer.sh:
+#   gcloud builds submit . --config containers/story-renderer/cloudbuild.yaml \
+#     --substitutions _REGION=us-central1,_REPO=unordinary,SHORT_SHA=<sha>
+substitutions:
+  _REGION: us-central1
+  _REPO: unordinary
+options:
+  dynamicSubstitutions: true
+steps:
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - --platform=linux/amd64
+      - -f
+      - containers/story-renderer/Dockerfile
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/story-renderer:$SHORT_SHA
+      - .
+images:
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/story-renderer:$SHORT_SHA
+timeout: 1200s

@@ -105,9 +105,12 @@
 .viewer-comic { position: absolute; inset: 1.7cqw 2.1cqw 7.3cqw; }
 .viewer-comic img { width: 100%; height: 100%; object-fit: fill; }
 .viewer-balloon { position: absolute; max-width: 45%; padding: 1.4cqw 1.9cqw; border: .35cqw solid #25201c; border-radius: 3.5cqw; background: #fffcf3; font-size: 2.6cqw; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
-.viewer-balloon::after { position: absolute; content: ""; bottom: -1.25cqw; left: 45%; width: 1.9cqw; height: 1.9cqw; transform: rotate(45deg); background: #fffcf3; border-right: .35cqw solid; border-bottom: .35cqw solid; }
+/* Balloons sit at the top of their strip on the speaker's side; the tail leans down toward that speaker (mirrors the PDF renderer). */
+.viewer-balloon::after { position: absolute; content: ""; bottom: -1.6cqw; width: 2.2cqw; height: 2.2cqw; background: #fffcf3; border-right: .35cqw solid; border-bottom: .35cqw solid; }
 .viewer-balloon.left { left: 3%; }
 .viewer-balloon.right { right: 3%; }
+.viewer-balloon.left::after { left: 24%; transform: skewY(18deg) rotate(45deg); }
+.viewer-balloon.right::after { right: 24%; transform: skewY(-18deg) rotate(45deg); }
 .viewer-book { display: flex; flex-direction: column; }
 .viewer-book img { flex: none; width: 90%; margin: 5% auto 0; }
 /* --prose-fit shrinks long prose by area so 400 Cyrillic chars still clear the footer; short prose caps at 4.6cqw. */

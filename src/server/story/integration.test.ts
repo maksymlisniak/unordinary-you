@@ -14,8 +14,8 @@ import { storyRoutes } from "./routes";
 
 const templates = {
   "story.director": "{{theme}} {{story}} {{style}} {{rules}} {{schema}}",
-  "story.reference": "{{identity}} {{style}}",
-  "story.image": "{{identity}} {{task}} {{reference}} {{content}} {{textRules}}",
+  "story.reference": "{{identity}} {{style}} {{cast}}",
+  "story.image": "{{identity}} {{task}} {{reference}} {{content}} {{textRules}} {{cast}} {{speakers}}",
   "story.music": "{{direction}}",
 };
 const registry = JSON.stringify({
@@ -103,6 +103,21 @@ describe("story registry and plans", () => {
     expect(clipped.length).toBeLessThanOrEqual(110);
     expect(clipped.endsWith("…")).toBe(true);
     expect(() => parsePlan(JSON.stringify(direction("comicBook")), "motionStory")).toThrow("Invalid story plan");
+    const cast = [{ name: "Бурёнка", look: "cow, black and white spots", role: "cashier" }, { name: "Я", look: "man, curly hair" }];
+    const staged = { ...direction(format), cast };
+    staged.scenes[0].lettering[0] = { ...staged.scenes[0].lettering[0], speaker: " бурёнка " } as never;
+    expect(() => parsePlan(JSON.stringify(staged), format)).toThrow("Unknown speaker");
+    staged.scenes[1].lettering[0] = { ...staged.scenes[1].lettering[0], speaker: "Я" } as never;
+    const parsed = parsePlan(JSON.stringify(staged), format);
+    expect(parsed.scenes[0].lettering![0].speaker).toBe("Бурёнка");
+    staged.scenes[1].lettering[0] = { ...staged.scenes[1].lettering[0], speaker: "Собака" } as never;
+    expect(() => parsePlan(JSON.stringify(staged), format)).toThrow("Unknown speaker");
+    expect(() => parsePlan(JSON.stringify({ ...direction(format), cast: [cast[0], cast[0]] }), format)).toThrow("Invalid cast");
+    expect(() => parsePlan(JSON.stringify({ ...direction(format), cast: [{ name: "Бурёнка" }] }), format)).toThrow("Invalid cast");
+    const page = submission(format, "page-1", { registry: prompts, story: "" }, parsed, "https://ref").payload.prompt;
+    const reference = submission(format, "reference", { registry: prompts, story: "" }, parsed).payload.prompt;
+    expect(reference).toContain("Бурёнка: cow, black and white spots (cashier)");
+    expect(page).toContain("Strip 1: Бурёнка speaks and stands on the left side");
     const book = direction("childrensBook");
     book.scenes[0].text = "a".repeat(401);
     expect(() => parsePlan(JSON.stringify(book), "childrensBook")).toThrow("Invalid page prose");

@@ -114,8 +114,9 @@ section:last-child{{break-after:auto}}
 h1{{font:800 42px/1.05 "Noto Sans",sans-serif;margin:12px 0 0;overflow-wrap:anywhere}}b,footer{{font:800 14px Wordmark,sans-serif}}
 .comic{{position:absolute;inset:10px 12px 42px}}.comic img{{width:100%;height:100%;object-fit:fill}}
 .balloon{{position:absolute;max-width:45%;background:#fffcf3;border:2px solid #25201c;border-radius:20px;padding:8px 11px;font-size:15px;line-height:1.2;text-align:center;overflow-wrap:anywhere}}
-.balloon:after{{content:'';position:absolute;bottom:-7px;left:45%;width:11px;height:11px;transform:rotate(45deg);background:#fffcf3;border-right:2px solid;border-bottom:2px solid}}
-.left{{left:3%}}.right{{right:3%}}.illustration{{display:block;width:90%;margin:5% auto 0}}
+.balloon:after{{content:'';position:absolute;bottom:-9px;width:13px;height:13px;background:#fffcf3;border-right:2px solid;border-bottom:2px solid}}
+.left{{left:3%}}.right{{right:3%}}
+.left:after{{left:24%;transform:skewY(18deg) rotate(45deg)}}.right:after{{right:24%;transform:skewY(-18deg) rotate(45deg)}}.illustration{{display:block;width:90%;margin:5% auto 0}}
 .illustration{{flex:none}}p{{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;justify-content:center;margin:16px 5% 38px;text-align:center;text-wrap:balance;font:20px/1.42 "Noto Serif",serif;overflow-wrap:anywhere}}footer{{position:absolute;right:24px;bottom:15px}}
 </style>{''.join(pages)}""", encoding="utf-8")
     result = folder / "story.pdf"
@@ -125,8 +126,15 @@ h1{{font:800 42px/1.05 "Noto Sans",sans-serif;margin:12px 0 0;overflow-wrap:anyw
     return result
 
 
+@app.get("/healthz")
+def healthz():
+    return "ok"
+
+
 @app.before_request
 def authorize():
+    if request.path == "/healthz" and request.method in {"GET", "HEAD"}:
+        return None
     expected = os.environ.get("STORY_RENDERER_TOKEN", "")
     supplied = request.headers.get("Authorization", "")
     if not expected or not hmac.compare_digest(supplied, f"Bearer {expected}"):

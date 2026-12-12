@@ -7,5 +7,8 @@ WORKDIR /app
 COPY containers/story-renderer/app.py /app/app.py
 COPY containers/story-renderer/fonts/ /app/fonts/
 USER renderer
+ENV PORT=8080 PYTHONUNBUFFERED=1
 EXPOSE 8080
-CMD ["/usr/bin/python3", "-m", "gunicorn.app.wsgiapp", "--bind", "0.0.0.0:8080", "--workers", "2", "--timeout", "110", "app:app"]
+# Cloud Run sets PORT. Keep --workers equal to Cloud Run --concurrency (2) and
+# --timeout at least 150s (Cloud Run request timeout is 180s).
+CMD ["/bin/sh", "-c", "exec /usr/bin/python3 -m gunicorn.app.wsgiapp --bind 0.0.0.0:${PORT:-8080} --workers 2 --timeout 170 --graceful-timeout 30 app:app"]

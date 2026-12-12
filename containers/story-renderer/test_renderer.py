@@ -36,6 +36,9 @@ class StoryRendererTest(unittest.TestCase):
         self.assertEqual(result.status_code, 200)
         return result.data
 
+    def test_healthz_is_public(self):
+        self.assertEqual(self.client.get("/healthz").status_code, 200)
+
     def test_requires_token(self):
         for endpoint in ("/split", "/render"):
             self.assertEqual(self.client.post(endpoint).status_code, 401)
