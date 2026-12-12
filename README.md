@@ -2,13 +2,14 @@
 
 Unordinary You turns your ideas and photos into illustrated work. In the Story Studio, describe a story and receive a comic book, a children’s book or a short motion story. Or choose one of three portrait styles on the landing page — Doodle You, Paper Cut Collage or Crayon — upload a photo of yourself, and receive a portrait in that style.
 
-Sign in to create. Each completed portrait uses one credit; your portraits and stories are kept in My creations (`/library`) until you delete them or your account.
+Sign in to create. Create with monthly credits. Your portraits and stories are kept in My creations (`/library`) until you delete them or your account.
 
-Built with Astro, React, TypeScript, Tailwind CSS, daisyUI, Hono, Clerk, Cloudflare Workers, D1, Queues, R2, Images, Drizzle ORM, Bun, and fal.
+Built with Astro, React, TypeScript, Tailwind CSS, daisyUI, Hono, Clerk, Cloudflare Workers, D1, Queues, R2, Images, Drizzle ORM, Bun, and fal. The story renderer runs on Google Cloud Run with Flask, Pillow, Chromium and FFmpeg.
 
 ## Project documentation
 
 - [Architecture](./ARCHITECTURE.md): system boundaries, generation flow, credits, and privacy.
+- [Story generation](./docs/story-generation.md) and [renderer runbook](./containers/story-renderer/README.md#deploy-the-renderer-to-cloud-run)
 - [Glossary](./GLOSSARY.md): the project's domain language.
 - [Reliability](./RELIABILITY.md): review and testing guidance for background processing and credits.
 - [Agent guidelines](./AGENTS.md) and [local tickets](./tickets/README.md): development conventions and the private local ticket workflow.
@@ -31,6 +32,8 @@ Open <http://localhost:4321>. Astro proxies `/api` to the Worker on port 8787. L
 
 Portrait styles are defined in two places. The public catalogue in `src/shared/portrait.ts` holds each style’s slug, name, description and preview image (`public/images/portrait/<slug>.webp`); it is shared by the client and the seed. Prompt text lives only in the private, Git-ignored registry `src/server/story/prompts.private.json`: `portrait.ai` is the shared template, `portraitStyles.<slug>` holds each style’s instructions, and `brand.ai` is appended. `bun run db:seed:generate` composes these into `src/server/db/seed.private.sql`, which upserts the catalogue styles into D1 and deactivates any other style rows (they stay so older generations keep their reference). For a fresh clone, create the private registry with your own prompts before generating the seed. The portrait flow reads prompts from D1, not from R2, so after changing a style prompt regenerate the seed and run it against D1 again. The website loads active styles from D1 through the Worker and only offers styles that are also in the public catalogue; the API rejects inactive or unknown style IDs. If the style catalogue is unavailable, it displays an error.
 
+For story creation, start the renderer and load the story prompt registry using the [local renderer setup](./containers/story-renderer/README.md#local-development).
+
 ## Background processing
 
 The backend queues portrait generation using fal's GPT Image 2.5 Flare at low quality. It is designed to support other models and providers. The selected model is retained with each job.
@@ -41,13 +44,15 @@ The queue checks pending results about every 10 seconds. A scheduled task recove
 
 ## Credits
 
-Each signed-in user receives credits per UTC calendar month: set `MONTHLY_CREDITS` in `wrangler.jsonc` (default: `5`). A non-negative whole number is required; `0` grants no credits for newly created periods. The allowance is fixed when each user’s monthly period is first created, so configuration changes apply to new periods and do not alter existing balances. A portrait reserves one credit while it is being created. Successful saved portraits use one credit; an unsuccessful generation releases it. Unused credits do not roll over. A request with an uncertain submission outcome keeps its reservation for review instead of risking a second paid request. An in-progress portrait belongs to the month it was started, including when it finishes in the next month. Existing portraits created before credits were added are not charged retroactively.
+Users receive 10 credits per UTC calendar month by default. Configure `MONTHLY_CREDITS` and the four generation costs (`PORTRAIT_CREDITS`, `COMIC_BOOK_CREDITS`, `CHILDRENS_BOOK_CREDITS`, `MOTION_STORY_CREDITS`) in `wrangler.jsonc`. Monthly allowance accepts zero. Generation costs must be positive integers. Allowance changes take effect when a user's next period is created. Price changes apply to new requests.
+
+A reservation records the original cost and month. Completed creations spend it. Failed jobs and stories whose submission outcome is uncertain release it. Portraits whose submission outcome is uncertain keep their reservation. Unused credits expire at the end of the month.
 
 ## Application limits
 
 | Area | Limit |
 | --- | --- |
-| User credits | `MONTHLY_CREDITS` per UTC calendar month (default 5); 1 per completed portrait |
+| User credits | 10 per UTC calendar month by default; 1 portrait / 5 comic / 4 children’s book / 6 video |
 | fal submissions | 20 attempts per UTC day across all users per D1 database; set `FAL_DAILY_LIMIT` to change it or `0` to disable new paid generation |
 | Reference photo | PNG, JPEG, or WebP; up to 15 MiB |
 | Generated portraits | Original and watermarked version kept until the user deletes the portrait or their account |
@@ -82,8 +87,8 @@ Before sign-in, both flows save one draft through the same store (`src/client/li
 | `GET` | `/api/portrait-quiz` | Questions for the gated experimental landing pages |
 | `GET` | `/api/styles` | List active portrait styles (no prompts) |
 | `GET` | `/api/me` | Return the authenticated user's ID |
-| `GET` | `/api/credits` | Current user's monthly balance and reset time |
-| `POST` | `/api/generations` | Reserve a credit and queue a portrait for a style and photo |
+| `GET` | `/api/credits` | Current user's monthly balance, reset time and costs per format |
+| `POST` | `/api/generations` | Reserve the portrait cost and queue a portrait for a style and photo |
 | `GET` | `/api/generations` | Current user's portraits, newest first, one page at a time (`?limit=` 1–50, default 20; `?cursor=` from the previous page): `{ generations: [{ id, style: { slug, name }, status: processing\|ready\|failed\|expired, createdAt, hasResult }], nextCursor }` (`nextCursor` is null on the last page; no prompts, keys or provider ids; `private, no-store`) |
 | `GET` | `/api/generations/:id` | Current user's portrait status |
 | `GET` | `/api/generations/:id/preview` | Current user's watermarked portrait |
@@ -98,7 +103,7 @@ Before sign-in, both flows save one draft through the same store (`src/client/li
 
 Portrait jobs live under `/api/generations` and story jobs under `/api/stories`; the names are kept for compatibility. The client `result=<id>` parameter is the `:id` of the matching endpoint.
 
-The account, credits, generation and story endpoints require a Clerk session token. A generation request returns `402` when no monthly credits are available.
+The account, credits, generation and story endpoints require a Clerk session token. A generation request returns `402` when the available balance is below the request cost.
 
 ## Deleting creations and accounts
 
@@ -109,6 +114,8 @@ When a Clerk account is deleted, Clerk calls `POST /api/webhooks/clerk`. The Wor
 Register the webhook in the Clerk dashboard for each instance (development and production): Webhooks → Add endpoint → URL `https://<worker-host>/api/webhooks/clerk`, subscribe to `user.deleted`, then copy the endpoint's Signing Secret. Locally put it in `.dev.vars` as `CLERK_WEBHOOK_SIGNING_SECRET` (use a tunnel such as `cloudflared` so Clerk can reach the dev server); in production run `wrangler secret put CLERK_WEBHOOK_SIGNING_SECRET --env production`. Without the secret the endpoint answers 503 and Clerk retries.
 
 ## Checks and deployment
+
+See [production status](./ARCHITECTURE.md#architecture) for the latest verified release state.
 
 ```sh
 bun test                         # free tests use temporary local D1 and R2
@@ -126,6 +133,8 @@ The optional command below sends **one billable request** to fal. It checks gene
 RUN_PAID_FAL_TEST=1 bun --env-file=.dev.vars test src/server/generation/integration.test.ts
 ```
 
-The default configuration uses separate development resource names. The `production` environment points to the created `unordinary-you` D1 database, R2 bucket, and queue. Use `bun run db:migrate:prod` to apply production migrations, `bun run dryrun:prod` to build and check the production Worker, and `bun run deploy:prod` to deploy it. The Worker is named `unordinary-you-production` by Wrangler. Set the intended Clerk publishable key for the client build and configure matching Clerk and fal Worker credentials for the production environment. Seed production D1 with `src/server/db/seed.private.sql` (which contains private prompts) Portraits no longer expire: if the production portraits bucket has an R2 lifecycle rule that deletes `output/` objects, remove it (an `input/` rule of a day or more is still a safe guard for orphaned uploads). Orphaned outputs are removed by scheduled reconciliation. For a different account, create its resources and update the production database ID.
+The Worker and the renderer deploy separately. For production setup and dependency order, see the [renderer runbook](./containers/story-renderer/README.md#deploy-the-renderer-to-cloud-run). The Wrangler `production` environment uses its own D1 database, queue and private `PORTRAITS` and `STORIES` R2 buckets. The Worker is named `unordinary-you-production`.
 
-Deploy the story renderer container to Cloud Run with `scripts/deploy-renderer.sh`; see [Deploy the renderer to Cloud Run](./containers/story-renderer/README.md#deploy-the-renderer-to-cloud-run) for setup, rollback, costs and the pending production checklist.
+Apply D1 migrations with `bun run db:migrate:prod` before deploying the Worker, including the weighted credit reservation migration. Run `bun run dryrun:prod` to validate the build and bindings, then use `bun run deploy:prod` to publish. The production client build and Worker must use matching Clerk configuration.
+
+Cloudflare Images is used for processing photos, watermarking portraits and resizing story thumbnails. The renderer handles storyboard splitting, PDFs and MP4s. See [Architecture](./ARCHITECTURE.md#cloudflare-images).

@@ -7,7 +7,7 @@ import type { Balance } from "../lib/useCredits";
  * (one "Loading account" status for screen readers); once known signed out they disappear.
  */
 export function SiteHeader({ balance, isSignedIn, authLoading, account, signIn, current, children }: {
-  balance?: Balance | null; isSignedIn?: boolean; authLoading?: boolean; account?: ReactNode; signIn?: ReactNode; current?: "library"; children?: ReactNode;
+  balance?: Pick<Balance, "available" | "allowance" | "reserved"> | null; isSignedIn?: boolean; authLoading?: boolean; account?: ReactNode; signIn?: ReactNode; current?: "library"; children?: ReactNode;
 }) {
   return <header className="story-site-header">
     <a className="font-display-zine" href="/">Unordinary You</a>

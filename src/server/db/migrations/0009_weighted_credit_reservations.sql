@@ -1,0 +1,1 @@
+ALTER TABLE `credit_reservations` ADD `amount` integer DEFAULT 1 NOT NULL;

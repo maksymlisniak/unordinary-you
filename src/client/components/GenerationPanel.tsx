@@ -1,3 +1,4 @@
+import { readCreditBalance, type Balance } from "../lib/useCredits";
 import { useAuth } from "@clerk/react";
 import { PreservedSignIn } from "./PreservedSignIn";
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
@@ -39,7 +40,7 @@ export function GenerationExperience({ styleId, styleName, studio, getToken, use
   const [phase, setPhase] = useState<"idle" | "opening" | "sending" | "waiting" | "ready" | "error" | "unknown" | "missing">(initialJobId ? "opening" : "idle");
   const [message, setMessage] = useState("");
   const [preview, setPreview] = useState<string | null>(null);
-  const [balance, setBalance] = useState<{ available: number; allowance: number; reserved: number; resetsAt: number } | null>(null);
+  const [balance, setBalance] = useState<Balance | null>(null);
   const [balanceError, setBalanceError] = useState(false);
   const key = useRef<string | null>(null);
   const sending = useRef(false);
@@ -53,9 +54,7 @@ export function GenerationExperience({ styleId, styleName, studio, getToken, use
       const token = await getToken();
       if (!token) throw new Error("not_signed_in");
       const response = await fetch("/api/credits", { headers: { Authorization: `Bearer ${token}` } });
-      if (!response.ok) throw new Error("credits_unavailable");
-      const result = await response.json() as { available: number; allowance: number; reserved: number; resetsAt: number };
-      if (![result.available, result.allowance, result.reserved, result.resetsAt].every(Number.isFinite)) throw new Error("invalid_credits");
+      const result = await readCreditBalance(response);
       if (requestId === balanceRequest.current) { setBalance(result); setBalanceError(false); }
     } catch { if (requestId === balanceRequest.current) { setBalance(null); setBalanceError(true); } }
   }, [getToken]);
@@ -126,7 +125,7 @@ export function GenerationExperience({ styleId, styleName, studio, getToken, use
   }, [jobId, getToken, storageKey, legacyKey, styleId, styleName, photo, initialJobId]);
 
   async function submit() {
-    if (!photo || sending.current) return;
+    if (!photo || !balance || balance.available < balance.costs.portrait || sending.current) return;
     sending.current = true; setPhase("sending"); setMessage("");
     key.current ??= crypto.randomUUID();
     try {
@@ -135,7 +134,7 @@ export function GenerationExperience({ styleId, styleName, studio, getToken, use
       const form = new FormData(); form.set("styleId", String(styleId)); form.set("image", photo);
       const response = await fetch("/api/generations", { method: "POST", headers: { Authorization: `Bearer ${token}`, "Idempotency-Key": key.current }, body: form });
       if (!response.ok) {
-        if (response.status === 402) { key.current = null; void refreshBalance(); throw new Error("No credits available. Your credits refresh next month."); }
+        if (response.status === 402) { key.current = null; void refreshBalance(); throw new Error("You don’t have enough credits for this portrait."); }
         throw new Error(response.status === 413 ? "Your photo is too large." : "We couldn't start your portrait. Please try again.");
       }
       const { id } = await response.json() as { id: string };
@@ -178,7 +177,7 @@ export function GenerationExperience({ styleId, styleName, studio, getToken, use
     {balance ? <p className="mt-5 text-sm leading-relaxed text-[#62564d]">{balance.available} of {balance.allowance} credits available{balance.reserved > 0 ? ` · ${balance.reserved} reserved` : ""}. Refreshes {new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(balance.resetsAt))} UTC.</p>
       : balanceError ? <p role="alert" className="mt-5 text-sm text-[#7a1c24]">Credits are unavailable. <button type="button" onClick={() => void refreshBalance()} className="underline">Try again</button></p>
       : <p role="status" className="mt-5 text-sm text-[#62564d]">Checking credits…</p>}
-    {(phase === "idle" || (phase === "error" && !jobId)) && <><p className="mt-2 text-xs text-[#62564d]">1 credit per completed portrait.</p><button type="button" className={buttonClass} disabled={!photo || !balance || balance.available < 1} onClick={submit}>Create my portrait →</button></>}
+    {(phase === "idle" || (phase === "error" && !jobId)) && <><p className="mt-2 text-xs text-[#62564d]">{balance ? `${balance.costs.portrait} credit${balance.costs.portrait === 1 ? "" : "s"} per completed portrait.` : "Loading portrait cost…"}</p><button type="button" className={buttonClass} disabled={!photo || !balance || balance.available < balance.costs.portrait} onClick={submit}>Create my portrait →</button></>}
     {ready && preview && <><p className="mt-5 text-sm leading-relaxed text-[#62564d]">Your watermarked portrait is saved in My creations until you delete it.</p><a href={preview} download="unordinary-you-portrait.webp" className={`${buttonClass} block`}>Download portrait ↓</a><a href="/" onClick={startOver} className="mt-4 inline-block text-sm font-semibold underline underline-offset-4">Start over</a></>}
     {message && <p role={phase === "error" || phase === "unknown" ? "alert" : "status"} className="mt-3 text-sm text-[#7a1c24]">{message}</p>}
     {(phase === "error" && jobId) && <button type="button" onClick={startAgain} className="mt-3 text-sm font-semibold underline">Start a new portrait</button>}

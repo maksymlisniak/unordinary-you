@@ -100,9 +100,9 @@ describe("generation integration", () => {
       routes.route("/api/credits", createCreditRoutes());
       const alice = await routes.request("/api/credits", {}, env);
       expect(alice.headers.get("cache-control")).toContain("no-store");
-      expect(await alice.json()).toMatchObject({ available: 4, reserved: 1, allowance: 5 });
+      expect(await alice.json()).toMatchObject({ available: 9, reserved: 1, allowance: 10 });
       const bob = await routes.request("/api/credits", { headers: { "X-Test-User": "bob" } }, env);
-      expect(await bob.json()).toMatchObject({ available: 5, reserved: 0 });
+      expect(await bob.json()).toMatchObject({ available: 10, reserved: 0 });
     } finally { await mf.dispose(); }
   });
   it("applies the configured monthly allowance to both balance and generation", async () => {
@@ -122,17 +122,19 @@ describe("generation integration", () => {
   it("reserves credits on creation, charges on success, and releases on rejection", async () => {
     const { mf, env } = await setup();
     try {
+      env.PORTRAIT_CREDITS = "3";
       const lifecycle = generationLifecycle(env);
       const good = await lifecycle.create({ userId: "user", idempotencyKey: "credit-success", styleId: 1, image: testImage, contentType: "image/jpeg" });
       const bad = await lifecycle.create({ userId: "user", idempotencyKey: "credit-failure", styleId: 1, image: testImage, contentType: "image/jpeg" });
-      expect(await credits(env.DB).balance("user")).toMatchObject({ available: 3, reserved: 2, spent: 0 });
+      expect(await credits(env.DB).balance("user")).toMatchObject({ available: 4, reserved: 6, spent: 0 });
+      env.PORTRAIT_CREDITS = "1";
       const ok: PortraitProvider = { async submit() { return "req-1"; }, async result() { return { state: "completed", image: new Uint8Array([1]).buffer, contentType: "image/webp" }; } };
       const rejected: PortraitProvider = { async submit() { throw new ProviderRejectedError(400); }, async result() { return { state: "pending" }; } };
       await lifecycle.process(good, ok, testWatermark);
       await lifecycle.process(good, ok, testWatermark);
       await lifecycle.process(good, ok, testWatermark);
       await lifecycle.process(bad, rejected, testWatermark);
-      expect(await credits(env.DB).balance("user")).toMatchObject({ available: 4, reserved: 0, spent: 1 });
+      expect(await credits(env.DB).balance("user")).toMatchObject({ available: 7, reserved: 0, spent: 3 });
     } finally { await mf.dispose(); }
   });
   it("keeps credits reserved for an uncertain provider submission", async () => {
@@ -144,7 +146,7 @@ describe("generation integration", () => {
       await lifecycle.process(id, provider, testWatermark);
       await lifecycle.maintain();
       expect((await lifecycle.getForUser(id, "user"))?.status).toBe("unknown");
-      expect(await credits(env.DB).balance("user")).toMatchObject({ available: 4, reserved: 1, spent: 0 });
+      expect(await credits(env.DB).balance("user")).toMatchObject({ available: 9, reserved: 1, spent: 0 });
     } finally { await mf.dispose(); }
   });
   it("recovers settlement after a completed generation's credit write fails", async () => {
@@ -165,9 +167,9 @@ describe("generation integration", () => {
       await lifecycle.process(id, provider, testWatermark);
       await expect(lifecycle.process(id, provider, testWatermark)).rejects.toThrow();
       expect((await lifecycle.getForUser(id, "user"))?.status).toBe("completed");
-      expect(await credits(realDb).balance("user")).toMatchObject({ available: 4, reserved: 1, spent: 0 });
+      expect(await credits(realDb).balance("user")).toMatchObject({ available: 9, reserved: 1, spent: 0 });
       await lifecycle.process(id, provider, testWatermark);
-      expect(await credits(realDb).balance("user")).toMatchObject({ available: 4, reserved: 0, spent: 1 });
+      expect(await credits(realDb).balance("user")).toMatchObject({ available: 9, reserved: 0, spent: 1 });
       expect(await bucket.get(`input/${id}`)).toBeNull();
     } finally { await mf.dispose(); }
   });
@@ -188,16 +190,16 @@ describe("generation integration", () => {
       const lifecycle = generationLifecycle(env);
       await expect(lifecycle.process(id, provider, testWatermark)).rejects.toThrow();
       expect((await lifecycle.getForUser(id, "user"))?.status).toBe("failed");
-      expect(await credits(realDb).balance("user")).toMatchObject({ available: 4, reserved: 1, spent: 0 });
+      expect(await credits(realDb).balance("user")).toMatchObject({ available: 9, reserved: 1, spent: 0 });
       await lifecycle.process(id, provider, testWatermark);
-      expect(await credits(realDb).balance("user")).toMatchObject({ available: 5, reserved: 0, spent: 0 });
+      expect(await credits(realDb).balance("user")).toMatchObject({ available: 10, reserved: 0, spent: 0 });
     } finally { await mf.dispose(); }
   });
-  it("rejects creation when all five monthly credits are reserved", async () => {
+  it("rejects creation when all ten monthly credits are reserved", async () => {
     const { mf, env } = await setup();
     try {
       const lifecycle = generationLifecycle(env);
-      for (let i = 0; i < 5; i++) await lifecycle.create({ userId: "user", idempotencyKey: `limit-${i}`, styleId: 1, image: testImage, contentType: "image/jpeg" });
+      for (let i = 0; i < 10; i++) await lifecycle.create({ userId: "user", idempotencyKey: `limit-${i}`, styleId: 1, image: testImage, contentType: "image/jpeg" });
       const input = { userId: "user", idempotencyKey: "over-limit", styleId: 1, image: testImage, contentType: "image/jpeg" };
       await expect(lifecycle.create(input)).rejects.toThrow("insufficient_credits");
       await expect(lifecycle.create(input)).rejects.toThrow("insufficient_credits");
@@ -208,7 +210,7 @@ describe("generation integration", () => {
       const response = await routes.request("/api/generations", { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }, body: form }, env);
       expect(response.status).toBe(402);
       expect(await response.json()).toEqual({ error: "insufficient_credits" });
-      expect(await credits(env.DB).balance("user")).toMatchObject({ available: 0, reserved: 5, spent: 0 });
+      expect(await credits(env.DB).balance("user")).toMatchObject({ available: 0, reserved: 10, spent: 0 });
     } finally { await mf.dispose(); }
   });
   it("persists a job, processes a result, deletes its input and keeps its outputs", async () => {

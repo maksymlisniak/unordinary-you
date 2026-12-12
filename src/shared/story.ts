@@ -16,7 +16,5 @@ export function storyLength(text: string) {
 }
 
 export const storyThemeLimit = 120;
-/** Credits a story costs; reserved at creation, spent when ready, returned if it fails. */
-export const storyCreditCost = 2;
 export const storyPhotoLimit = 8 * 1024 * 1024;
 export const storyPhotoTypes: readonly string[] = ["image/jpeg", "image/png", "image/webp"];

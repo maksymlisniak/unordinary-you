@@ -27,6 +27,7 @@ pnpm-debug.log*
 .idea/
 .wrangler
 docs/*
+!docs/story-generation.md
 !docs/agents/
 !docs/adr/
 .agent

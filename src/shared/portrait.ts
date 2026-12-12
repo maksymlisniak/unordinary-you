@@ -7,5 +7,3 @@ export const portraitStyles = [
 
 export type PortraitStyleSlug = typeof portraitStyles[number]["slug"];
 export const portraitStyleBySlug = (slug: string | null | undefined) => portraitStyles.find(style => style.slug === slug);
-/** Credits a completed portrait costs; reserved at creation, returned if it fails. */
-export const portraitCreditCost = 1;

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ClerkProvider, UserButton, useAuth } from "@clerk/react";
-import { portraitStyleBySlug, portraitCreditCost } from "../../shared/portrait";
+import { portraitStyleBySlug } from "../../shared/portrait";
 import { usePortraitStudio } from "../lib/usePortraitStudio";
 import type { PublicStyle } from "../lib/styles";
 import { clearFlowDraft, saveFlowDraft } from "../lib/signInDraft";
@@ -89,7 +89,7 @@ export function PortraitWorkspace({ getToken, userId = null, isSignedIn, authLoa
             : isSignedIn ? <GenerationExperience key={`${selected.id}:${position.result ?? ""}`} styleId={selected.id} styleName={selected.name} studio={studio} getToken={getToken} userId={userId}
               initialJobId={position.result} onStageChange={onStageChange} onJobChange={onJobChange} />
             : <><ReferenceIntro /><PortraitEasel studio={studio} phase="reference" />
-              <p className="studio-credits">Sign in to create your portrait. Each finished portrait uses {portraitCreditCost} credit, returned if it can’t be completed.</p>
+              <p className="studio-credits">Sign in to create your portrait. The portrait credit cost is shown before generation and is returned if it can’t be completed.</p>
               <div className="studio-actions">{authLoading ? <span role="status">Loading sign-in…</span> : requestSignIn?.(prepareSignIn, "Sign in to create")}</div></>}
         </section>
       </section>

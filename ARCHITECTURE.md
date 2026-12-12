@@ -1,38 +1,74 @@
 # Architecture
 
-Unordinary You turns a reference photo and a selected portrait style into a watermarked portrait. This describes the current code, not a guarantee of deployed configuration. [PRODUCT.md](./PRODUCT.md) describes the experience; [RELIABILITY.md](./RELIABILITY.md) guides changes to background and credit workflows.
+Unordinary You creates watermarked portraits and illustrated stories. This document describes the application and its deployment configuration. See [Product](./PRODUCT.md) for user flows and [Reliability](./RELIABILITY.md) for background-work review.
+
+**Production status checked on 2026-12-12.** The active Worker revision has the portrait bucket and Images binding. The story bucket binding and renderer secrets listed below are absent from that revision. The Cloud Run Admin API was disabled in the configured Google Cloud project, so a live renderer revision could not be verified.
 
 ## System overview
 
 ```mermaid
 flowchart LR
-  Browser -->|pages and React interactions| Astro[Astro static assets]
-  Browser -->|API and Clerk session| Worker[Hono Worker]
-  Worker --> D1[(D1: styles, jobs, credits)]
-  Worker --> R2[(R2: private images)]
-  Worker --> Images[Cloudflare Images]
+  Browser -->|Site assets and authenticated API| Worker[Cloudflare Worker · Hono]
+  Browser --> Clerk[Clerk]
+  Worker --> D1[(D1 · jobs, styles, credits)]
+  Worker --> R2[(Private R2 · inputs and results)]
+  Worker --> Images[Cloudflare Images · transforms]
   Worker --> Queue[Cloudflare Queue]
   Queue --> Worker
+  Cron[Scheduled handler] --> Worker
   Worker --> fal[fal generation API]
-  Cron[Scheduled maintenance] --> Worker
+  Worker -->|HTTPS multipart with shared bearer token| Renderer[Cloud Run · story-renderer]
+  Renderer -->|ZIP, PDF or MP4| Worker
 ```
 
-Astro builds the site; the Worker serves the built assets and API. React components implement the interactive studio. Clerk authenticates account, credit, and generation requests. Public endpoints provide quiz and active style data. Style prompts stay server-side; the client privacy check scans the build for them.
+Astro builds the site into static assets served by the Worker. React implements the interactive studios. Clerk authenticates account and generation requests. Public endpoints expose quiz and style catalogue data. Style prompts live in D1 and story prompt templates live in private R2. The client privacy check scans the build for prompt leaks.
 
-## Generation lifecycle
+| Durable data | Where it lives |
+| --- | --- |
+| Portrait state, provider request ID, lease and object keys | D1 `portrait_generations` |
+| Story stage, status, lease, retry time and short library summary | D1 `story_jobs` |
+| Monthly allowance, original generation cost and settlement status | D1 `credit_periods` and `credit_reservations` |
+| Portrait inputs, original results and watermarked results | Private R2 `PORTRAITS` bucket |
+| Story registry, input snapshots, fal receipts, intermediate artifacts and exports | Private R2 `STORIES` bucket |
+| Work notifications with a job ID and optional kind | Cloudflare Queue. D1 and R2 hold recoverable job state. |
 
-1. The authenticated request supplies a UUID idempotency key, style and image. The API validates the request. The service records a generation in D1, reserves a monthly credit, prepares the reference image with Cloudflare Images, stores it in private R2, marks the job queued and sends a queue message.
-2. The consumer claims queued work and reserves the daily fal submission quota before calling the provider. A known rejection fails the job and releases the credit. An uncertain submission becomes `unknown`; it is not automatically resubmitted and its credit remains reserved.
-3. For an accepted submission, the provider request ID is stored and the queue checks its result. On success, Cloudflare Images applies a watermark; the original and watermarked outputs are stored in R2. The job becomes `completed` and its credit is committed. A token and lease guard processing transitions; they do not cancel external calls.
-4. The owner can check status and retrieve the watermarked preview. Completed outputs (original and watermarked) do not expire; they are removed when the owner deletes the portrait or the account is deleted (Clerk webhook → [deletion.ts](./src/server/deletion.ts)). Rows that expired under the former 24-hour policy stay `expired`. Scheduled maintenance runs every five minutes to requeue eligible work, settle credits and clean referenced and orphaned objects. Failures can delay recovery or deletion.
+## Portrait lifecycle
 
-D1, R2, the queue, Images and fal are separate boundaries; their operations are not one transaction. See the lifecycle and maintenance code for actual transitions and failure handling before changing them.
+1. An authenticated request supplies an idempotency key, a style and a reference photo. The Worker creates a D1 job, reserves the configured cost, normalizes the photo through Cloudflare Images and stores it in R2 before queuing the job.
+2. The Worker claims the job and reserves from the shared daily fal submission quota before starting paid work. It saves the provider request ID and polls for the result. A confirmed failure returns the credits. A portrait with an uncertain submission remains `unknown` with its credits reserved.
+3. On success, the Worker watermarks the result through Cloudflare Images, saves both versions in R2 and commits the reservation. The owner can retrieve the watermarked version. Completed portraits stay in storage until deletion. Rows already expired under the earlier policy stay expired.
+
+## Story lifecycle
+
+1. The Worker validates the chosen format, mood and text, snapshots the required prompt templates, and normalizes the optional reference photo. It creates an `uploading` job and reserves its cost in one D1 batch, writes the input snapshot to R2, then sets the job to `pending` and queues it. Each user can have one active story.
+2. The queue consumer leases a stage, submits and polls fal tasks using R2 receipts, and asks the renderer to split or export artifacts when required. Completed artifacts act as checkpoints. The scheduled Worker runs every five minutes and requeues eligible work.
+3. When the export is ready, the Worker marks the job `ready` and commits the reservation in the same D1 batch. A `failed` or `unknown` story releases its credits. The owner can open previews and download the PDF or MP4 through the Worker. See [Story generation](./docs/story-generation.md) for stages and failure handling.
+
+## Cloudflare to Cloud Run
+
+The Worker reads the inputs for the current stage from R2 and sends a synchronous HTTPS request to the renderer configured by `STORY_RENDERER_URL`. Each request uses multipart form data and `Authorization: Bearer <STORY_RENDERER_TOKEN>`. The Cloud Run service accepts requests at the platform layer, and Flask checks the shared secret before handling render requests. `GET /healthz` is public.
+
+| Endpoint | Worker sends | Renderer returns |
+| --- | --- | --- |
+| `POST /split` | Story format and a storyboard image | ZIP containing four frames |
+| `POST /render` for books | Format, plan, cover and either comic pages or split frames | PDF from Chromium |
+| `POST /render` for motion stories | Format, split frames and music | MP4 from FFmpeg |
+
+The renderer processes each request in temporary storage and returns bytes on the same connection. The Worker saves them to R2 before advancing D1. The renderer has no D1 or R2 bindings, and job status and retries stay in Cloudflare. The Worker rejects redirects, bounds input artifacts to 30 MiB total and the response to 16 MiB, and aborts its request after 120 seconds. A timeout can lead to another render attempt if the Worker has no stored checkpoint. Cloud Run's 180-second request timeout is a separate limit.
+
+The Worker and the renderer deploy separately. Cloud Build builds the renderer image, Artifact Registry stores it, and `gcloud run deploy` creates a Cloud Run revision. Secret Manager supplies the renderer token on Google Cloud, and the same value is configured as a Worker secret. See the [Cloud Run runbook](./containers/story-renderer/README.md#deploy-the-renderer-to-cloud-run).
+
+## Cloudflare Images
+
+The `IMAGES` binding is configured for development and production. It normalizes portrait photos and optional story photos, watermarks finished portraits, and resizes story thumbnails to WebP. Thumbnails can fall back to their original image if the transform fails. Image storage stays in private R2.
+
+The Cloud Run renderer currently splits storyboards and assembles PDFs and videos from prepared artifacts. Keep the Images binding for the current photo and portrait paths. Removing it would require equivalent normalization, watermarking and thumbnail handling behind the Worker. Images transforms on R2 bytes are available on the Cloudflare Images Free plan, subject to its transformation limits. [Images binding](https://developers.cloudflare.com/images/optimization/binding/) · [Pricing](https://developers.cloudflare.com/images/pricing/)
 
 ## Credits and privacy
 
-Credits are tracked per authenticated user and UTC month. Reservations are linked to generations; completed jobs commit them, failed jobs release them, and uncertain submissions retain them. The configured allowance is captured when the period is created. The fal daily submission cap is separate and shared by users of the same D1 database.
+The default allowance is 10 credits per UTC month. The default generation costs are 1 for a portrait, 5 for a comic book, 4 for a children's book and 6 for a motion story. The Worker exposes the current prices in `GET /api/credits`. D1 records each month's original allowance and each reservation's original amount. Changing the prices affects new requests. Changing the monthly allowance affects new periods. Existing jobs and reservations keep their original values. The daily fal submission cap applies across users sharing the database.
 
-Generation reads check ownership. Image responses are private and non-cacheable. R2 holds prepared inputs and generated outputs; fal also processes the input and has its own retention policies. Keep photos, credentials and private prompts out of logs and source control.
+Owner checks protect creation data and files. Asset responses use private, non-cacheable headers. Deletion removes the job's objects and row. Account deletion via Clerk webhook also clears the credit ledger. fal receives generation inputs, and Cloud Run receives only the artifacts it needs to render. Their HTTP calls, queue delivery, and R2 writes are separate from D1 transactions.
 
 ## Client flows
 
@@ -43,6 +79,7 @@ The landing page (`/`) offers story formats and portrait styles. `/story` and `/
 | Question | Starting point |
 | --- | --- |
 | Routes, queue and cron entry points | [src/server/index.ts](./src/server/index.ts) |
+| Story stages and renderer requests | [jobs.ts](./src/server/story/jobs.ts), [pipeline.ts](./src/server/story/pipeline.ts), [app.py](./containers/story-renderer/app.py) |
 | Generation states and recovery | [service.ts](./src/server/generation/service.ts), [repository.ts](./src/server/generation/repository.ts), [retention.ts](./src/server/generation/retention.ts) |
 | Credit reservations and allowance | [credits/index.ts](./src/server/credits/index.ts), [schema.ts](./src/server/db/schema.ts) |
 | Provider and image preparation | [providers/](./src/server/providers/), [image-processing/](./src/server/image-processing/), [watermark/](./src/server/watermark/) |

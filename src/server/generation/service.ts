@@ -9,11 +9,10 @@ import { falDailyLimit, reserveFalSubmission } from "./quota";
 import { prepareReferenceImage } from "../image-processing/reference";
 import { watermarkPortrait } from "../watermark";
 import { getPortraitModel } from "../providers";
+import { generationCostsFromEnv, type GenerationCostEnv } from "../credits/config";
 
-export type GenerationEnv = ProviderEnv & { DB: D1Database; PORTRAITS: R2Bucket; GENERATION_QUEUE: Queue<{ id: string }>; PORTRAIT_MODEL_ID?: string; FAL_DAILY_LIMIT?: string; MONTHLY_CREDITS?: string; IMAGES: ImagesBinding };
+export type GenerationEnv = ProviderEnv & GenerationCostEnv & { DB: D1Database; PORTRAITS: R2Bucket; GENERATION_QUEUE: Queue<{ id: string }>; PORTRAIT_MODEL_ID?: string; FAL_DAILY_LIMIT?: string; MONTHLY_CREDITS?: string; IMAGES: ImagesBinding };
 const now = () => Date.now();
-
-
 /** Internal entry point. The caller must authenticate and supply an application-level unique key. */
 async function createGeneration(env: GenerationEnv, input: { userId: string; idempotencyKey: string; styleId: number; image: ArrayBuffer; contentType: string }) {
   if (!input.userId || !input.idempotencyKey || input.idempotencyKey.length > 200 || !["image/png", "image/jpeg", "image/webp"].includes(input.contentType) || !input.image.byteLength || input.image.byteLength > 15 * 1024 * 1024) throw new Error("invalid_input");
@@ -28,16 +27,18 @@ async function createGeneration(env: GenerationEnv, input: { userId: string; ide
   }
   const style = await repo.activeStyle(input.styleId);
   if (!style) throw new Error("style_not_found");
+  const portraitCost = generationCostsFromEnv(env).portrait;
   const id = crypto.randomUUID(); const inputKey = `input/${id}`; const timestamp = now();
   try {
     await repo.insert({ id, userId: input.userId, idempotencyKey: key, styleId: input.styleId, modelId: model.id, status: "uploading", inputKey, inputType: model.inputImage.format, createdAt: timestamp, updatedAt: timestamp });
   } catch (error) {
     const duplicate = await repo.findByKey(key);
+    if (duplicate?.errorCode === "insufficient_credits") throw new Error("insufficient_credits");
     if (duplicate) return duplicate.id;
     throw error;
   }
   try {
-    if (await credits(env.DB, env.MONTHLY_CREDITS).reserve(input.userId, id, timestamp) === "insufficient") {
+    if (await credits(env.DB, env.MONTHLY_CREDITS).reserve(input.userId, id, timestamp, portraitCost) === "insufficient") {
       await repo.transition(id, "uploading", { status: "failed", errorCode: "insufficient_credits", updatedAt: now() });
       throw new Error("insufficient_credits");
     }

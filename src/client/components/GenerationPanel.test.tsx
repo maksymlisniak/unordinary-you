@@ -27,7 +27,7 @@ describe("portrait recovery", () => {
     window.sessionStorage.setItem("portrait-job:user", "job-one");
     globalThis.fetch = (async (input: string | URL | Request) => {
       const url = String(input); requests.push(url);
-      if (url === "/api/credits") return Response.json({ available: 5, allowance: 5, reserved: 0, resetsAt: Date.UTC(2027, 0, 1) });
+      if (url === "/api/credits") return Response.json({ available: 5, allowance: 10, reserved: 0, resetsAt: Date.UTC(2027, 0, 1), costs: { portrait: 1, comicBook: 5, childrensBook: 4, motionStory: 6 } });
       if (url.endsWith("/preview")) return new Response(new Blob(["watermarked"], { type: "image/webp" }));
       return Response.json({ status: "completed", styleId: 1, errorCode: null });
     }) as unknown as typeof fetch;
@@ -60,7 +60,7 @@ describe("portrait recovery", () => {
     window.sessionStorage.setItem("portrait-job:user:style:1", "previous-job");
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input); requests.push(url);
-      if (url === "/api/credits") return Response.json({ available: 5, allowance: 5, reserved: 0, resetsAt: Date.UTC(2027, 0, 1) });
+      if (url === "/api/credits") return Response.json({ available: 5, allowance: 10, reserved: 0, resetsAt: Date.UTC(2027, 0, 1), costs: { portrait: 1, comicBook: 5, childrensBook: 4, motionStory: 6 } });
       if (url === "/api/generations" && init?.method === "POST") {
         expect((init.body as FormData).get("image")).toMatchObject({ name: "new-photo.jpg" });
         return Response.json({ id: "new-job" });
@@ -73,7 +73,7 @@ describe("portrait recovery", () => {
       const photo = new File([new Uint8Array([1, 2, 3])], "new-photo.jpg", { type: "image/jpeg" });
       dom.fireEvent.change(view.getByLabelText("Upload reference portrait"), { target: { files: [photo] } });
       dom.fireEvent.click(view.getByRole("button", { name: "Sign in" }));
-      await view.findByText(/5 of 5 credits available/i);
+      await view.findByText(/5 of 10 credits available/i);
       await view.findByAltText("Your uploaded reference portrait");
       expect(requests.some((url) => url.endsWith("/preview"))).toBe(false);
       dom.fireEvent.click(view.getByRole("button", { name: /create my portrait/i }));
@@ -84,12 +84,12 @@ describe("portrait recovery", () => {
   it("shows the monthly balance and prevents a new generation when no credits remain", async () => {
     const originalFetch = globalThis.fetch;
     window.sessionStorage.clear();
-    globalThis.fetch = (async () => Response.json({ available: 0, allowance: 5, reserved: 0, resetsAt: Date.UTC(2027, 0, 1) })) as unknown as typeof fetch;
+    globalThis.fetch = (async () => Response.json({ available: 0, allowance: 10, reserved: 0, resetsAt: Date.UTC(2027, 0, 1), costs: { portrait: 1, comicBook: 5, childrensBook: 4, motionStory: 6 } })) as unknown as typeof fetch;
     try {
       const view = dom.render(<TestGeneration styleId={1} />);
       const photo = new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" });
       dom.fireEvent.change(view.getByLabelText("Upload reference portrait"), { target: { files: [photo] } });
-      await view.findByText(/0 of 5 credits available/i);
+      await view.findByText(/0 of 10 credits available/i);
       expect((view.getByRole("button", { name: /create my portrait/i }) as HTMLButtonElement).disabled).toBe(true);
     } finally { globalThis.fetch = originalFetch; window.sessionStorage.clear(); }
   });

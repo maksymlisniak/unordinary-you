@@ -4,7 +4,7 @@
   "main": "src/server/index.ts",
   "compatibility_date": "2026-12-05",
   "compatibility_flags": ["fetch_redirect_error"],
-  "vars": { "FAL_DAILY_LIMIT": "20", "MONTHLY_CREDITS": "5" },
+  "vars": { "FAL_DAILY_LIMIT": "20", "MONTHLY_CREDITS": "10", "PORTRAIT_CREDITS": "1", "COMIC_BOOK_CREDITS": "5", "CHILDRENS_BOOK_CREDITS": "4", "MOTION_STORY_CREDITS": "6" },
   "assets": { "directory": "./dist", "binding": "ASSETS" },
   "images": { "binding": "IMAGES", "remote": true },
   "r2_buckets": [{ "binding": "PORTRAITS", "bucket_name": "unordinary-you-portraits-dev" }, { "binding": "STORIES", "bucket_name": "unordinary-you-stories-dev" }],
@@ -23,7 +23,7 @@
   ],
   "env": {
     "production": {
-      "vars": { "CLERK_PUBLISHABLE_KEY": "pk_test_c2F2aW5nLWtpd2ktMjg5OC5jbGVyay5hY2NvdW50cy5kZXYk", "FAL_DAILY_LIMIT": "20", "MONTHLY_CREDITS": "5" },
+      "vars": { "CLERK_PUBLISHABLE_KEY": "pk_test_c2F2aW5nLWtpd2ktMjg5OC5jbGVyay5hY2NvdW50cy5kZXYk", "FAL_DAILY_LIMIT": "20", "MONTHLY_CREDITS": "10", "PORTRAIT_CREDITS": "1", "COMIC_BOOK_CREDITS": "5", "CHILDRENS_BOOK_CREDITS": "4", "MOTION_STORY_CREDITS": "6" },
       "images": { "binding": "IMAGES", "remote": true },
       "r2_buckets": [{ "binding": "PORTRAITS", "bucket_name": "unordinary-you-portraits" }, { "binding": "STORIES", "bucket_name": "unordinary-you-stories" }],
       "queues": {

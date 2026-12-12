@@ -9,7 +9,7 @@ let deleteResponse = () => new Response(null, { status: 204 });
 const mockApi = (stories: unknown[], generations: unknown[]) => spyOn(globalThis as Fetch, "fetch").mockImplementation(async (input, init) => {
   expect(init?.headers).toMatchObject({ Authorization: "Bearer test-token" });
   const url = String(input);
-  if (url === "/api/credits") return Response.json({ available: 4, allowance: 5, reserved: 0, resetsAt: Date.UTC(2027, 0, 1) });
+  if (url === "/api/credits") return Response.json({ available: 4, allowance: 10, reserved: 0, resetsAt: Date.UTC(2027, 0, 1), costs: { portrait: 1, comicBook: 5, childrensBook: 4, motionStory: 6 } });
   if (url === "/api/stories") return Response.json({ jobs: stories });
   if (url === "/api/generations") return Response.json({ generations });
   if (url.endsWith("/preview") || url.endsWith("/thumbnail")) return new Response("webp", { headers: { "Content-Type": "image/webp" } });
@@ -124,7 +124,7 @@ describe("My creations", () => {
     };
     const fetchMock = spyOn(globalThis as Fetch, "fetch").mockImplementation(async input => {
       const url = new URL(String(input), "http://localhost");
-      if (url.pathname === "/api/credits") return Response.json({ available: 4, allowance: 5, reserved: 0, resetsAt: Date.UTC(2027, 0, 1) });
+      if (url.pathname === "/api/credits") return Response.json({ available: 4, allowance: 10, reserved: 0, resetsAt: Date.UTC(2027, 0, 1), costs: { portrait: 1, comicBook: 5, childrensBook: 4, motionStory: 6 } });
       if (url.pathname === "/api/stories" || url.pathname === "/api/generations") {
         if (failNext) { failNext = false; return new Response(null, { status: 503 }); }
         requests.push(url.pathname + url.search);
@@ -174,7 +174,7 @@ describe("My creations", () => {
         return Response.json({ jobs: stories.slice(start, start + 20), nextCursor: start + 20 < stories.length ? String(start + 20) : null });
       }
       if (url.pathname === "/api/generations") throw new Error("not requested for the stories filter");
-      return Response.json({ available: 1, allowance: 5, reserved: 0, resetsAt: 0 });
+      return Response.json({ available: 1, allowance: 10, reserved: 0, resetsAt: 0, costs: { portrait: 1, comicBook: 5, childrensBook: 4, motionStory: 6 } });
     });
     try {
       const view = dom.render(<CreationsWorkspace getToken={getToken} isSignedIn />);

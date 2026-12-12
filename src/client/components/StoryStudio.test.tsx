@@ -11,7 +11,7 @@ const url = () => window.location.pathname + window.location.search;
 const pop = (href: string) => dom.act(() => { window.history.replaceState(null, "", href); window.dispatchEvent(new window.PopStateEvent("popstate")); });
 const progress = (view: ReturnType<typeof dom.render>) => view.getByRole("list", { name: "Story progress" });
 const jobsOnly = () => spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async input =>
-  String(input) === "/api/credits" ? Response.json({ available: 4, allowance: 5, reserved: 0, resetsAt: Date.UTC(2027, 0, 1) }) : Response.json({ jobs: [] }));
+  String(input) === "/api/credits" ? Response.json({ available: 6, allowance: 10, reserved: 0, resetsAt: Date.UTC(2027, 0, 1), costs: { portrait: 1, comicBook: 5, childrensBook: 4, motionStory: 6 } }) : Response.json({ jobs: [] }));
 beforeAll(() => { Object.defineProperty(window, "indexedDB", { configurable: true, value: new IDBFactory() }); });
 beforeEach(() => { window.history.replaceState(null, "", "/"); window.sessionStorage.clear(); });
 
@@ -79,7 +79,7 @@ describe("Visualize your story", () => {
   it("links signed-in users to My creations and addresses results in the URL", async () => {
     const fetchMock = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async input => {
       if (String(input).endsWith("/file")) return new Response("video", { headers: { "Content-Type": "video/mp4" } });
-      if (String(input) === "/api/credits") return Response.json({ available: 4, allowance: 5, reserved: 0, resetsAt: Date.UTC(2027, 0, 1) });
+      if (String(input) === "/api/credits") return Response.json({ available: 6, allowance: 10, reserved: 0, resetsAt: Date.UTC(2027, 0, 1), costs: { portrait: 1, comicBook: 5, childrensBook: 4, motionStory: 6 } });
       return Response.json({ jobs: [{ id: "video", format: "motionStory", status: "ready", createdAt: Date.now() }] });
     });
     try {
@@ -135,7 +135,7 @@ describe("Visualize your story", () => {
 
   it("moves through format, theme, story and photo, preserves draft on Back, then submits and opens the result screen", async () => {
     const fetchMock = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async (url, init) => {
-      if (String(url) === "/api/credits") return Response.json({ available: 4, allowance: 5, reserved: 1, resetsAt: Date.UTC(2027, 0, 1) });
+      if (String(url) === "/api/credits") return Response.json({ available: 6, allowance: 10, reserved: 1, resetsAt: Date.UTC(2027, 0, 1), costs: { portrait: 1, comicBook: 5, childrensBook: 4, motionStory: 6 } });
       if (init?.method !== "POST") return Response.json({ jobs: [] });
       expect(init.headers).toMatchObject({ Authorization: "Bearer test-token" });
       const body = init.body as FormData;
@@ -178,7 +178,7 @@ describe("Visualize your story", () => {
       click("Back");
       click("Continue");
       await view.findByAltText("Your reference photo");
-      await view.findByText(/4 of 5 available · 1 reserved/);
+      await view.findByText(/6 of 10 available · 1 reserved/);
       click("Create story");
       await view.findByRole("heading", { name: "Your story is taking shape" });
     } finally { fetchMock.mockRestore(); }
@@ -198,7 +198,7 @@ describe("Visualize your story", () => {
     loading.unmount();
     let release!: (response: Response) => void;
     const fetchMock = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async input => {
-      if (String(input) === "/api/credits") return Response.json({ available: 4, allowance: 5, reserved: 0, resetsAt: Date.UTC(2027, 0, 1) });
+      if (String(input) === "/api/credits") return Response.json({ available: 6, allowance: 10, reserved: 0, resetsAt: Date.UTC(2027, 0, 1), costs: { portrait: 1, comicBook: 5, childrensBook: 4, motionStory: 6 } });
       return new Promise<Response>(resolve => { release = resolve; });
     });
     try {

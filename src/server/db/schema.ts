@@ -55,9 +55,10 @@ export const creditPeriods = sqliteTable("credit_periods", {
   createdAt: integer("created_at").notNull(),
 }, (table) => [primaryKey({ columns: [table.userId, table.month] })]);
 
-/** Each generation has at most one reservation, including after settlement. */
+/** A reservation records its original cost, including after settlement. */
 export const creditReservations = sqliteTable("credit_reservations", {
   generationId: text("generation_id").primaryKey(),
+  amount: integer("amount").notNull().default(1),
   userId: text("user_id").notNull(),
   month: text("month").notNull(),
   status: text("status", { enum: ["reserved", "committed", "released"] }).notNull(),

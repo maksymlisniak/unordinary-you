@@ -1,11 +1,11 @@
 import type { D1Database, R2Bucket, Queue, ImagesBinding } from "@cloudflare/workers-types";
 import { falDailyLimit, reserveFalSubmission } from "../generation/quota";
-import { storyCreditCost, type StoryFormat } from "../../shared/story";
-import { credits } from "../credits";
+import type { StoryFormat } from "../../shared/story";
+import type { GenerationCostEnv } from "../credits/config";
 import { parsePlan, stages, submission, usesReference, type StoryInput } from "./pipeline";
 
 export type StoryMessage = { id: string; kind: "story" };
-export type StoryBindings = {
+export type StoryBindings = GenerationCostEnv & {
   DB: D1Database; STORIES: R2Bucket; GENERATION_QUEUE: Queue<{ id: string; kind?: "story" }>;
   IMAGES?: ImagesBinding;
   FAL_KEY?: string; FAL_API_KEY?: string; FAL_DAILY_LIMIT?: string; MONTHLY_CREDITS?: string;
@@ -19,13 +19,6 @@ const limitBytes = 16 * 1024 * 1024;
 const prefix = (id: string) => `stories/${id}/`;
 export const storyKey = (id: string, stage: string) => prefix(id) + stage;
 const terminal = ["ready", "unknown", "failed"];
-
-/** A story holds one reservation per credit; only a ready story spends them, every other end returns them. */
-export const storyCreditIds = (id: string) => Array.from({ length: storyCreditCost }, (_, index) => `story:${id}:${index + 1}`);
-export async function settleStoryCredits(database: D1Database, id: string, action: "commit" | "release") {
-  const ledger = credits(database);
-  for (const creditId of storyCreditIds(id)) await ledger[action](creditId);
-}
 
 async function bounded(response: Response, max = limitBytes) {
   if (!response.ok || !response.body) throw new Error("Remote response unavailable");
@@ -66,11 +59,21 @@ export async function processStory(env: StoryBindings, id: string) {
   const group = stages[job.format][job.stage];
   const last = job.stage === stages[job.format].length - 1;
   async function save(status: string, delay = 0, advance = false, submittingTask: string | null = null, attempts = job!.attempts) {
-    const write = await env.DB.prepare(`UPDATE story_jobs SET status=?,stage=stage+?,due_at=?,provider_id=?,attempts=?,lease_id=NULL
-      WHERE id=? AND lease_id=?`).bind(status, Number(advance), now() + delay * 1000, submittingTask, attempts, id, lease).run();
-    if (write.meta.changes && status === "ready") await settleStoryCredits(env.DB, id, "commit");
-    if (write.meta.changes && (status === "failed" || status === "unknown")) await settleStoryCredits(env.DB, id, "release");
-    if (write.meta.changes && delay <= 43_200 && !terminal.includes(status)) await nudgeStory(env, id, delay);
+    const transition = env.DB.prepare(`UPDATE story_jobs SET status=?,stage=stage+?,due_at=?,provider_id=?,attempts=?,lease_id=NULL
+      WHERE id=? AND lease_id=?`).bind(status, Number(advance), now() + delay * 1000, submittingTask, attempts, id, lease);
+    if (terminal.includes(status)) {
+      // The glob includes unit reservations created before weighted pricing.
+      await env.DB.batch([
+        env.DB.prepare(`UPDATE credit_reservations SET status=?,updated_at=? WHERE status='reserved'
+          AND (generation_id=? OR generation_id GLOB ?)
+          AND user_id=(SELECT user_id FROM story_jobs WHERE id=? AND lease_id=?)`)
+          .bind(status === "ready" ? "committed" : "released", now(), `story:${id}`, `story:${id}:[0-9]*`, id, lease),
+        transition,
+      ]);
+      return;
+    }
+    const write = await transition.run();
+    if (write.meta.changes && delay <= 43_200) await nudgeStory(env, id, delay);
   }
   const done = () => save(last ? "ready" : "pending", 0, true, null, 0);
   const key = (name: string) => storyKey(id, name);
@@ -83,7 +86,7 @@ export async function processStory(env: StoryBindings, id: string) {
   try {
     const missing: string[] = [];
     for (const task of group) if (!await env.STORIES.head(key(task))) missing.push(task);
-    if (!missing.length) return void await done();
+    if (!missing.length) return done();
     const inputObject = await env.STORIES.get(key("input"));
     if (!inputObject) return void await save("failed");
     if (job.status === "uploading") return void await save("pending");
@@ -110,7 +113,7 @@ export async function processStory(env: StoryBindings, id: string) {
       const result = await bounded(await fetch(url, { method: "POST", body: data, redirect: "error",
         headers: { Authorization: `Bearer ${env.STORY_RENDERER_TOKEN}` }, signal: AbortSignal.timeout(120_000) }));
       await env.STORIES.put(key(stage), await result.arrayBuffer(), { onlyIf: { etagDoesNotMatch: "*" } });
-      return void await done();
+      return done();
     }
 
     let reference: string | undefined;
@@ -181,7 +184,7 @@ export async function processStory(env: StoryBindings, id: string) {
       }
     }
     if (waiting) return void await save("processing", 10, false, null, 0);
-    await done();
+    return done();
   } catch (error) {
     if (submissionStarted) throw error;
     const attempts = job.attempts + 1;

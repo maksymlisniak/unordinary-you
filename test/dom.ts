@@ -40,11 +40,13 @@ export function useTestDom() {
 
   afterEach(() => testingLibrary?.cleanup());
   afterAll(async () => {
+    await window.happyDOM.close();
+    // Let queued React scheduler callbacks finish while their DOM globals still exist.
+    await new Promise<void>(resolve => setImmediate(resolve));
     for (const [key, descriptor] of originalGlobals) {
       if (descriptor) Object.defineProperty(globalThis, key, descriptor);
       else Reflect.deleteProperty(globalThis, key);
     }
-    await window.happyDOM.close();
   });
 
   return {

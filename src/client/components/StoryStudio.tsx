@@ -1,7 +1,8 @@
+import { readCreditBalance, type Balance } from "../lib/useCredits";
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { ClerkProvider, UserButton, useAuth } from "@clerk/react";
 import { ArrowDownToLine, ArrowLeft, ArrowRight, Check, ImagePlus } from "lucide-react";
-import { storyFormats, storyLength, storyPhotoLimit, storyPhotoTypes, storyThemeLimit, storyCreditCost, type StoryFormat } from "../../shared/story";
+import { storyFormats, storyLength, storyPhotoLimit, storyPhotoTypes, storyThemeLimit, type StoryFormat } from "../../shared/story";
 import { clearFlowDraft, saveFlowDraft } from "../lib/signInDraft";
 import { landingHref, readFlowLocation, useAccountRevision, useFlowUrl, useSignInDraft, type FlowLocation } from "../lib/flowState";
 import { PreservedSignIn } from "./PreservedSignIn";
@@ -13,7 +14,6 @@ import { storyActive, type StoryJob } from "./CreationsLibrary";
 
 type Job = StoryJob;
 type Preview = { id: string; url: string; video: boolean };
-type Balance = { available: number; allowance: number; reserved: number; resetsAt: number };
 const active = storyActive;
 const steps = ["Theme", "Mood", "Story", "Photo", "Result"] as const;
 const formats = {
@@ -79,6 +79,7 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
   const fileInput = useRef<HTMLInputElement>(null);
   const photoUrl = useObjectURL(photo);
   const config = format && storyFormats[format];
+  const storyCreditCost = format && balance ? balance.costs[format] : 0;
   const count = storyLength(story);
   const storyValid = Boolean(config && count >= config.min && count <= config.max);
   const themeValid = storyLength(theme) <= storyThemeLimit;
@@ -100,9 +101,7 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
     void (async () => {
       try {
         const response = await request("/api/credits", { signal: controller.signal });
-        if (!response.ok) throw new Error("credits_unavailable");
-        const value = await response.json() as Balance;
-        if (![value.available, value.allowance, value.reserved, value.resetsAt].every(Number.isFinite)) throw new Error("invalid_credits");
+        const value = await readCreditBalance(response);
         if (!controller.signal.aborted) setBalance(value);
       } catch { if (!controller.signal.aborted) setBalance(null); }
     })();
@@ -203,7 +202,7 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
 
   async function create(event: FormEvent) {
     event.preventDefault();
-    if (!format || !storyValid || !themeValid || busy || !isSignedIn) return;
+    if (!format || !storyValid || !themeValid || busy || !isSignedIn || !balance || balance.available < storyCreditCost) return;
     setBusy(true); setMessage("");
     requestId.current ??= crypto.randomUUID();
     try {
@@ -212,7 +211,8 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
       if (photo) body.set("photo", photo);
       const response = await request("/api/stories", { method: "POST", body });
       if (!response.ok && response.status === 413) throw new Error("That photo is too large.");
-      if (response.status === 402) { requestId.current = undefined; throw new Error(`You need ${storyCreditCost} credits for a story. Your credits refresh next month.`); }
+      if (response.status === 402) { requestId.current = undefined; throw new Error("You don’t have enough credits for this story."); }
+      if (response.status === 409) requestId.current = undefined;
       const value = await response.json().catch(() => ({})) as { id?: string; error?: string };
       if (!response.ok || !value.id) throw new Error(value.error || "Could not start your story.");
       const job = { id: value.id, format, status: "pending" };
@@ -363,8 +363,8 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
         <h2 tabIndex={-1} ref={heading}>{active(result) ? "Your story is taking shape" : result.status === "ready" ? "Your story is ready" : "Your story couldn’t be completed"}</h2>
         {active(result) && <><div className="studio-progress" aria-label="Creating your story" role="progressbar" />
           <p>You can close this page and find your story in My creations when it’s ready.</p>
-          <p className="studio-credits">{storyCreditCost} credits are reserved. They’re spent when the story is ready and returned if it can’t be completed.</p></>}
-        {(result.status === "failed" || result.status === "unknown") && <p className="studio-credits">Your {storyCreditCost} reserved credits were returned.</p>}
+          <p className="studio-credits">Credits are reserved for this story. They’re spent when the story is ready and returned if it can’t be completed.</p></>}
+        {(result.status === "failed" || result.status === "unknown") && <p className="studio-credits">Your reserved credits were returned.</p>}
         {result.status === "ready" && preview?.id === result.id && <div className="studio-preview">
           {preview.video ? <video src={preview.url} controls playsInline /> : <StoryViewer id={result.id} getToken={getToken} />}
           <a className="studio-primary" href={preview.url} download={preview.video ? "story.mp4" : "story.pdf"}><ArrowDownToLine size={18} /> Download {preview.video ? "MP4" : "PDF"}</a>

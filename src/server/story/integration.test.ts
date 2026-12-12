@@ -1,3 +1,4 @@
+import { credits } from "../credits";
 import { describe, expect, it, spyOn } from "bun:test";
 import { Hono } from "hono";
 import { testImagesBinding } from "../../../test/images";
@@ -143,6 +144,58 @@ describe("story pipeline", () => {
     } finally { await test.mf.dispose(); }
   });
 
+  it("reserves a story's full cost once across concurrent requests", async () => {
+    const { mf, env, post, list } = await setup();
+    try {
+      const first = fixture("motionStory");
+      const second = fixture("motionStory");
+      const duplicateWithOtherFormat = { ...fixture("comicBook"), id: first.id };
+      const requests = [first, second, duplicateWithOtherFormat];
+      const responses = await Promise.all(requests.map(post));
+      expect(responses.map(response => response.status).sort()).toEqual([202, 409, 409]);
+      const winner = requests[responses.findIndex(response => response.status === 202)]!;
+      const cost = winner.format === "motionStory" ? 6 : 5;
+      expect((await post(winner)).status).toBe(202);
+      expect(await (await list()).json()).toMatchObject({ jobs: [{ id: winner.id }] });
+      expect(await credits(env.DB).balance("owner")).toMatchObject({ available: 10 - cost, reserved: cost, spent: 0 });
+    } finally { await mf.dispose(); }
+  });
+
+  it("leaves no story or partial reservation when its cost exceeds the balance", async () => {
+    const { mf, env, post, list } = await setup();
+    try {
+      env.MONTHLY_CREDITS = "5";
+      expect((await post(fixture("motionStory"))).status).toBe(402);
+      expect(await (await list()).json()).toMatchObject({ jobs: [] });
+      expect(await credits(env.DB).balance("owner")).toMatchObject({ available: 5, reserved: 0, spent: 0 });
+    } finally { await mf.dispose(); }
+  });
+
+  it("settles legacy credit rows only when the terminal state write succeeds", async () => {
+    const { mf, env, post, status, expedite } = await setup();
+    try {
+      const input = fixture("comicBook");
+      const { id } = input;
+      expect((await post(input)).status).toBe(202);
+      await env.DB.prepare("DELETE FROM credit_reservations WHERE generation_id=?").bind(`story:${id}`).run();
+      await credits(env.DB).reserve("owner", `story:${id}:1`);
+      await credits(env.DB).reserve("owner", `story:${id}:2`);
+      env.COMIC_BOOK_CREDITS = "7";
+      await env.STORIES.put(storyKey(id, "export"), "finished");
+      await env.DB.prepare("UPDATE story_jobs SET stage=?,attempts=4,due_at=0 WHERE id=?").bind(stages.comicBook.length - 1, id).run();
+      await env.DB.prepare(`CREATE TRIGGER test_fail_ready BEFORE UPDATE OF status ON story_jobs
+        WHEN NEW.status='ready' BEGIN SELECT RAISE(ABORT, 'test write failure'); END`).run();
+      await expect(processStory(env, id)).rejects.toThrow("test write failure");
+      expect(await status(id)).toMatchObject({ status: "pending" });
+      expect(await credits(env.DB).balance("owner")).toMatchObject({ reserved: 2, spent: 0 });
+      await env.DB.prepare("DROP TRIGGER test_fail_ready").run();
+      await expedite(id);
+      await processStory(env, id);
+      expect(await status(id)).toMatchObject({ status: "ready" });
+      expect(await credits(env.DB).balance("owner")).toMatchObject({ available: 8, reserved: 0, spent: 2 });
+    } finally { await mf.dispose(); }
+  });
+
   for (const format of formats) it(`resumes and exports ${format} using saved artifacts`, async () => {
     const test = await setup();
     const { env } = test;
@@ -167,6 +220,8 @@ describe("story pipeline", () => {
           audio: { url: "https://storage.googleapis.com/falserverless/audio.wav" } });
       }
       if (url.hostname === "renderer.invalid") {
+        expect(init?.headers).toMatchObject({ Authorization: "Bearer fixture" });
+        expect(init?.redirect).toBe("error");
         const form = init?.body as FormData;
         expect(form.get("format")).toBe(format);
         if (url.pathname === "/split") expect(form.get("storyboard")).toBeInstanceOf(Blob);
@@ -183,11 +238,15 @@ describe("story pipeline", () => {
       expect((await test.post(input)).status).toBe(202);
       expect((await test.post(input)).status).toBe(202);
       expect((await test.post(fixture(format))).status).toBe(409);
+      const cost = { comicBook: 5, childrensBook: 4, motionStory: 6 }[format];
+      expect(await credits(env.DB).balance("owner")).toMatchObject({ reserved: cost, spent: 0 });
+      Object.assign(env, { COMIC_BOOK_CREDITS: "1", CHILDRENS_BOOK_CREDITS: "1", MOTION_STORY_CREDITS: "1" });
       for (let attempt = 0; attempt < 30 && (await test.status(id))?.status !== "ready"; attempt++) {
         await test.expedite(id);
         await Promise.all([processStory(env, id), processStory(env, id)]);
       }
       expect(await test.status(id)).toMatchObject({ status: "ready", stage: stages[format].length });
+      expect(await credits(env.DB).balance("owner")).toMatchObject({ reserved: 0, spent: cost });
       expect(requests.length).toBe({ comicBook: 5, childrensBook: 4, motionStory: 4 }[format]);
       expect(requests.filter(path => path.endsWith("/edit"))).toHaveLength({ comicBook: 3, childrensBook: 2, motionStory: 1 }[format]);
       if (format === "motionStory") expect(requests.filter(path => path.includes("ace-step"))).toHaveLength(1);

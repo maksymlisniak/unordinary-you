@@ -49,14 +49,14 @@ describe("portrait flow", () => {
     window.history.replaceState(null, "", "/portrait?style=crayon&step=photo");
     let posted: FormData | undefined;
     const fetchMock = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async (input, init) => {
-      if (String(input) === "/api/credits") return Response.json({ available: 3, allowance: 5, reserved: 0, resetsAt: Date.UTC(2027, 0, 1) });
+      if (String(input) === "/api/credits") return Response.json({ available: 3, allowance: 10, reserved: 0, resetsAt: Date.UTC(2027, 0, 1), costs: { portrait: 1, comicBook: 5, childrensBook: 4, motionStory: 6 } });
       if (init?.method === "POST") { posted = init.body as FormData; return Response.json({ id: "job-1" }, { status: 202 }); }
       return Response.json({ status: "processing", styleId: 13, errorCode: null });
     });
     try {
       const view = dom.render(<PortraitWorkspace getToken={getToken} userId="user" isSignedIn account={<button>Account</button>} initialStyles={styles} restoreDraft={false} requestSignIn={signIn} />);
       expect(await dom.within(view.getByRole("banner")).findByText(/3 credits/)).toBeDefined();
-      expect(await view.findByText(/3 of 5 credits available/)).toBeDefined();
+      expect(await view.findByText(/3 of 10 credits available/)).toBeDefined();
       dom.fireEvent.change(view.getByLabelText("Upload reference portrait"), { target: { files: [new File(["photo"], "me.png", { type: "image/png" })] } });
       dom.fireEvent.click(view.getByRole("button", { name: /Create my portrait/ }));
       await view.findByRole("heading", { name: "Your portrait is being drawn" });
@@ -79,7 +79,7 @@ describe("portrait flow", () => {
     const requests: string[] = [];
     const fetchMock = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async input => {
       requests.push(String(input));
-      if (String(input) === "/api/credits") return Response.json({ available: 3, allowance: 5, reserved: 0, resetsAt: Date.UTC(2027, 0, 1) });
+      if (String(input) === "/api/credits") return Response.json({ available: 3, allowance: 10, reserved: 0, resetsAt: Date.UTC(2027, 0, 1), costs: { portrait: 1, comicBook: 5, childrensBook: 4, motionStory: 6 } });
       return Response.json({ status: "processing", styleId: 13, errorCode: null });
     });
     try {
@@ -109,7 +109,7 @@ describe("portrait flow", () => {
     signedOut.unmount();
     let release!: (response: Response) => void;
     const fetchMock = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async input => {
-      if (String(input) === "/api/credits") return Response.json({ available: 3, allowance: 5, reserved: 0, resetsAt: Date.UTC(2027, 0, 1) });
+      if (String(input) === "/api/credits") return Response.json({ available: 3, allowance: 10, reserved: 0, resetsAt: Date.UTC(2027, 0, 1), costs: { portrait: 1, comicBook: 5, childrensBook: 4, motionStory: 6 } });
       return new Promise<Response>(resolve => { release = resolve; });
     });
     try {
@@ -133,7 +133,7 @@ describe("portrait flow", () => {
     await dom.waitFor(async () => expect((await readFlowDraft("portrait"))?.values).toEqual({ style: "crayon" }));
     first.unmount();
     // The sign-in redirect returns to the same URL in a fresh page.
-    const fetchMock = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async () => Response.json({ available: 3, allowance: 5, reserved: 0, resetsAt: Date.UTC(2027, 0, 1) }));
+    const fetchMock = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async () => Response.json({ available: 3, allowance: 10, reserved: 0, resetsAt: Date.UTC(2027, 0, 1), costs: { portrait: 1, comicBook: 5, childrensBook: 4, motionStory: 6 } }));
     try {
       const view = dom.render(<PortraitWorkspace getToken={getToken} userId="user" isSignedIn initialStyles={styles} requestSignIn={signIn} />);
       expect(await view.findByAltText("Your uploaded reference portrait")).toBeDefined();
@@ -146,7 +146,7 @@ describe("portrait flow", () => {
   it("does not restore a draft after the account changes", async () => {
     window.history.replaceState(null, "", "/portrait?style=crayon&step=photo");
     await saveFlowDraft("portrait", { step: "photo", values: { style: "crayon" }, photo: new File(["photo"], "someone-else.png", { type: "image/png" }) });
-    const fetchMock = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async () => Response.json({ available: 3, allowance: 5, reserved: 0, resetsAt: Date.UTC(2027, 0, 1) }));
+    const fetchMock = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async () => Response.json({ available: 3, allowance: 10, reserved: 0, resetsAt: Date.UTC(2027, 0, 1), costs: { portrait: 1, comicBook: 5, childrensBook: 4, motionStory: 6 } }));
     try {
       const view = dom.render(<PortraitWorkspace getToken={getToken} userId="other" isSignedIn initialStyles={styles} restoreDraft={false} requestSignIn={signIn} />);
       await dom.waitFor(async () => expect(await readFlowDraft("portrait")).toBeNull());

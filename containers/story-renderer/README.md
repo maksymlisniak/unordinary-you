@@ -1,4 +1,4 @@
-# Story Studio
+# Story renderer
 
 The site sends signed-in story requests to the Worker. D1 holds job state, leases,
 retry times and request IDs. A dedicated private R2 bucket holds the registry,
@@ -22,29 +22,7 @@ The API serves finished files to the account that created the job.
 The registry JSON is excluded from Git. It holds Mustache templates for
 `story.director`, `story.reference`, `story.image` and `story.music` plus
 `styles` keyed by mood and `pipeline` directives keyed by format and stage.
-Change the R2 object to update future requests. When deploying the wizard, upload the revised private registry with the theme and photo template fields. Existing jobs resume with the
-registry revision saved at creation.
-
-## Production
-
-Create the private `unordinary-you-stories` R2 bucket. Keep the public R2
-development URL and custom domains disabled. Upload the registry to
-`config/prompt-registry.json` with Wrangler `r2 object put --remote`.
-Leave both the configuration object and job checkpoints outside expiration
-rules that apply to portrait assets. Apply the D1 migration before deploying
-the Worker.
-
-Build and run the same renderer image on a container host with HTTPS (Cloud Run: see below) and
-configure `STORY_RENDERER_URL` and `STORY_RENDERER_TOKEN` as Worker secrets.
-Keep the renderer token in the container host's secrets as well. The same
-renderer handles comic and book PDFs, storyboard splitting, and MP4 encoding.
-
-The scheduled Worker recovers due jobs after failed queue deliveries. It
-preserves the current stage at the daily fal limit and resumes after UTC
-midnight. In the case of a potential fal submission with no recoverable
-receipt, the job is marked unknown to avoid submitting the same paid work
-again. Source images, prompt snapshots, and partial files are absent from the
-public API.
+Change the R2 object to update future requests. Existing jobs resume with the registry snapshot saved at creation.
 
 ## Tests
 
@@ -60,66 +38,48 @@ docker run --rm --init -v "$PWD/containers/story-renderer/test_renderer.py:/app/
 
 ## Deploy the renderer to Cloud Run
 
-The renderer runs on Cloud Run as `story-renderer`. The service is public at the
-network level, and the app requires `Authorization: Bearer <STORY_RENDERER_TOKEN>`
-on every route except `GET /healthz`.
+The `story-renderer` Cloud Run service receives HTTPS requests from the Worker. Cloud Run allows public invocation and Flask checks `Authorization: Bearer <STORY_RENDERER_TOKEN>` on `POST /split` and `POST /render`. `GET /healthz` is public. See the [request flow](../../ARCHITECTURE.md#cloudflare-to-cloud-run).
 
-**Prerequisites:** a Google Cloud project with billing, the `gcloud` CLI signed
-in (`gcloud auth login`) with Owner or equivalent permissions, `openssl`, and
-Wrangler signed in to the Cloudflare account for `--set-worker-secrets`.
-`gcloud builds submit` uploads the repository and skips files listed in
-`.gitignore`, so private prompts and `.dev.vars` are not uploaded.
+### Prerequisites
 
-**One-time setup and every deploy** use the same idempotent script. It enables
-the Run, Artifact Registry, Cloud Build and Secret Manager APIs, creates the
-`unordinary` Docker repository and the `story-renderer-token` secret (a
-random value that is never printed), grants the default compute service
-account `secretAccessor`, builds with `cloudbuild.yaml`, and deploys with
-2 vCPU, 4 GiB, concurrency 2 (matching gunicorn's 2 workers), a 180 s timeout
-(gunicorn: 170 s), 0–3 instances and the gen2 environment:
+Use a Google Cloud project with billing and an authenticated `gcloud` CLI. The deployer needs permissions to enable APIs, manage the Artifact Registry repository and cleanup policy, submit Cloud Builds, manage the renderer secret, act as the runtime service account and deploy a service that allows public invocation. Ensure the Cloud Build service account can push to Artifact Registry. Install `openssl`. For `--set-worker-secrets`, also sign in to Wrangler and use the intended Cloudflare account. [Cloud Build and Cloud Run permissions](https://docs.cloud.google.com/build/docs/deploying-builds/deploy-cloud-run)
+
+### Build and deploy
+
+Run from the repository root with your project ID:
 
 ```sh
-PROJECT_ID=<project> scripts/deploy-renderer.sh --dry-run          # print commands only
-PROJECT_ID=<project> scripts/deploy-renderer.sh                    # deploy
-PROJECT_ID=<project> scripts/deploy-renderer.sh --set-worker-secrets  # deploy and set Worker secrets
+PROJECT_ID=your-project-id bash scripts/deploy-renderer.sh --dry-run
+PROJECT_ID=your-project-id bash scripts/deploy-renderer.sh
 ```
 
-`REGION` defaults to `us-central1`: the Cloud Run free-tier quotas below and the
-1 GiB/month free egress apply to North America regions, and latency to the
-renderer doesn't matter because renders run as background jobs. Without `--set-worker-secrets` the script
-prints the `wrangler secret put STORY_RENDERER_URL/STORY_RENDERER_TOKEN --env production`
-commands to run. To rotate the token, add a new secret version, redeploy, and
-set the Worker secret again.
-
-**Image cleanup:** the script applies
-`containers/story-renderer/artifact-cleanup-policy.json` to the repository with
-`gcloud artifacts repositories set-cleanup-policies` on every run. It keeps the 2
-most recent `story-renderer` versions (keep rules override delete rules),
-deletes other versions older than 7 days and untagged images older than 1 day.
-Cleanup runs asynchronously, roughly once a day, so old images may linger for a day.
-
-**Rollback:** list revisions and move traffic back to a previous one.
+1. The script enables the Cloud Run, Artifact Registry, Cloud Build and Secret Manager APIs. It creates the regional Docker repository (`unordinary` by default), applies its cleanup policy, creates the shared `story-renderer-token` secret if needed, and grants the default Compute Engine runtime account read access to that secret.
+2. `gcloud builds submit` sends the renderer source files allowed by `.gcloudignore`. Run `gcloud meta list-files-for-upload` to inspect the archive contents locally. Cloud Build uses `cloudbuild.yaml` and the renderer Dockerfile to build a `linux/amd64` image. Artifact Registry stores it with a short Git SHA tag and a timestamp suffix when the renderer has local changes.
+3. `gcloud run deploy` creates a revision of `story-renderer` in `us-central1` by default. The script sets gen2, port 8080, 2 vCPU, 4 GiB, concurrency 2, 0 to 3 instances and a 180-second request timeout. Gunicorn runs two workers with a 170-second timeout. Secret Manager injects the token via `STORY_RENDERER_TOKEN`. [Cloud Run deploy options](https://docs.cloud.google.com/sdk/gcloud/reference/run/deploy)
+4. Set `RENDERER_URL` to the printed service URL and check `GET /healthz` and confirm that a tokenless `POST /split` returns 401. Health only checks service reachability. If you have an authorized test environment, run a story through it to check authentication, render output and the R2 checkpoint.
 
 ```sh
-gcloud run revisions list --service story-renderer --region us-central1
-gcloud run services update-traffic story-renderer --region us-central1 --to-revisions <revision>=100
+curl -fsS "$RENDERER_URL/healthz"
+curl -sS -o /dev/null -w '%{http_code}\n' -X POST "$RENDERER_URL/split"
 ```
 
-**Cost:** Cloud Run's free tier covers about 180,000 vCPU-seconds and 360,000
-GiB-seconds per month. A 60 s render at 2 vCPU / 4 GiB uses about 120 vCPU-s and
-240 GiB-s, so roughly 1,500 renders per month fit in the free tier (Cloud Build
-and Artifact Registry storage are billed separately). With 0 minimum
-instances an idle renderer costs nothing, but the first request after idling
-has a 5–15 s cold start.
+### Connect the production Worker
 
-**Pending production checklist:**
+- Create the configured production D1 database, queue and private R2 buckets as needed. Keep public R2 access disabled. Keep the story registry, checkpoints and saved outputs outside expiration rules. Check any legacy portraits lifecycle rule that matches `output/`.
+- Apply D1 migrations with `bun run db:migrate:prod`. Seed or refresh styles when necessary with `bunx wrangler d1 execute DB --remote --env production --file=src/server/db/seed.private.sql`.
+- Upload the private story registry separately using `bunx wrangler r2 object put unordinary-you-stories/config/prompt-registry.json --remote --file=src/server/story/prompts.private.json --content-type=application/json`.
+- Set the matching production Worker secrets `STORY_RENDERER_URL` and `STORY_RENDERER_TOKEN` using the commands printed by the script. Add `--set-worker-secrets` to the deploy command to write them automatically. Configure Clerk and fal credentials and the Clerk `user.deleted` webhook for the Worker.
+- Build and verify with `bun run dryrun:prod`, then publish with `bun run deploy:prod`. Existing monthly allowances and credit rows keep their values. Roll out weighted pricing to the Worker and its queue consumer together. Avoid serving new requests alongside a consumer that understands only unit reservations. Once weighted jobs exist, use a Worker that understands them for any rollback.
 
-- [x] Budget alert: set up (manually).
-- [ ] Apply D1 migrations: `bun run db:migrate:prod`.
-- [ ] Upload the private registry to the production R2 bucket
-      (`config/prompt-registry.json`, `r2 object put --remote`).
-- [ ] Seed production D1 styles from `src/server/db/seed.private.sql`.
-- [ ] Register the Clerk `user.deleted` webhook and set `CLERK_WEBHOOK_SIGNING_SECRET`
-      with `wrangler secret put --env production`.
-- [ ] Make sure no portraits R2 lifecycle rule deletes `output/` objects.
-- [ ] Set `STORY_RENDERER_URL` and `STORY_RENDERER_TOKEN` Worker secrets, then deploy the Worker.
+### Rollback and cost
+
+To roll back the renderer, list the service revisions and route traffic back to a known-good revision in the same project and region:
+
+```sh
+gcloud run revisions list --service story-renderer --region "$REGION" --project "$PROJECT_ID"
+gcloud run services update-traffic story-renderer --region "$REGION" --project "$PROJECT_ID" --to-revisions "$REVISION=100"
+```
+
+The Artifact Registry cleanup policy keeps the two newest renderer versions and asynchronously removes eligible older and untagged images. Keep a rollback image when an older release must remain deployable. Coordinate token rotation across both platforms because the renderer checks one shared token.
+
+The service can scale to zero. A cold start adds latency to an individual render attempt. Estimate costs from Cloud Run request time, CPU, memory and outbound transfer, as well as Cloud Build and Artifact Registry usage. Google's free allowance depends on the billing and region settings. [Cloud Run pricing](https://cloud.google.com/run/pricing)

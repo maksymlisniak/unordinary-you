@@ -1,7 +1,8 @@
 import { storyFormats, storyLength, storyPhotoLimit, storyPhotoTypes, storyThemeLimit, type StoryFormat } from "../../shared/story";
 import { registryKey, snapshotPrompts } from "./registry";
-import { nudgeStory, settleStoryCredits, storyCreditIds, storyKey, type StoryBindings } from "./jobs";
+import { nudgeStory, storyKey, type StoryBindings } from "./jobs";
 import { credits } from "../credits";
+import { generationCostsFromEnv } from "../credits/config";
 import { prepareReferenceImage } from "../image-processing/reference";
 import { stages, type StoryInput } from "./pipeline";
 import { DEFAULT_PAGE_SIZE, toPage, type PageQuery } from "../pagination";
@@ -47,6 +48,11 @@ export async function createStory(env: StoryBindings, user: string, input: Story
     return { body: { error: "Story request already exists." }, status: 409 as const };
   }
   if (existing && existing.status !== "uploading") return { body: { id: existing.id }, status: 202 as const };
+  const findConflict = () => env.DB.prepare(`SELECT id FROM story_jobs WHERE id=? OR
+    (user_id=? AND status IN ('uploading','pending','submitting','processing'))
+    UNION ALL SELECT generation_id FROM credit_reservations WHERE generation_id=? LIMIT 1`)
+    .bind(input.id, user, `story:${input.id}`).first();
+  if (!existing && await findConflict()) return { body: { error: "An active story or duplicate request already exists." }, status: 409 as const };
   const snapshot: StoryInput = { story, registry };
   if (typeof input.theme === "string" && input.theme.trim()) snapshot.theme = input.theme.trim();
   if (photo instanceof File) {
@@ -60,25 +66,24 @@ export async function createStory(env: StoryBindings, user: string, input: Story
     } catch { return { body: { error: "We couldn’t read that photo. Try a different image." }, status: 422 as const }; }
   }
   if (!existing) {
-    const ledger = credits(env.DB, env.MONTHLY_CREDITS);
-    for (const creditId of storyCreditIds(input.id)) {
-      if (await ledger.reserve(user, creditId) === "insufficient") {
-        await settleStoryCredits(env.DB, input.id, "release");
+    const timestamp = Date.now();
+    const created = await credits(env.DB, env.MONTHLY_CREDITS).reserveForStory(
+      user, input.id, timestamp, generationCostsFromEnv(env)[format],
+      reservationId => env.DB.prepare(`INSERT INTO story_jobs (id,user_id,format,mood,status,stage,attempts,due_at,created_at,theme,story_preview,has_photo)
+        SELECT ?,?,?,?,'uploading',0,0,?,?,?,?,? WHERE changes() = 1
+        AND EXISTS (SELECT 1 FROM credit_reservations WHERE generation_id=? AND user_id=? AND status='reserved')`)
+        .bind(input.id, user, format, input.mood, timestamp + 180_000, timestamp, snapshot.theme ?? null,
+          storyPreview(story), snapshot.photo ? 1 : 0, reservationId, user),
+    );
+    if (!created) {
+      const match = await findRequest();
+      if (match?.format === format && match.mood === input.mood) {
+        if (match.status !== "uploading") return { body: { id: match.id }, status: 202 as const };
+      } else if (match || await findConflict()) {
+        return { body: { error: "An active story or duplicate request already exists." }, status: 409 as const };
+      } else {
         return { body: { error: "insufficient_credits" }, status: 402 as const };
       }
-    }
-    const created = await env.DB.prepare(`INSERT INTO story_jobs (id,user_id,format,mood,status,stage,attempts,due_at,created_at,theme,story_preview,has_photo)
-      SELECT ?,?,?,?,'uploading',0,0,?,?,?,?,? WHERE NOT EXISTS (
-        SELECT 1 FROM story_jobs WHERE user_id=? AND status IN ('uploading','pending','submitting','processing')
-      ) ON CONFLICT(id) DO NOTHING`)
-      .bind(input.id, user, format, input.mood, Date.now() + 180_000, Date.now(), snapshot.theme ?? null, storyPreview(story), snapshot.photo ? 1 : 0, user).run();
-    if (!created.meta.changes) {
-      const match = await findRequest();
-      if (!match || match.format !== format || match.mood !== input.mood) {
-        if (!match) await settleStoryCredits(env.DB, input.id, "release");
-        return { body: { error: "An active story already exists." }, status: 409 as const };
-      }
-      if (match.status !== "uploading") return { body: { id: match.id }, status: 202 as const };
     }
   }
   await env.STORIES.put(storyKey(input.id, "input"), JSON.stringify(snapshot), { onlyIf: { etagDoesNotMatch: "*" } });

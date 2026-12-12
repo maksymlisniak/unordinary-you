@@ -1,10 +1,10 @@
 # Unordinary You
 
-The language of creating an art-directed portrait from a person's photograph.
+The language of creating portraits and illustrated stories.
 
 ## Language
 
-**Reference photo**: The person's source photograph used to create a **Portrait**.
+**Reference photo**: The person's source photograph used to guide the appearance of a **Portrait** or **Story**.
 
 **Portrait style**: A named artistic direction that guides the appearance of a **Portrait**.
 
@@ -16,8 +16,16 @@ The language of creating an art-directed portrait from a person's photograph.
 
 **Watermarked portrait**: A version of a **Portrait** bearing the Unordinary You watermark, available to its owner.
 
-**Credit**: A unit of a user's monthly allowance reserved for a **Portrait generation** and spent when it succeeds.
+**Credit**: A unit of a user's monthly allowance reserved for a creation and spent when it succeeds.
 
-**Credit reservation**: A claim on one **Credit** while a **Portrait generation** is being resolved.
+**Credit reservation**: The original cost held while a portrait or story job is being resolved.
 
 **Credit period**: A UTC calendar month for which a user receives an allowance of **Credits**.
+
+**Story**: An illustrated adaptation of text supplied by a user, created as a comic book, children's book or motion story.
+
+**Story format**: The selected structure and output type, either comic book PDF, children's book PDF or motion story MP4.
+
+**Story export**: The finished PDF or MP4 produced by the story renderer.
+
+**My creations**: The signed-in library of a user's portraits and stories.
