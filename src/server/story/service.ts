@@ -1,0 +1,109 @@
+import { storyFormats, storyLength, storyPhotoLimit, storyPhotoTypes, storyThemeLimit, type StoryFormat } from "../../shared/story";
+import { registryKey, snapshotPrompts } from "./registry";
+import { nudgeStory, settleStoryCredits, storyCreditIds, storyKey, type StoryBindings } from "./jobs";
+import { credits } from "../credits";
+import { prepareReferenceImage } from "../image-processing/reference";
+import { stages, type StoryInput } from "./pipeline";
+
+type StoryRequest = { story?: unknown; format?: unknown; mood?: unknown; id?: unknown; theme?: unknown; photo?: unknown } | null;
+
+export async function createStory(env: StoryBindings, user: string, input: StoryRequest) {
+  if (!env.DB || !env.STORIES || !env.GENERATION_QUEUE
+    || !env.STORY_RENDERER_URL || !env.STORY_RENDERER_TOKEN || !(env.FAL_KEY || env.FAL_API_KEY)) {
+    return { body: { error: "Story generation is unavailable." }, status: 503 as const };
+  }
+  if (!input || typeof input.story !== "string" || typeof input.format !== "string"
+    || !Object.hasOwn(storyFormats, input.format) || typeof input.mood !== "string"
+    || typeof input.id !== "string" || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(input.id)) {
+    return { body: { error: "Invalid story request." }, status: 400 as const };
+  }
+  if (input.theme != null && (typeof input.theme !== "string" || storyLength(input.theme) > storyThemeLimit)) {
+    return { body: { error: "The theme is too long." }, status: 400 as const };
+  }
+  const photo = input.photo;
+  if (photo != null && (!(photo instanceof File) || !storyPhotoTypes.includes(photo.type) || !photo.size || photo.size > storyPhotoLimit)) {
+    return { body: { error: "Choose a JPG, PNG, or WebP photo up to 8 MB." }, status: 400 as const };
+  }
+  const format = input.format as StoryFormat;
+  const { min, max, moods } = storyFormats[format];
+  const story = input.story.trim();
+  if (storyLength(story) < min || storyLength(story) > max || !Object.hasOwn(moods, input.mood)) {
+    return { body: { error: `Choose a mood and enter ${min}–${max} characters.` }, status: 400 as const };
+  }
+  let registry;
+  try {
+    const url = new URL(env.STORY_RENDERER_URL);
+    if (url.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(url.hostname)) throw new Error("Renderer requires TLS");
+    const file = await env.STORIES.get(registryKey);
+    if (!file || file.size > 256_000) throw new Error("Registry unavailable");
+    registry = snapshotPrompts(await file.text(), format, input.mood);
+  }
+  catch { return { body: { error: "Story generation is unavailable." }, status: 503 as const }; }
+  const findRequest = () => env.DB.prepare("SELECT id,status,format,mood FROM story_jobs WHERE id=? AND user_id=?")
+    .bind(input.id, user).first<{ id: string; status: string; format: string; mood: string }>();
+  const existing = await findRequest();
+  if (existing && (existing.format !== format || existing.mood !== input.mood)) {
+    return { body: { error: "Story request already exists." }, status: 409 as const };
+  }
+  if (existing && existing.status !== "uploading") return { body: { id: existing.id }, status: 202 as const };
+  const snapshot: StoryInput = { story, registry };
+  if (typeof input.theme === "string" && input.theme.trim()) snapshot.theme = input.theme.trim();
+  if (photo instanceof File) {
+    if (!env.IMAGES) return { body: { error: "Photo uploads are temporarily unavailable." }, status: 503 as const };
+    try {
+      const prepared = await prepareReferenceImage(env.IMAGES, await photo.arrayBuffer(), {
+        format: "image/jpeg", maxWidth: 1024, maxHeight: 1024, quality: 82,
+      });
+      if (prepared.image.byteLength > 1_500_000) throw new Error("Reference photo is too large");
+      snapshot.photo = `data:${prepared.contentType};base64,${new Uint8Array(prepared.image).toBase64()}`;
+    } catch { return { body: { error: "We couldn’t read that photo. Try a different image." }, status: 422 as const }; }
+  }
+  if (!existing) {
+    const ledger = credits(env.DB, env.MONTHLY_CREDITS);
+    for (const creditId of storyCreditIds(input.id)) {
+      if (await ledger.reserve(user, creditId) === "insufficient") {
+        await settleStoryCredits(env.DB, input.id, "release");
+        return { body: { error: "insufficient_credits" }, status: 402 as const };
+      }
+    }
+    const created = await env.DB.prepare(`INSERT INTO story_jobs (id,user_id,format,mood,status,stage,attempts,due_at,created_at)
+      SELECT ?,?,?,?,'uploading',0,0,?,? WHERE NOT EXISTS (
+        SELECT 1 FROM story_jobs WHERE user_id=? AND status IN ('uploading','pending','submitting','processing')
+      ) ON CONFLICT(id) DO NOTHING`)
+      .bind(input.id, user, format, input.mood, Date.now() + 180_000, Date.now(), user).run();
+    if (!created.meta.changes) {
+      const match = await findRequest();
+      if (!match || match.format !== format || match.mood !== input.mood) {
+        if (!match) await settleStoryCredits(env.DB, input.id, "release");
+        return { body: { error: "An active story already exists." }, status: 409 as const };
+      }
+      if (match.status !== "uploading") return { body: { id: match.id }, status: 202 as const };
+    }
+  }
+  await env.STORIES.put(storyKey(input.id, "input"), JSON.stringify(snapshot), { onlyIf: { etagDoesNotMatch: "*" } });
+  const queued = await env.DB.prepare("UPDATE story_jobs SET status='pending', due_at=? WHERE id=? AND user_id=? AND status='uploading'")
+    .bind(Date.now(), input.id, user).run();
+  if (!queued.meta.changes) {
+    const current = await findRequest();
+    if (!current || current.status === "failed") {
+      return { body: { error: "The upload expired. Go back and start a new request." }, status: 409 as const };
+    }
+  }
+  await nudgeStory(env, input.id);
+  return { body: { id: input.id }, status: 202 as const };
+}
+
+export async function listStories(env: StoryBindings, user: string) {
+  const rows = await env.DB?.prepare("SELECT id,format,mood,status,stage FROM story_jobs WHERE user_id=? ORDER BY created_at DESC LIMIT 20")
+    .bind(user).all<{ id: string; format: StoryFormat; mood: string; status: string; stage: number }>();
+  return rows?.results.map(job => ({ ...job, total: stages[job.format].length })) ?? [];
+}
+
+export async function getStoryFile(env: StoryBindings, user: string, id: string) {
+  const job = await env.DB?.prepare("SELECT format FROM story_jobs WHERE id=? AND user_id=? AND status='ready'")
+    .bind(id, user).first<{ format: StoryFormat }>();
+  if (!job) return;
+  const file = await env.STORIES?.get(storyKey(id, "export"));
+  if (!file) return;
+  return { body: await file.arrayBuffer(), type: job.format === "motionStory" ? "video/mp4" : "application/pdf" };
+}

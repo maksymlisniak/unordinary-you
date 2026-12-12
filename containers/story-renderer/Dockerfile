@@ -1,0 +1,11 @@
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    chromium ffmpeg fonts-noto-core fonts-noto-cjk python3-flask python3-gunicorn python3-pil \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --create-home renderer
+WORKDIR /app
+COPY containers/story-renderer/app.py /app/app.py
+COPY containers/story-renderer/fonts/ /app/fonts/
+USER renderer
+EXPOSE 8080
+CMD ["/usr/bin/python3", "-m", "gunicorn.app.wsgiapp", "--bind", "0.0.0.0:8080", "--workers", "2", "--timeout", "110", "app:app"]

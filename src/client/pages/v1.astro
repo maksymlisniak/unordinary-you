@@ -1,6 +1,8 @@
 ---
 import ZineLanding from "../components/ZineLanding";
 import BaseLayout from "../layouts/BaseLayout.astro";
+
+if (!import.meta.env.PUBLIC_SHOW_PORTRAIT_EXPERIMENTS) return Astro.redirect("/");
 ---
 
 <BaseLayout

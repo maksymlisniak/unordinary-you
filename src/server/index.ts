@@ -9,6 +9,9 @@ import { createGenerationRoutes } from "./generation/routes";
 import { portraitQuiz } from "./styles/quiz";
 import { createStylesRoutes } from "./styles";
 
+import { maintainStories, processStory, type StoryBindings } from "./story/jobs";
+import { storyRoutes } from "./story/routes";
+
 const app = new Hono<AppEnv>();
 
 app.get("/api/health", (c) => c.json({ status: "ok" }));
@@ -30,14 +33,30 @@ app.use("/api/credits/*", checkAuthConfig, authenticateWithClerk, requireUser);
 app.route("/api/credits", createCreditRoutes());
 app.use("/api/generations/*", checkAuthConfig, authenticateWithClerk, requireUser);
 app.route("/api/generations", createGenerationRoutes());
+app.use("/api/stories/*", checkAuthConfig, authenticateWithClerk, requireUser);
+app.route("/api/stories", storyRoutes);
 app.route("/api/styles", createStylesRoutes());
 app.get("/api/portrait-quiz", (c) => c.json(portraitQuiz));
+
+type WorkerEnv = GenerationEnv & Partial<Pick<StoryBindings, "STORIES">> & Omit<StoryBindings, "STORIES">;
 
 export { app };
 export default {
   fetch: app.fetch,
-  async queue(batch: MessageBatch<{ id: string }>, env: GenerationEnv) {
-    await generationLifecycle(env).handleQueue(batch);
+  async queue(batch: MessageBatch<{ id: string; kind?: "story" }>, env: WorkerEnv) {
+    const portraits = batch.messages.filter(message => message.body.kind !== "story");
+    await Promise.all([
+      portraits.length ? generationLifecycle(env).handleQueue({ ...batch, messages: portraits }) : undefined,
+      ...batch.messages.filter(message => message.body.kind === "story").map(async message => {
+        try {
+          if (!env.STORIES) throw new Error("Missing story bucket");
+          await processStory({ ...env, STORIES: env.STORIES }, message.body.id);
+          message.ack();
+        } catch { message.retry(); }
+      }),
+    ]);
   },
-  async scheduled(_event: unknown, env: GenerationEnv) { await generationLifecycle(env).maintain(); },
+  async scheduled(_event: unknown, env: WorkerEnv) {
+    await Promise.all([generationLifecycle(env).maintain(), env.STORIES ? maintainStories({ ...env, STORIES: env.STORIES }) : undefined]);
+  },
 };

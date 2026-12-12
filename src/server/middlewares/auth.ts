@@ -1,9 +1,10 @@
 import { clerkMiddleware, getAuth } from "@clerk/hono";
+import type { StoryBindings } from "../story/jobs";
 import type { GenerationEnv } from "../generation/service";
 import { createMiddleware } from "hono/factory";
 
 export type AppEnv = {
-  Bindings: Partial<GenerationEnv> & {
+  Bindings: Partial<GenerationEnv & StoryBindings> & {
     CLERK_SECRET_KEY?: string;
     CLERK_PUBLISHABLE_KEY?: string;
     CLERK_JWT_KEY?: string;

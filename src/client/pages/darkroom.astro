@@ -1,6 +1,8 @@
 ---
 import DarkroomLanding from "../components/DarkroomLanding";
 import BaseLayout from "../layouts/BaseLayout.astro";
+
+if (!import.meta.env.PUBLIC_SHOW_PORTRAIT_EXPERIMENTS) return Astro.redirect("/");
 ---
 <BaseLayout themeClass="theme-darkroom" title="Unordinary You — Curated Portrait Editions">
   <DarkroomLanding client:load />

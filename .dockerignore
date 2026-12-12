@@ -1,0 +1,7 @@
+**
+!containers/
+!containers/story-renderer/
+!containers/story-renderer/Dockerfile
+!containers/story-renderer/app.py
+!containers/story-renderer/fonts/
+!containers/story-renderer/fonts/**

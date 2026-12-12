@@ -64,3 +64,20 @@ export const creditReservations = sqliteTable("credit_reservations", {
   createdAt: integer("created_at").notNull(),
   updatedAt: integer("updated_at").notNull(),
 }, (table) => [index("credit_reservations_period_idx").on(table.userId, table.month, table.status)]);
+
+export const storyJobs = sqliteTable("story_jobs", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  format: text("format").notNull(),
+  mood: text("mood").notNull(),
+  status: text("status").notNull(),
+  stage: integer("stage").notNull(),
+  attempts: integer("attempts").notNull(),
+  providerId: text("provider_id"),
+  leaseId: text("lease_id"),
+  dueAt: integer("due_at").notNull(),
+  createdAt: integer("created_at").notNull(),
+}, table => [
+  index("story_jobs_due_idx").on(table.status, table.dueAt),
+  index("story_jobs_owner_idx").on(table.userId, table.createdAt),
+]);

@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import { useTestDom } from "../../../test/dom";
-import { saveSignInDraft, takeSignInDraft } from "./signInDraft";
+import { clearStorySignInDraft, readStorySignInDraft, saveSignInDraft, saveStorySignInDraft, takeSignInDraft } from "./signInDraft";
 
 useTestDom();
 beforeAll(() => { Object.defineProperty(window, "indexedDB", { configurable: true, value: new IDBFactory() }); });
@@ -17,6 +17,23 @@ describe("sign-in draft", () => {
     expect(draft?.photo?.type).toBe("image/jpeg");
     expect([...new Uint8Array(await draft!.photo!.arrayBuffer())]).toEqual([1, 2, 3]);
     expect(await takeSignInDraft()).toBeNull();
+  });
+
+  it("preserves the story and its upload through repeated sign-in redirects without touching the portrait draft", async () => {
+    const photo = new File(["reference"], "story.webp", { type: "image/webp" });
+    await saveSignInDraft({ mood: "calm", subject: "man", chosenSlug: "quiet-light", photo: null });
+    await saveStorySignInDraft({
+      format: "comicBook", mood: "newsprint-pop", theme: "The bakery in the moon", story: "A story draft", photo,
+    });
+    for (let redirect = 0; redirect < 2; redirect++) {
+      const recovered = await readStorySignInDraft();
+      expect(recovered).toMatchObject({ format: "comicBook", theme: "The bakery in the moon", story: "A story draft" });
+      expect(recovered?.photo?.name).toBe("story.webp");
+      expect(await recovered?.photo?.text()).toBe("reference");
+    }
+    await clearStorySignInDraft();
+    expect(await readStorySignInDraft()).toBeNull();
+    expect((await takeSignInDraft())?.chosenSlug).toBe("quiet-light");
   });
 
   it("does not restore an expired draft", async () => {

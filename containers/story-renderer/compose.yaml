@@ -1,0 +1,11 @@
+services:
+  renderer:
+    build:
+      context: ../..
+      dockerfile: containers/story-renderer/Dockerfile
+    environment:
+      STORY_RENDERER_TOKEN: ${STORY_RENDERER_TOKEN:?Set a private renderer token}
+    ports:
+      - "127.0.0.1:8080:8080"
+    shm_size: 128m
+    init: true

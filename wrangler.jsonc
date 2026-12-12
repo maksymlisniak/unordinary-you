@@ -3,10 +3,11 @@
   "name": "unordinary-you",
   "main": "src/server/index.ts",
   "compatibility_date": "2026-12-05",
+  "compatibility_flags": ["fetch_redirect_error"],
   "vars": { "FAL_DAILY_LIMIT": "20", "MONTHLY_CREDITS": "5" },
   "assets": { "directory": "./dist", "binding": "ASSETS" },
   "images": { "binding": "IMAGES", "remote": true },
-  "r2_buckets": [{ "binding": "PORTRAITS", "bucket_name": "unordinary-you-portraits-dev" }],
+  "r2_buckets": [{ "binding": "PORTRAITS", "bucket_name": "unordinary-you-portraits-dev" }, { "binding": "STORIES", "bucket_name": "unordinary-you-stories-dev" }],
   "queues": {
     "producers": [{ "binding": "GENERATION_QUEUE", "queue": "unordinary-you-generation-dev" }],
     "consumers": [{ "queue": "unordinary-you-generation-dev", "max_batch_size": 1, "max_retries": 5 }]
@@ -24,7 +25,7 @@
     "production": {
       "vars": { "CLERK_PUBLISHABLE_KEY": "pk_test_c2F2aW5nLWtpd2ktMjg5OC5jbGVyay5hY2NvdW50cy5kZXYk", "FAL_DAILY_LIMIT": "20", "MONTHLY_CREDITS": "5" },
       "images": { "binding": "IMAGES", "remote": true },
-      "r2_buckets": [{ "binding": "PORTRAITS", "bucket_name": "unordinary-you-portraits" }],
+      "r2_buckets": [{ "binding": "PORTRAITS", "bucket_name": "unordinary-you-portraits" }, { "binding": "STORIES", "bucket_name": "unordinary-you-stories" }],
       "queues": {
         "producers": [{ "binding": "GENERATION_QUEUE", "queue": "unordinary-you-generation" }],
         "consumers": [{ "queue": "unordinary-you-generation", "max_batch_size": 1, "max_retries": 5 }]

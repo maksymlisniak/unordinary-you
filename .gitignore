@@ -43,3 +43,34 @@ tickets/*
 
 # Project-local agent skills
 .agents/skills/
+
+# Local style experiment prompts and outputs
+scripts/style-experiment/prompts.private.json
+scripts/style-experiment/results/
+
+# Local dream experiment prompts, dream descriptions and results
+scripts/dream-experiment/*.private.md
+scripts/dream-experiment/results/
+
+# Local comic experiment prompts and outputs
+scripts/comic-experiment/*.private.md
+scripts/comic-experiment/results/
+
+# Local portrait experiment prompts and outputs
+scripts/portrait-experiments/prompts.private.json
+scripts/portrait-experiments/results/
+
+# Local story studio output
+scripts/story-studio/results/
+
+# Story Studio prompt text and deployment inputs
+**/prompts.private.json
+scripts/story-studio/prompts.json
+containers/story-renderer/__pycache__/
+
+# Legacy generation experiment sources can contain private prompt text.
+/scripts/comic-experiment/
+/scripts/dream-experiment/
+/scripts/portrait-experiments/
+/scripts/story-studio/
+/scripts/style-experiment/
