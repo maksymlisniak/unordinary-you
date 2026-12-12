@@ -286,8 +286,7 @@ export default function DarkroomLanding({
                 Print-ready square frame
               </h3>
               <p className="text-sm leading-relaxed text-[#b5ab9c]">
-                Composed in a balanced square format built for avatars, album
-                sleeves, portfolios, and archival fine-art prints.
+                Composed in a balanced square format built for album sleeves, portfolios, and archival fine-art prints.
               </p>
             </div>
           </div>

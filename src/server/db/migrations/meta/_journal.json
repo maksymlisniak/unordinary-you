@@ -50,6 +50,20 @@
       "when": 1797099513594,
       "tag": "0006_cloudy_unus",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797106553317,
+      "tag": "0007_yielding_iron_patriot",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797107840852,
+      "tag": "0008_library_pagination_indexes",
+      "breakpoints": true
     }
   ]
 }

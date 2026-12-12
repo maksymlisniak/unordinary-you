@@ -1,6 +1,6 @@
 # Unordinary You
 
-The language of creating an art-directed profile picture from a person's photograph.
+The language of creating an art-directed portrait from a person's photograph.
 
 ## Language
 
@@ -12,7 +12,7 @@ The language of creating an art-directed profile picture from a person's photogr
 
 **Portrait generation**: A request to create a **Portrait** from a **Reference photo** in a chosen **Portrait style**.
 
-**Portrait**: The generated image produced by a **Portrait generation** for use as a profile picture.
+**Portrait**: The generated image produced by a **Portrait generation**.
 
 **Watermarked portrait**: A version of a **Portrait** bearing the Unordinary You watermark, available to its owner.
 

@@ -173,18 +173,18 @@ describe("story pipeline", () => {
         await Promise.all([processStory(env, id), processStory(env, id)]);
       }
       expect(await test.status(id)).toMatchObject({ status: "ready", stage: stages[format].length });
-      expect(requests.length).toBe({ comicBook: 5, childrensBook: 4, motionStory: 3 }[format]);
-      expect(requests.filter(path => path.endsWith("/edit"))).toHaveLength({ comicBook: 3, childrensBook: 2, motionStory: 0 }[format]);
+      expect(requests.length).toBe({ comicBook: 5, childrensBook: 4, motionStory: 4 }[format]);
+      expect(requests.filter(path => path.endsWith("/edit"))).toHaveLength({ comicBook: 3, childrensBook: 2, motionStory: 1 }[format]);
       if (format === "motionStory") expect(requests.filter(path => path.includes("ace-step"))).toHaveLength(1);
       for (const stage of ["input", ...stages[format].flat()]) expect(await env.STORIES.head(storyKey(id, stage))).not.toBeNull();
-      expect(await (await test.list("stranger")).json()).toEqual({ jobs: [] });
+      expect(await (await test.list("stranger")).json()).toEqual({ jobs: [], nextCursor: null });
       const path = `/api/stories/${id}/file`;
       expect((await test.routes.request(path, { headers: { "X-Test-User": "stranger" } }, env)).status).toBe(404);
       const file = await test.routes.request(path, {}, env);
       expect(file.headers.get("content-type")).toBe(format === "motionStory" ? "video/mp4" : "application/pdf");
       expect(file.headers.get("cache-control")).toContain("no-store");
       expect(await file.text()).toBe("final export");
-      expect(await (await test.list()).json()).toMatchObject({ jobs: [{ id, status: "ready" }] });
+      expect(await (await test.list()).json()).toMatchObject({ jobs: [{ id, status: "ready", createdAt: expect.any(Number) }] });
       const pages = await test.routes.request(`/api/stories/${id}/pages`, {}, env);
       if (format === "motionStory") expect(pages.status).toBe(404);
       else {
@@ -235,13 +235,23 @@ describe("story pipeline", () => {
       const object = await env.STORIES.get(storyKey(input.id, "input"));
       const saved = JSON.parse(await object!.text());
       expect(saved).toMatchObject({ theme, photo: "data:image/jpeg;base64,cGhvdG8=" });
+      const listed = await (await test.list()).text();
+      expect(JSON.parse(listed)).toMatchObject({ jobs: [{ id: input.id, mood: input.mood, theme, storyPreview: input.story, hasPhoto: true, createdAt: expect.any(Number) }] });
+      for (const secret of ["registry", "data:image", "cGhvdG8=", "{{"]) expect(listed).not.toContain(secret);
       const storyPlan = submission(input.format, "plan", saved);
       expect(storyPlan.payload.prompt).toContain(theme);
       expect(JSON.stringify(storyPlan)).not.toContain(saved.photo);
-      for (const [format, stage] of [["comicBook", "reference"], ["childrensBook", "cover"], ["motionStory", "storyboard"]] as const) {
-        const image = submission(format, stage, saved, direction(format));
-        expect(image.endpoint).toEndWith("/edit");
-        expect(image.payload).toHaveProperty("image_urls", [saved.photo]);
+      const sheet = "data:image/png;base64,c2hlZXQ=";
+      for (const format of formats) {
+        const reference = submission(format, "reference", saved, direction(format));
+        expect(reference.endpoint).toEndWith("/edit");
+        expect(reference.payload).toHaveProperty("image_urls", [saved.photo]);
+        for (const stage of stages[format].flat().filter(stage => stage === "cover" || stage === "storyboard" || stage.startsWith("page-"))) {
+          const image = submission(format, stage, saved, direction(format), sheet);
+          expect(image.endpoint).toEndWith("/edit");
+          expect(image.payload).toHaveProperty("image_urls", [sheet]);
+          expect(JSON.stringify(image)).not.toContain(saved.photo);
+        }
       }
       expect(JSON.stringify(submission(input.format, "music", saved, direction(input.format)))).not.toContain(saved.photo);
     } finally { await test.mf.dispose(); }
@@ -325,4 +335,13 @@ describe("story pipeline", () => {
       expect(await test.status(uncertain.id)).toMatchObject({ status: "unknown", provider_id: null });
     } finally { await test.mf.dispose(); }
   }, 20_000);
+});
+
+describe("story list summary", () => {
+  it("keeps a trimmed preview of at most 300 characters", async () => {
+    const { storyPreview } = await import("./service");
+    expect(storyPreview("  short story  ")).toBe("short story");
+    expect([...storyPreview("ю".repeat(400))]).toHaveLength(301);
+    expect(storyPreview("ю".repeat(400)).endsWith("…")).toBe(true);
+  });
 });

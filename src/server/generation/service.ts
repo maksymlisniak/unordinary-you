@@ -2,7 +2,7 @@ import type { D1Database, R2Bucket, Queue, MessageBatch, ImagesBinding } from "@
 import { credits } from "../credits";
 import { generationRepository } from "./repository";
 import { generationStorage, generationQueue } from "./storage";
-import { generationRetention, OUTPUT_RETENTION_MS, PROCESSING_LEASE_MS } from "./retention";
+import { generationRetention, PROCESSING_TIMEOUT_MS, PROCESSING_LEASE_MS } from "./retention";
 import { createPortraitProvider, ProviderRejectedError, type PortraitProvider, type ProviderEnv } from "../providers";
 import { selectedPortraitModel } from "./config";
 import { falDailyLimit, reserveFalSubmission } from "./quota";
@@ -113,7 +113,7 @@ async function processGeneration(env: GenerationEnv, id: string, provider?: Port
   if (!claimed) return false;
   let stage: "provider_result" | "watermark" | "output_storage" = "provider_result";
   try {
-    if (timestamp - row.createdAt > OUTPUT_RETENTION_MS) {
+    if (timestamp - row.createdAt > PROCESSING_TIMEOUT_MS) {
       const changed = await repo.transition(id, "processing", { status: "failed", errorCode: "processing_timeout", leaseToken: null, leaseUntil: null, updatedAt: now() }, { leaseToken: token });
       if (changed) { await credits(env.DB).release(id); await generationStorage(env.PORTRAITS).delete(row.inputKey); } return false;
     }
@@ -127,7 +127,7 @@ async function processGeneration(env: GenerationEnv, id: string, provider?: Port
     await generationStorage(env.PORTRAITS).put(outputKey, result.image, result.contentType);
     await generationStorage(env.PORTRAITS).put(watermarkedKey, preview, "image/webp");
     const completedAt = now();
-    const completed = await repo.transition(id, "processing", { status: "completed", errorCode: null, outputKey, watermarkedKey, expiresAt: generationRetention(repo, generationStorage(env.PORTRAITS)).expiresAt(completedAt), leaseToken: null, leaseUntil: null, updatedAt: completedAt }, { leaseToken: token });
+    const completed = await repo.transition(id, "processing", { status: "completed", errorCode: null, outputKey, watermarkedKey, expiresAt: null, leaseToken: null, leaseUntil: null, updatedAt: completedAt }, { leaseToken: token });
     if (!completed) { await generationStorage(env.PORTRAITS).delete(outputKey); await generationStorage(env.PORTRAITS).delete(watermarkedKey); return false; }
     await credits(env.DB).commit(id);
     await generationStorage(env.PORTRAITS).delete(row.inputKey); return false;
@@ -153,7 +153,7 @@ async function maintainGenerations(env: GenerationEnv) {
         if (row.status === "completed" || row.status === "expired") await credits(env.DB).commit(row.id);
         if (row.status === "failed") await credits(env.DB).release(row.id);
         if (row.status === "queued" || row.status === "processing" || (row.status === "submitting" && (row.leaseUntil ?? 0) < timestamp)) await generationQueue(env.GENERATION_QUEUE).enqueue(row.id);
-        await retention.clean(row, timestamp);
+        await retention.clean(row);
       } catch { console.error({ event: "generation_maintenance_failed", generationId: row.id }); }
     }
   }
@@ -169,12 +169,11 @@ export function generationLifecycle(env: GenerationEnv) {
     async getForUser(id: string, userId: string) {
       const row = await generationRepository(env.DB).get(id);
       if (!row || row.userId !== userId) return null;
-      if (row.status === "completed" && row.expiresAt !== null && row.expiresAt <= now()) return { status: "expired" as const, styleId: row.styleId, errorCode: null, expiresAt: row.expiresAt };
-      return { status: row.status, styleId: row.styleId, errorCode: row.errorCode, expiresAt: row.expiresAt };
+      return { status: row.status, styleId: row.styleId, errorCode: row.errorCode, expiresAt: null };
     },
     async getPreviewForUser(id: string, userId: string) {
       const row = await generationRepository(env.DB).get(id);
-      if (!row || row.userId !== userId || row.status !== "completed" || !row.watermarkedKey || row.expiresAt === null || row.expiresAt <= now()) return null;
+      if (!row || row.userId !== userId || row.status !== "completed" || !row.watermarkedKey) return null;
       return generationStorage(env.PORTRAITS).get(row.watermarkedKey);
     },
     async handleQueue(batch: MessageBatch<{ id: string }>, provider?: PortraitProvider, watermark?: typeof watermarkPortrait) {

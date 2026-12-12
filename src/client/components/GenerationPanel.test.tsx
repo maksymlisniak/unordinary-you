@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { useState } from "react";
-import { PortraitPolaroid } from "./PortraitPolaroid";
+import { PortraitEasel } from "./PortraitEasel";
 import { useTestDom } from "../../../test/dom";
 import { usePortraitStudio } from "../lib/usePortraitStudio";
 import { GenerationExperience } from "./GenerationPanel";
@@ -16,7 +16,7 @@ function TestGeneration({ styleId }: { styleId: number }) {
 function TestSignInWithPhoto() {
   const studio = usePortraitStudio([]);
   const [signedIn, setSignedIn] = useState(false);
-  return signedIn ? <GenerationExperience styleId={1} styleName="Style 1" studio={studio} getToken={getToken} userId="user" /> : <><PortraitPolaroid studio={studio} phase="reference" /><button onClick={() => setSignedIn(true)}>Sign in</button></>;
+  return signedIn ? <GenerationExperience styleId={1} styleName="Style 1" studio={studio} getToken={getToken} userId="user" /> : <><PortraitEasel studio={studio} phase="reference" /><button onClick={() => setSignedIn(true)}>Sign in</button></>;
 }
 
 describe("portrait recovery", () => {
@@ -33,26 +33,22 @@ describe("portrait recovery", () => {
     }) as unknown as typeof fetch;
     try {
       const view = dom.render(<TestGeneration styleId={2} />);
-      await view.findByRole("button", { name: /create my profile picture/i });
+      await view.findByRole("button", { name: /create my portrait/i });
       expect(requests.filter((url) => url.startsWith("/api/generations/"))).toEqual(["/api/generations/job-one"]);
       expect(view.queryByAltText(/with an Unordinary You watermark/i)).toBeNull();
-      expect(view.queryByRole("region", { name: /your picture in a profile/i })).toBeNull();
+      expect(view.queryByRole("region", { name: /profile picture/i })).toBeNull();
       expect(window.sessionStorage.getItem("portrait-job:user")).toBe("job-one");
       view.rerender(<TestGeneration styleId={1} />);
       const portrait = await view.findByAltText(/with an Unordinary You watermark/i);
-      const download = view.getByRole("link", { name: /download profile picture/i });
+      const download = view.getByRole("link", { name: /download portrait/i });
       expect(view.queryByRole("dialog")).toBeNull();
       expect(download.getAttribute("href")).toBe(portrait.getAttribute("src"));
-      const previews = view.getByRole("region", { name: /your picture in a profile/i });
-      expect(previews.querySelectorAll("img")).toHaveLength(1);
-      expect(Array.from(previews.querySelectorAll("img")).every((image) => image.getAttribute("src") === portrait.getAttribute("src"))).toBe(true);
-      expect(previews.textContent).toContain("your.profile");
+      expect(view.queryByText(/profile picture/i)).toBeNull();
       expect(download.getAttribute("download")).toBe("unordinary-you-portrait.webp");
-      expect(view.getByText("Style 1")).toBeDefined();
       expect(window.sessionStorage.getItem("portrait-job:user:style:1")).toBe("job-one");
       expect(window.sessionStorage.getItem("portrait-job:user")).toBeNull();
       view.rerender(<TestGeneration styleId={2} />);
-      await view.findByRole("button", { name: /create my profile picture/i });
+      await view.findByRole("button", { name: /create my portrait/i });
       expect(view.queryByAltText(/with an Unordinary You watermark/i)).toBeNull();
       expect(window.sessionStorage.getItem("portrait-job:user:style:1")).toBe("job-one");
     } finally { globalThis.fetch = originalFetch; window.sessionStorage.clear(); }
@@ -79,9 +75,8 @@ describe("portrait recovery", () => {
       dom.fireEvent.click(view.getByRole("button", { name: "Sign in" }));
       await view.findByText(/5 of 5 credits available/i);
       await view.findByAltText("Your uploaded reference portrait");
-      expect(view.getByText("new-photo.jpg")).toBeDefined();
       expect(requests.some((url) => url.endsWith("/preview"))).toBe(false);
-      dom.fireEvent.click(view.getByRole("button", { name: /create my profile picture/i }));
+      dom.fireEvent.click(view.getByRole("button", { name: /create my portrait/i }));
       await view.findByAltText(/with an Unordinary You watermark/i);
       expect(requests).toContain("/api/generations/new-job/preview");
     } finally { globalThis.fetch = originalFetch; window.sessionStorage.clear(); }
@@ -95,7 +90,7 @@ describe("portrait recovery", () => {
       const photo = new File([new Uint8Array([1])], "photo.jpg", { type: "image/jpeg" });
       dom.fireEvent.change(view.getByLabelText("Upload reference portrait"), { target: { files: [photo] } });
       await view.findByText(/0 of 5 credits available/i);
-      expect((view.getByRole("button", { name: /create my profile picture/i }) as HTMLButtonElement).disabled).toBe(true);
+      expect((view.getByRole("button", { name: /create my portrait/i }) as HTMLButtonElement).disabled).toBe(true);
     } finally { globalThis.fetch = originalFetch; window.sessionStorage.clear(); }
   });
 

@@ -1,0 +1,9 @@
+---
+import "../styles/story-studio.css";
+import "../styles/portrait-studio.css";
+import PortraitFlow from "../components/PortraitFlow";
+import BaseLayout from "../layouts/BaseLayout.astro";
+---
+<BaseLayout themeClass="theme-zine" title="Unordinary You — Portrait from your photo" description="Turn a photo of yourself into a Doodle You, Paper Cut Collage or Crayon portrait.">
+  <PortraitFlow client:only="react" />
+</BaseLayout>

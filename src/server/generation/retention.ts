@@ -2,7 +2,8 @@ import type { portraitGenerations } from "../db/schema";
 import type { generationRepository } from "./repository";
 import type { generationStorage } from "./storage";
 
-export const OUTPUT_RETENTION_MS = 24 * 60 * 60 * 1000;
+/** Finished portraits are kept until the owner deletes them or their account. This bounds processing and orphan cleanup only. */
+export const PROCESSING_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 export const PROCESSING_LEASE_MS = 2 * 60 * 1000;
 const TERMINAL_STATUSES = new Set(["completed", "failed", "unknown", "expired"]);
 const INPUT_STATUSES = new Set(["uploading", "queued", "submitting", "processing"]);
@@ -14,13 +15,9 @@ type Storage = ReturnType<typeof generationStorage>;
 /** Owns retention policy and cleanup of objects referenced by generation records. */
 export function generationRetention(repo: Repository, storage: Storage) {
   return {
-    expiresAt(completedAt: number) { return completedAt + OUTPUT_RETENTION_MS; },
-    async clean(row: Generation, timestamp: number) {
+    /** Deletes the uploaded photo once processing has ended. Finished outputs never expire; legacy `expired` rows stay as they are. */
+    async clean(row: Generation) {
       if (TERMINAL_STATUSES.has(row.status)) await storage.delete(row.inputKey);
-      if (row.status !== "completed" || row.expiresAt === null || row.expiresAt > timestamp) return;
-      if (row.outputKey) await storage.delete(row.outputKey);
-      if (row.watermarkedKey) await storage.delete(row.watermarkedKey);
-      await repo.transition(row.id, "completed", { status: "expired", outputKey: null, watermarkedKey: null, updatedAt: timestamp });
     },
     async reconcile(timestamp: number) {
       for (const prefix of ["input/", "output/"]) {
@@ -28,7 +25,7 @@ export function generationRetention(repo: Repository, storage: Storage) {
         do {
           const page = await storage.list(prefix, cursor);
           for (const object of page.objects) {
-            if (object.uploaded.getTime() > timestamp - OUTPUT_RETENTION_MS - PROCESSING_LEASE_MS) continue;
+            if (object.uploaded.getTime() > timestamp - PROCESSING_TIMEOUT_MS - PROCESSING_LEASE_MS) continue;
             try {
               const id = object.key.split("/")[1];
               const row = await repo.get(id);

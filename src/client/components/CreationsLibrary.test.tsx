@@ -1,0 +1,187 @@
+import { beforeEach, describe, expect, it, spyOn } from "bun:test";
+import { useTestDom } from "../../../test/dom";
+import { CreationsWorkspace } from "./CreationsLibrary";
+
+const dom = useTestDom();
+const getToken = async () => "test-token";
+type Fetch = { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> };
+let deleteResponse = () => new Response(null, { status: 204 });
+const mockApi = (stories: unknown[], generations: unknown[]) => spyOn(globalThis as Fetch, "fetch").mockImplementation(async (input, init) => {
+  expect(init?.headers).toMatchObject({ Authorization: "Bearer test-token" });
+  const url = String(input);
+  if (url === "/api/credits") return Response.json({ available: 4, allowance: 5, reserved: 0, resetsAt: Date.UTC(2027, 0, 1) });
+  if (url === "/api/stories") return Response.json({ jobs: stories });
+  if (url === "/api/generations") return Response.json({ generations });
+  if (url.endsWith("/preview") || url.endsWith("/thumbnail")) return new Response("webp", { headers: { "Content-Type": "image/webp" } });
+  if (init?.method === "DELETE") return deleteResponse();
+  return new Response(null, { status: 404 });
+});
+
+beforeEach(() => { window.history.replaceState(null, "", "/library"); });
+
+describe("My creations", () => {
+  it("lists stories and portraits newest first with type labels, thumbnails and result links", async () => {
+    const now = Date.now();
+    const fetchMock = mockApi([
+      { id: "comic", format: "comicBook", status: "processing", stage: 2, total: 5, createdAt: now - 2.1 * 3_600_000, mood: "newsprint-pop", theme: "A secret door", storyPreview: "B".repeat(200), hasPhoto: true },
+      { id: "video", format: "motionStory", status: "ready", createdAt: now - 7.5 * 60_000 },
+    ], [
+      { id: "p-ready", style: { slug: "crayon", name: "Crayon" }, status: "ready", createdAt: now - 60 * 60_000, hasResult: true },
+      { id: "p-old", style: { slug: "doodle-you", name: "Doodle You" }, status: "expired", createdAt: now - 3 * 86_400_000, hasResult: false },
+    ]);
+    try {
+      const view = dom.render(<CreationsWorkspace getToken={getToken} isSignedIn account={<button>Account</button>} />);
+      expect(view.getByRole("heading", { name: "My creations" })).toBeDefined();
+      const link = dom.within(view.getByRole("banner")).getByRole("link", { name: "My creations" });
+      expect(link.getAttribute("aria-current")).toBe("page");
+      expect(view.queryByText("Back to studio")).toBeNull();
+      await view.findByText("Crayon");
+      const items = view.getAllByRole("listitem");
+      expect(items.map(item => item.querySelector("strong")?.textContent)).toEqual(["Motion story", "Crayon", "Comic book", "Doodle You"]);
+      const comic = items[2]!;
+      expect(comic.querySelector("small")?.textContent).toBe("2 hours ago · In progress · stage 3 of 5");
+      for (const text of ["Story", "Bold & playful", "With photo", "A secret door"]) expect(dom.within(comic).getByText(text)).toBeDefined();
+      expect(dom.within(comic).getByRole("link", { name: "View progress" }).getAttribute("href")).toBe("/story?format=comicBook&step=result&result=comic");
+      const crayon = items[1]!;
+      expect(dom.within(crayon).getByText("Portrait")).toBeDefined();
+      expect(crayon.querySelector("small")?.textContent).toBe("1 hour ago · Ready");
+      expect(dom.within(crayon).getByRole("link", { name: "Open result" }).getAttribute("href")).toBe("/portrait?style=crayon&step=result&result=p-ready");
+      await dom.waitFor(() => expect(crayon.querySelector(".studio-library-thumb img")?.getAttribute("alt")).toBe("Crayon portrait"));
+      await dom.waitFor(() => expect(items[0]!.querySelector(".studio-library-thumb img")?.getAttribute("alt")).toBe("Frame from motion story"));
+      expect(fetchMock.mock.calls.some(([url]) => String(url) === "/api/stories/video/thumbnail")).toBe(true);
+      // In-progress stories and expired portraits keep the same tile, as a placeholder.
+      expect(comic.querySelector(".studio-library-thumb[data-placeholder]")).toBeTruthy();
+      expect(dom.within(comic).queryByRole("button", { name: "Delete" })).toBeNull();
+      const old = items[3]!;
+      expect(old.querySelector("small")?.textContent).toContain("Expired");
+      expect(old.querySelector(".studio-library-thumb[data-placeholder]")).toBeTruthy();
+      expect(old.querySelector("img")).toBeNull();
+      expect(fetchMock.mock.calls.some(([url]) => String(url) === "/api/generations/p-old/preview")).toBe(false);
+      dom.fireEvent.click(view.getByRole("button", { name: "Portraits" }));
+      expect(view.getAllByRole("listitem")).toHaveLength(2);
+    } finally { fetchMock.mockRestore(); }
+  });
+
+  it("deletes after an inline confirm, optimistically, and restores the item if the server refuses", async () => {
+    const now = Date.now();
+    const fetchMock = mockApi([{ id: "video", format: "motionStory", status: "ready", createdAt: now }],
+      [{ id: "p1", style: { slug: "crayon", name: "Crayon" }, status: "ready", createdAt: now - 1000, hasResult: true }]);
+    try {
+      const view = dom.render(<CreationsWorkspace getToken={getToken} isSignedIn />);
+      await view.findByText("Crayon");
+      const crayon = view.getByText("Crayon").closest("li")!;
+      dom.fireEvent.click(dom.within(crayon).getByRole("button", { name: "Delete" }));
+      const confirm = dom.within(crayon).getByRole("group", { name: "Delete this portrait?" });
+      dom.fireEvent.click(dom.within(confirm).getByRole("button", { name: "Cancel" }));
+      await dom.waitFor(() => expect(dom.within(crayon).queryByRole("group")).toBeNull());
+      dom.fireEvent.click(dom.within(crayon).getByRole("button", { name: "Delete" }));
+      dom.fireEvent.click(dom.within(dom.within(crayon).getByRole("group")).getByRole("button", { name: "Delete" }));
+      await dom.waitFor(() => expect(view.queryByText("Crayon")).toBeNull());
+      expect(fetchMock.mock.calls.some(([url, init]) => String(url) === "/api/generations/p1" && init?.method === "DELETE")).toBe(true);
+      deleteResponse = () => new Response(null, { status: 503 });
+      const story = view.getByText("Motion story").closest("li")!;
+      dom.fireEvent.click(dom.within(story).getByRole("button", { name: "Delete" }));
+      dom.fireEvent.click(dom.within(dom.within(story).getByRole("group", { name: "Delete this story?" })).getByRole("button", { name: "Delete" }));
+      expect(await view.findByRole("alert")).toBeDefined();
+      expect(view.getByText("Motion story")).toBeDefined();
+    } finally { fetchMock.mockRestore(); deleteResponse = () => new Response(null, { status: 204 }); }
+  });
+
+  it("shows an empty state per kind that links back to the landing page", async () => {
+    const fetchMock = mockApi([], []);
+    try {
+      const view = dom.render(<CreationsWorkspace getToken={getToken} isSignedIn />);
+      expect((await view.findByRole("link", { name: "make a portrait" })).getAttribute("href")).toBe("/#portrait");
+      dom.fireEvent.click(view.getByRole("button", { name: "Stories" }));
+      expect(view.getByRole("link", { name: "Choose a format to start one" }).getAttribute("href")).toBe("/");
+      dom.fireEvent.click(view.getByRole("button", { name: "Portraits" }));
+      expect(view.getByRole("link", { name: "Choose a portrait style" }).getAttribute("href")).toBe("/#portrait");
+    } finally { fetchMock.mockRestore(); }
+  });
+
+  it("asks signed-out visitors to sign in and hides the header link", () => {
+    const view = dom.render(<CreationsWorkspace getToken={async () => null} signIn={<button type="button">Sign in</button>} />);
+    expect(view.queryByRole("link", { name: "My creations" })).toBeNull();
+    expect(view.getAllByRole("button", { name: "Sign in" }).length).toBeGreaterThan(0);
+  });
+
+  it("merges both sources in exact order across pages, buffering the remainder and loading more from the source that is needed", async () => {
+    const base = Date.UTC(2026, 0, 1);
+    // 30 stories at even minutes, 15 portraits at odd minutes in the newest half, plus one tie on equal createdAt.
+    const stories = Array.from({ length: 30 }, (_, index) => ({ id: `s${String(index).padStart(2, "0")}`, format: "comicBook", status: "ready", createdAt: base - index * 120_000 }));
+    const portraits = Array.from({ length: 15 }, (_, index) => ({ id: `p${String(index).padStart(2, "0")}`, style: { slug: "crayon", name: `Crayon ${index}` }, status: "failed", createdAt: base - index * 120_000 - 60_000, hasResult: false }));
+    portraits.push({ id: "p99", style: { slug: "crayon", name: "Crayon tie" }, status: "failed", createdAt: stories[2]!.createdAt, hasResult: false });
+    portraits.sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : -1));
+    const expected = [...stories.map(job => ({ kind: "story", job })), ...portraits.map(job => ({ kind: "portrait", job }))]
+      .sort((a, b) => b.job.createdAt - a.job.createdAt || (a.job.id < b.job.id ? 1 : a.job.id > b.job.id ? -1 : a.kind === "story" ? -1 : 1))
+      .map(item => item.job.id);
+    const requests: string[] = [];
+    let failNext = false;
+    const page = <T extends { id: string }>(rows: T[], url: URL) => {
+      const start = url.searchParams.get("cursor") ? rows.findIndex(row => row.id === atob(url.searchParams.get("cursor")!)) + 1 : 0;
+      const items = rows.slice(start, start + 20);
+      return { items, nextCursor: start + 20 < rows.length ? btoa(items.at(-1)!.id) : null };
+    };
+    const fetchMock = spyOn(globalThis as Fetch, "fetch").mockImplementation(async input => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/credits") return Response.json({ available: 4, allowance: 5, reserved: 0, resetsAt: Date.UTC(2027, 0, 1) });
+      if (url.pathname === "/api/stories" || url.pathname === "/api/generations") {
+        if (failNext) { failNext = false; return new Response(null, { status: 503 }); }
+        requests.push(url.pathname + url.search);
+        if (url.pathname === "/api/stories") { const { items, nextCursor } = page(stories, url); return Response.json({ jobs: items, nextCursor }); }
+        const { items, nextCursor } = page(portraits, url); return Response.json({ generations: items, nextCursor });
+      }
+      return new Response(null, { status: 404 });
+    });
+    const ids = (view: ReturnType<typeof dom.render>) => view.getAllByRole("listitem").map(item => item.querySelector("a")!.getAttribute("href")!.split("result=")[1]);
+    try {
+      const view = dom.render(<CreationsWorkspace getToken={getToken} isSignedIn />);
+      await dom.waitFor(() => expect(view.getAllByRole("listitem")).toHaveLength(20));
+      expect(ids(view)).toEqual(expected.slice(0, 20));
+      expect(requests).toEqual(["/api/stories", "/api/generations"]);
+      // The next page fails once: the button offers a retry and the shown items stay.
+      failNext = true;
+      dom.fireEvent.click(view.getByRole("button", { name: "Load more" }));
+      expect(await view.findByRole("button", { name: "Try again" })).toBeDefined();
+      expect(view.getByText("More creations could not load. Try again.")).toBeDefined();
+      expect(view.getAllByRole("listitem")).toHaveLength(20);
+      dom.fireEvent.click(view.getByRole("button", { name: "Try again" }));
+      await dom.waitFor(() => expect(view.getAllByRole("listitem")).toHaveLength(40));
+      expect(ids(view)).toEqual(expected.slice(0, 40));
+      // Focus moves to the first newly loaded item; the count is announced.
+      expect(document.activeElement).toBe(view.getAllByRole("listitem")[20]!);
+      expect(view.getByRole("status").textContent).toBe("Loaded 20 more. Showing 40.");
+      expect(window.location.search).toBe("?pages=2");
+      dom.fireEvent.click(view.getByRole("button", { name: "Load more" }));
+      await dom.waitFor(() => expect(view.getAllByRole("listitem")).toHaveLength(expected.length));
+      expect(ids(view)).toEqual(expected);
+      expect(view.queryByRole("button", { name: "Load more" })).toBeNull();
+      // Each cursor was requested once, from the source that bounded the merged order.
+      expect(new Set(requests.filter(url => url.includes("cursor"))).size).toBe(requests.filter(url => url.includes("cursor")).length);
+      dom.fireEvent.click(view.getByRole("button", { name: "Portraits" }));
+      expect(window.location.search).toBe("?filter=portraits");
+      expect(ids(view)).toEqual(portraits.map(job => job.id));
+    } finally { fetchMock.mockRestore(); }
+  });
+
+  it("restores the filter and loaded pages from the URL", async () => {
+    window.history.replaceState(null, "", "/library?filter=stories&pages=2");
+    const stories = Array.from({ length: 45 }, (_, index) => ({ id: `s${String(index).padStart(2, "0")}`, format: "comicBook", status: "ready", createdAt: 1_000_000 - index }));
+    const fetchMock = spyOn(globalThis as Fetch, "fetch").mockImplementation(async input => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/stories") {
+        const start = url.searchParams.get("cursor") ? Number(url.searchParams.get("cursor")) : 0;
+        return Response.json({ jobs: stories.slice(start, start + 20), nextCursor: start + 20 < stories.length ? String(start + 20) : null });
+      }
+      if (url.pathname === "/api/generations") throw new Error("not requested for the stories filter");
+      return Response.json({ available: 1, allowance: 5, reserved: 0, resetsAt: 0 });
+    });
+    try {
+      const view = dom.render(<CreationsWorkspace getToken={getToken} isSignedIn />);
+      await dom.waitFor(() => expect(view.getAllByRole("listitem")).toHaveLength(40));
+      expect(view.getByRole("button", { name: "Stories" }).getAttribute("aria-pressed")).toBe("true");
+      expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith("/api/generations"))).toBe(false);
+      expect(view.getByRole("button", { name: "Load more" })).toBeDefined();
+    } finally { fetchMock.mockRestore(); }
+  });
+});

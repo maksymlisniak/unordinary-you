@@ -80,6 +80,11 @@ def render_video(folder):
     return result
 
 
+def prose_px(text):
+    # Mirrors the viewer's proseFit: shrink by area so 400 Cyrillic chars fit below the square image.
+    return round(min(26.5, max(20.2, 403 / max(len(text), 1) ** 0.5)), 1)
+
+
 def render_pdf(folder, comic):
     with (folder / "plan.json").open() as source:
         plan = json.load(source)
@@ -94,7 +99,7 @@ def render_pdf(folder, comic):
                 for line in scene["lettering"])
             content = f'<div class="comic"><img src="{source(f"page-{i+1}.png")}">{marks}</div>'
         else:
-            content = f'<img class="illustration" src="{source(f"frame-{i}.png")}"><p dir="auto">{esc(scene["text"])}</p>'
+            content = f'<img class="illustration" src="{source(f"frame-{i}.png")}"><p dir="auto" style="font-size:{prose_px(scene["text"])}px">{esc(scene["text"])}</p>'
         pages.append(f'<section>{content}<footer>Unordinary You</footer></section>')
     path = folder / "book.html"
     path.write_text(f"""<!doctype html><meta charset="utf-8"><html lang="{esc(plan["language"])}">
@@ -102,7 +107,7 @@ def render_pdf(folder, comic):
 @page{{size:6in 9in;margin:0}}
 @font-face{{font-family:Wordmark;src:url('{FONT.as_uri()}')}}
 *{{box-sizing:border-box}}body{{margin:0;color:#28231f;font-family:"Noto Sans",sans-serif}}
-section{{position:relative;width:6in;height:9in;background:#faf4e9;break-after:page;overflow:hidden}}
+section{{position:relative;display:flex;flex-direction:column;width:6in;height:9in;background:#faf4e9;break-after:page;overflow:hidden}}
 section:last-child{{break-after:auto}}
 .cover{{background-size:cover;background-position:center}}
 .cover div{{padding:26px 34px 50px;background:linear-gradient(#fff4deda,#fff4de80,transparent)}}
@@ -111,7 +116,7 @@ h1{{font:800 42px/1.05 "Noto Sans",sans-serif;margin:12px 0 0;overflow-wrap:anyw
 .balloon{{position:absolute;max-width:45%;background:#fffcf3;border:2px solid #25201c;border-radius:20px;padding:8px 11px;font-size:15px;line-height:1.2;text-align:center;overflow-wrap:anywhere}}
 .balloon:after{{content:'';position:absolute;bottom:-7px;left:45%;width:11px;height:11px;transform:rotate(45deg);background:#fffcf3;border-right:2px solid;border-bottom:2px solid}}
 .left{{left:3%}}.right{{right:3%}}.illustration{{display:block;width:90%;margin:5% auto 0}}
-p{{margin:22px 6%;font:19px/1.52 "Noto Serif",serif;overflow-wrap:anywhere}}footer{{position:absolute;right:24px;bottom:15px}}
+.illustration{{flex:none}}p{{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;justify-content:center;margin:16px 5% 38px;text-align:center;text-wrap:balance;font:20px/1.42 "Noto Serif",serif;overflow-wrap:anywhere}}footer{{position:absolute;right:24px;bottom:15px}}
 </style>{''.join(pages)}""", encoding="utf-8")
     result = folder / "story.pdf"
     run("chromium", "--headless", "--no-sandbox", "--disable-dev-shm-usage", "--disable-background-networking",

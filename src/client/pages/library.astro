@@ -1,0 +1,10 @@
+---
+import "../styles/story-studio.css";
+import "../styles/portrait-studio.css";
+import CreationsLibrary from "../components/CreationsLibrary";
+import BaseLayout from "../layouts/BaseLayout.astro";
+---
+<!-- My creations: the signed-in user's stories and portraits. Private and client-rendered. -->
+<BaseLayout themeClass="theme-zine" title="Unordinary You — My creations" description="Your stories and portraits.">
+  <CreationsLibrary client:only="react" />
+</BaseLayout>

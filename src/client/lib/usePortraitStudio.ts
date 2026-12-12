@@ -18,7 +18,8 @@ export type GenerationState =
   | { status: "idle" }
   | { status: "queued"; styleSlug: string; styleName: string; jobId: string };
 
-export function usePortraitStudio(initialStyles?: ReadonlyArray<PublicStyle>) {
+/** `syncUrl: false` lets a page that owns its URL (the portrait flow) keep `?style=` itself. */
+export function usePortraitStudio(initialStyles?: ReadonlyArray<PublicStyle>, { syncUrl = true } = {}) {
   const [styles, setStyles] = useState<PublicStyle[]>(() =>
     initialStyles ? [...initialStyles] : [],
   );
@@ -92,7 +93,7 @@ export function usePortraitStudio(initialStyles?: ReadonlyArray<PublicStyle>) {
   function selectStyle(slug: string) {
     setSelectedSlug(slug);
     setGeneration({ status: "idle" });
-    if (typeof window !== "undefined") {
+    if (syncUrl && typeof window !== "undefined") {
       const url = new URL(window.location.href);
       url.searchParams.set("style", slug);
       window.history.replaceState({}, "", url.toString());

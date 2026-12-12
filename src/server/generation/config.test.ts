@@ -8,6 +8,11 @@ describe("portrait model configuration", () => {
     expect(() => selectedPortraitModel("not-a-model")).toThrow("unsupported_portrait_model");
     expect(() => getPortraitModel("toString")).toThrow("unsupported_portrait_model");
   });
+  it("requests 3:4 portrait output matching the style previews", () => {
+    const { width, height } = selectedPortraitModel().outputSize;
+    expect(width / height).toBe(3 / 4);
+    expect(width % 16 + height % 16).toBe(0);
+  });
   it("uses the selected model settings for provider submission and status", async () => {
     const model = { ...selectedPortraitModel(), providerModel: "other/image/edit", requestNamespace: "other/image", quality: "medium" as const, outputSize: { width: 768, height: 768 } };
     const requests: { url: string; body?: string }[] = [];

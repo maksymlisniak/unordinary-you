@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 type Page = { kind: "cover" } | { kind: "comic"; balloons: { panel: number; side: "left" | "right"; text: string }[] } | { kind: "book"; text: string };
 type Manifest = { format: string; title: string; language: string; pages: Page[] };
 type Turn = { from: number; forward: boolean };
+
+// Font size in cqw that keeps prose area constant: 400 chars land at the 3.5cqw floor, short text grows to the 4.6cqw cap.
+export const proseFit = (text: string) => Math.min(4.6, Math.max(3.5, 70 / Math.sqrt(Math.max(text.length, 1))));
 
 function Sheet({ manifest, page, index, image }: { manifest: Manifest; page: Page; index: number; image?: string }) {
   const art = image ? <img src={image} alt={page.kind === "cover" ? `Cover of ${manifest.title}` : `${manifest.format === "comicBook" ? "Comic page" : "Illustration for page"} ${index}`} /> : <span className="viewer-missing">Image unavailable</span>;
@@ -11,7 +14,7 @@ function Sheet({ manifest, page, index, image }: { manifest: Manifest; page: Pag
   return <div className={`viewer-sheet viewer-${page.kind}`}>
     {page.kind === "comic" ? <div className="viewer-comic">{art}{page.balloons.map(line =>
       <span key={`${line.panel}${line.side}`} dir="auto" className={`viewer-balloon ${line.side}`} style={{ top: `${(line.panel - 1) * 100 / 3 + 2}%` }}>{line.text}</span>)}</div>
-      : <>{art}<p dir="auto">{page.text}</p></>}
+      : <>{art}<p dir="auto" style={{ "--prose-fit": `${proseFit(page.text)}cqw` } as CSSProperties}>{page.text}</p></>}
     <footer>Unordinary You</footer>
   </div>;
 }
@@ -82,8 +85,10 @@ export function StoryViewer({ id, getToken }: { id: string; getToken: () => Prom
       if (start !== undefined && end !== undefined && Math.abs(end - start) > 40) go(end < start ? 1 : -1);
     }}>
     <div className="viewer-stage">
-      <div className="viewer-page" key={index} aria-roledescription="page">{sheet(index)}</div>
-      {turn && <div className={`viewer-page viewer-turn ${turn.forward ? "forward" : "back"}`} key={`turn-${turn.from}-${index}`} aria-hidden="true"
+      {turn && !turn.forward && <div className="viewer-page viewer-under" key={`under-${turn.from}-${index}`} aria-hidden="true">{sheet(turn.from)}</div>}
+      <div className={`viewer-page${turn && !turn.forward ? " viewer-turn back" : ""}`} key={index} aria-roledescription="page"
+        onAnimationEnd={turn && !turn.forward ? () => setTurn(undefined) : undefined}>{sheet(index)}</div>
+      {turn?.forward && <div className="viewer-page viewer-turn forward" key={`turn-${turn.from}-${index}`} aria-hidden="true"
         onAnimationEnd={() => setTurn(undefined)}>{sheet(turn.from)}</div>}
     </div>
     <div className="viewer-controls" lang="en">

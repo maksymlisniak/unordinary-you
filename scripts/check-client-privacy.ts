@@ -5,7 +5,7 @@ import { PRESET_PORTRAIT_STYLES } from "../src/server/db/seed";
 const storyRegistry = Bun.file("src/server/story/prompts.private.json");
 const storyPrompts = (await storyRegistry.exists()) ? Object.entries(await storyRegistry.json()).flatMap(([key, value]) => {
   if (typeof value === "string") return [value];
-  if (["styles", "pipeline"].includes(key) && value && typeof value === "object") return Object.values(value);
+  if (["styles", "pipeline", "portraitStyles"].includes(key) && value && typeof value === "object") return Object.values(value);
   return [];
 }) : [];
 const privatePhrases = [...PRESET_PORTRAIT_STYLES.map(style => style.prompt), ...storyPrompts]

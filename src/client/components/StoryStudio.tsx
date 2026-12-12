@@ -1,22 +1,39 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { ClerkProvider, UserButton, useAuth } from "@clerk/react";
 import { ArrowDownToLine, ArrowLeft, ArrowRight, Check, ImagePlus } from "lucide-react";
 import { storyFormats, storyLength, storyPhotoLimit, storyPhotoTypes, storyThemeLimit, storyCreditCost, type StoryFormat } from "../../shared/story";
-import { clearStorySignInDraft, readStorySignInDraft, saveStorySignInDraft } from "../lib/signInDraft";
+import { clearFlowDraft, saveFlowDraft } from "../lib/signInDraft";
+import { landingHref, readFlowLocation, useAccountRevision, useFlowUrl, useSignInDraft, type FlowLocation } from "../lib/flowState";
 import { PreservedSignIn } from "./PreservedSignIn";
 import { StoryViewer } from "./StoryViewer";
+import { SiteHeader } from "./SiteHeader";
+import { FlowProgress } from "./FlowProgress";
+import { PortraitTeaser } from "./PortraitTeaser";
+import { storyActive, type StoryJob } from "./CreationsLibrary";
 
-type Job = { id: string; format: StoryFormat; status: string };
+type Job = StoryJob;
 type Preview = { id: string; url: string; video: boolean };
 type Balance = { available: number; allowance: number; reserved: number; resetsAt: number };
-const active = (job: Job) => !["ready", "failed", "unknown"].includes(job.status);
-const steps = ["Format", "Theme", "Mood", "Story", "Photo", "Result"] as const;
+const active = storyActive;
+const steps = ["Theme", "Mood", "Story", "Photo", "Result"] as const;
 const formats = {
   comicBook: { art: "comic", detail: "A cover and two comic pages" },
   childrensBook: { art: "book", detail: "A cover and four illustrated pages" },
   motionStory: { art: "motion", detail: "A 16-second film with music" },
 };
 const moodArtwork: Record<string, string> = { "newsprint-pop": "comic", "garden-watercolor": "book", "fluid-vector": "motion" };
+const stepIds = [undefined, "theme", "mood", "story", "photo", "result"] as const;
+type StoryValues = { format: StoryFormat; mood: string; theme: string; story: string };
+const isFormat = (value: unknown): value is StoryFormat => typeof value === "string" && Object.hasOwn(storyFormats, value);
+
+/** Where a URL (or a restored draft) puts the flow. Steps after the story need valid text; results need an id. */
+function storyPosition(location: FlowLocation, storyText = "") {
+  const format = isFormat(location.selection) ? location.selection : undefined;
+  let step = format ? Math.max(1, stepIds.indexOf(location.step as never)) : 0;
+  if (step === 5 && !location.result) step = 4;
+  if (step === 4 && format) { const { min, max } = storyFormats[format]; const count = storyLength(storyText); if (count < min || count > max) step = 3; }
+  return { format, step, result: step === 5 ? location.result : undefined, library: location.view === "library" };
+}
 const themes = ["An unlikely friendship", "A place that feels like home", "A little magic", "A strange dream"];
 
 function useObjectURL(photo: File | null) {
@@ -38,18 +55,20 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
   account?: ReactNode;
   restoreDraft?: boolean;
 }) {
-  const [step, setStep] = useState(0);
-  const [draftLoaded, setDraftLoaded] = useState(!restoreDraft);
-  const [format, setFormat] = useState<StoryFormat>();
+  const [initial] = useState(() => storyPosition(readFlowLocation("story")));
+  const [step, setStep] = useState(initial.step);
+  const [format, setFormat] = useState<StoryFormat | undefined>(initial.format);
   const [theme, setTheme] = useState("");
-  const [mood, setMood] = useState("");
+  const [mood, setMood] = useState(() => initial.format ? Object.keys(storyFormats[initial.format].moods)[0] : "");
   const [story, setStory] = useState("");
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoError, setPhotoError] = useState("");
   const [dragging, setDragging] = useState(false);
   const [jobs, setJobs] = useState<Job[]>([]);
-  const [target, setTarget] = useState<Job>();
-  const [library, setLibrary] = useState(false);
+  const [jobsLoaded, setJobsLoaded] = useState(false);
+  const [target, setTarget] = useState<Job | undefined>(() => initial.result && initial.format ? { id: initial.result, format: initial.format, status: "pending" } : undefined);
+  // My creations lives at /library; `?view=library` is kept as a redirect for old links.
+  useEffect(() => { if (initial.library) window.location.replace("/library"); }, []);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [preview, setPreview] = useState<Preview>();
@@ -63,7 +82,10 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
   const count = storyLength(story);
   const storyValid = Boolean(config && count >= config.min && count <= config.max);
   const themeValid = storyLength(theme) <= storyThemeLimit;
-  const result = target && (jobs.find(job => job.id === target.id) ?? target);
+  const known = target && jobs.find(job => job.id === target.id);
+  // A result link waits for the account's jobs before claiming any status; a job missing from them is not this account's.
+  const result = target && (known ?? (jobsLoaded ? undefined : target));
+  const opening = Boolean(target && !known && !jobsLoaded);
 
   async function request(url: string, init?: RequestInit) {
     const token = await getToken();
@@ -87,20 +109,23 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
     return () => controller.abort();
   }, [isSignedIn, jobStatuses, busy]);
 
-  useEffect(() => {
-    if (!restoreDraft) return;
-    let cancelled = false;
-    void readStorySignInDraft().then(draft => {
-      if (!draft || cancelled || navigation.current) return;
-      setFormat(draft.format); setMood(draft.mood); setTheme(draft.theme); setStory(draft.story); setPhoto(draft.photo);
-      setStep(draft.moodStep ? draft.step ?? 4 : draft.step === 1 ? 1 : (draft.step ?? 3) + 1);
-    }).catch(() => undefined).finally(() => { if (!cancelled) setDraftLoaded(true); });
-    return () => { cancelled = true; };
-  }, [restoreDraft]);
+  const replaceUrl = useFlowUrl("story", { selection: format, step: stepIds[step], result: step === 5 ? target?.id : undefined, view: undefined }, location => {
+    const next = storyPosition(location, story);
+    if (next.library) { window.location.replace("/library"); return; }
+    setMessage(""); setFormat(next.format); setStep(next.step);
+    if (next.format) setMood(previous => Object.hasOwn(storyFormats[next.format!].moods, previous) ? previous : Object.keys(storyFormats[next.format!].moods)[0]);
+    if (next.result) setTarget(previous => previous?.id === next.result ? previous : { id: next.result!, format: next.format!, status: "pending" });
+  });
 
-  useEffect(() => {
-    if (isSignedIn && draftLoaded) void clearStorySignInDraft().catch(() => undefined);
-  }, [isSignedIn, draftLoaded]);
+  useSignInDraft<StoryValues>("story", { restore: restoreDraft, isSignedIn, apply: ({ step: savedStep, values, photo: savedPhoto }) => {
+    if (navigation.current || !isFormat(values.format)) return;
+    const moods = storyFormats[values.format].moods;
+    const text = typeof values.story === "string" ? values.story : "";
+    replaceUrl();
+    setFormat(values.format); setMood(typeof values.mood === "string" && Object.hasOwn(moods, values.mood) ? values.mood : Object.keys(moods)[0]);
+    setTheme(typeof values.theme === "string" ? values.theme : ""); setStory(text); setPhoto(savedPhoto);
+    setStep(Math.min(4, storyPosition({ selection: values.format, step: savedStep }, text).step));
+  } });
 
   useEffect(() => {
     if (!isSignedIn) return;
@@ -113,7 +138,7 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
         const response = await fetch("/api/stories", { signal: controller.signal, headers: { Authorization: `Bearer ${token}` } });
         if (response.ok) {
           const value = await response.json() as { jobs: Job[] };
-          if (!controller.signal.aborted) setJobs(value.jobs);
+          if (!controller.signal.aborted) { setJobs(value.jobs); setJobsLoaded(true); }
         }
       } catch { /* The next poll can recover. */ }
       finally { if (!controller.signal.aborted) timer = setTimeout(() => { void refresh(); }, 5000); }
@@ -122,7 +147,7 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
     return () => { controller.abort(); clearTimeout(timer); };
   }, [getToken, isSignedIn]);
 
-  const resultId = result?.status === "ready" && step === 5 && !library ? result.id : undefined;
+  const resultId = result?.status === "ready" && step === 5 ? result.id : undefined;
   const resultFormat = result?.format;
   useEffect(() => {
     if (!resultId || !isSignedIn) return;
@@ -138,7 +163,7 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
         if (controller.signal.aborted) return;
         objectURL = URL.createObjectURL(blob);
         setPreview({ id: resultId!, url: objectURL, video: resultFormat === "motionStory" });
-      } catch { if (!controller.signal.aborted) setMessage("The preview could not load. Reopen it from My stories to try again."); }
+      } catch { if (!controller.signal.aborted) setMessage("The preview could not load. Reopen it from My creations to try again."); }
     }
     void open();
     return () => { controller.abort(); if (objectURL) URL.revokeObjectURL(objectURL); };
@@ -148,12 +173,11 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
     if (!navigation.current) return;
     heading.current?.focus({ preventScroll: true });
     if (heading.current && heading.current.getBoundingClientRect().top < 0) heading.current.scrollIntoView({ block: "start" });
-  }, [step, library]);
+  }, [step]);
 
   function go(next: number) {
     navigation.current = true;
     setMessage("");
-    setLibrary(false);
     setStep(next);
   }
 
@@ -195,64 +219,32 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
       setTarget(job);
       setJobs(previous => previous.some(item => item.id === job.id) ? previous : [job, ...previous]);
       requestId.current = undefined;
-      void clearStorySignInDraft().catch(() => undefined);
-      go(5);
+      void clearFlowDraft("story").catch(() => undefined);
+      replaceUrl(); go(5);
     } catch (error) { setMessage(error instanceof Error ? error.message : "Could not start your story."); }
     finally { setBusy(false); }
   }
 
-  function showLibrary() {
-    navigation.current = true;
-    setLibrary(true);
-    setPreview(undefined);
-    setMessage("");
-  }
-
-  function reset() {
-    void clearStorySignInDraft().catch(() => undefined);
-    change(); setPhoto(null); setPhotoError(""); setFormat(undefined); setTheme(""); setMood(""); setStory("");
-    setTarget(undefined); setPreview(undefined); go(0);
+  /** Leaves the result for the landing page, discarding the story draft first. */
+  function startOver(event: MouseEvent<HTMLAnchorElement>) {
+    event.preventDefault();
+    void clearFlowDraft("story").catch(() => undefined).finally(() => window.location.assign("/"));
   }
 
   async function prepareSignIn() {
-    if (format && step >= 1 && step <= 4) await saveStorySignInDraft({ format, mood, theme, story, photo, step, moodStep: true });
+    // Same rule in every flow: save the choices of an input step; a landing or result URL needs no draft.
+    if (format && step >= 1 && step <= 4) await saveFlowDraft<StoryValues>("story", { step: stepIds[step]!, values: { format, mood, theme, story }, photo });
+    else await clearFlowDraft("story");
   }
 
   return <>
-    <header className="story-site-header">
-      <a className="font-display-zine" href="/">Unordinary You</a>
-      <nav className="story-header-actions" aria-label="Account">
-        {isSignedIn && balance && <span className="story-credit-count" title={`${balance.available} of ${balance.allowance} credits available${balance.reserved ? `, ${balance.reserved} reserved` : ""}`}>
-          {balance.available} {balance.available === 1 ? "credit" : "credits"}{balance.reserved > 0 && <small> · {balance.reserved} reserved</small>}
-        </span>}
-        <button type="button" className="studio-link" disabled={busy} aria-pressed={library} onClick={library ? () => go(step) : showLibrary}>
-          {library ? "Back to studio" : "My stories"}
-        </button>
-      {authLoading ? <span className="story-account-skeleton" role="status" aria-label="Loading account" /> : isSignedIn ? account : requestSignIn?.(prepareSignIn, "Sign in")}
-    </nav>
-    </header>
+    <SiteHeader balance={balance} isSignedIn={isSignedIn} authLoading={authLoading} account={account} signIn={requestSignIn?.(prepareSignIn, "Sign in")} />
     <main>
     <section className="story-studio">
-    <div className="studio-toolbar">
-      {!library && step > 0 && <ol className="studio-steps" aria-label="Story progress">
-        {steps.map((label, index) => <li key={label} aria-current={!library && step === index ? "step" : undefined} data-done={!library && index < step}>
-          <span>{label}</span>
-        </li>)}
-      </ol>}
-    </div>
+    {format && step > 0 ? <FlowProgress label="Story progress" choice={storyFormats[format].label} changeHref={landingHref("story")} changeLabel="Change format" steps={steps} current={step - 1} />
+      : <div className="studio-toolbar" />}
 
-    {library ? <section className="studio-narrow studio-enter">
-      <h2 tabIndex={-1} ref={heading}>My stories</h2>
-      {!isSignedIn ? requestSignIn?.(prepareSignIn, "Sign in") : !jobs.length ? <p>Your finished stories will appear here.</p> :
-        <ul className="studio-library">
-          {jobs.map(job => <li key={job.id}>
-            <strong>{storyFormats[job.format].label}</strong>
-            <button type="button" className="studio-link" onClick={() => { setPreview(undefined); setTarget({ ...job }); go(5); }}>
-              {active(job) ? "View progress" : job.status === "ready" ? "Open result" : "View status"}
-            </button>
-          </li>)}
-        </ul>}
-    </section> : <>
+    {initial.library ? null : <>
       {step === 0 && <section className="studio-enter">
         <div className="studio-intro">
           <h1 tabIndex={-1} ref={heading}>Visualize your story<span>.</span></h1>
@@ -269,6 +261,7 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
             </span>
           </button>)}
         </div>
+        <PortraitTeaser />
       </section>}
 
       {step === 1 && config && <form className="studio-narrow studio-enter" onSubmit={event => { event.preventDefault(); if (themeValid) go(2); }}>
@@ -347,13 +340,29 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
           </button> : requestSignIn?.(prepareSignIn, "Sign in to create")}
         </div>
         {isSignedIn && balance && balance.available < storyCreditCost && <p className="studio-error" role="alert">You need {storyCreditCost} credits for a story. Your credits refresh next month.</p>}
-        {isSignedIn && jobs.some(active) && <p className="studio-count" role="status">One story is already in progress. You can follow it in My stories.</p>}
+        {isSignedIn && jobs.some(active) && <p className="studio-count" role="status">One story is already in progress. You can follow it in My creations.</p>}
       </form>}
 
-      {step === 5 && result && <section className="studio-narrow studio-enter studio-result" aria-live="polite">
+      {step === 5 && !isSignedIn && <section className="studio-narrow studio-enter">
+        <h2 tabIndex={-1} ref={heading}>{authLoading ? "Opening your story…" : "Sign in to see your story"}</h2>
+        <div className="studio-actions">{authLoading ? <span role="status">Loading sign-in…</span> : requestSignIn?.(prepareSignIn, "Sign in")}</div>
+      </section>}
+
+      {step === 5 && isSignedIn && opening && <section className="studio-narrow studio-enter studio-result" aria-live="polite">
+        <h2 tabIndex={-1} ref={heading}>Opening your story…</h2>
+        <div className="studio-progress" aria-label="Loading your story" role="progressbar" />
+      </section>}
+
+      {step === 5 && isSignedIn && target && !result && <section className="studio-narrow studio-enter studio-result">
+        <h2 tabIndex={-1} ref={heading}>We couldn’t find this story</h2>
+        <p>It may have been deleted, or it belongs to another account.</p>
+        <a className="studio-back" href="/library">Go to My creations</a>
+      </section>}
+
+      {step === 5 && isSignedIn && result && !opening && <section className="studio-narrow studio-enter studio-result" aria-live="polite">
         <h2 tabIndex={-1} ref={heading}>{active(result) ? "Your story is taking shape" : result.status === "ready" ? "Your story is ready" : "Your story couldn’t be completed"}</h2>
         {active(result) && <><div className="studio-progress" aria-label="Creating your story" role="progressbar" />
-          <p>You can close this page and find your story in My stories when it’s ready.</p>
+          <p>You can close this page and find your story in My creations when it’s ready.</p>
           <p className="studio-credits">{storyCreditCost} credits are reserved. They’re spent when the story is ready and returned if it can’t be completed.</p></>}
         {(result.status === "failed" || result.status === "unknown") && <p className="studio-credits">Your {storyCreditCost} reserved credits were returned.</p>}
         {result.status === "ready" && preview?.id === result.id && <div className="studio-preview">
@@ -362,7 +371,7 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
         </div>}
         {result.status === "ready" && preview?.id !== result.id && !message && <p>Loading preview…</p>}
         {result.status === "failed" && config && <button className="studio-back" type="button" onClick={() => go(4)}><ArrowLeft size={17} /> Back to your draft</button>}
-        {!active(result) && <button className="studio-back" type="button" onClick={reset}><Check size={17} /> Start another story</button>}
+        {!active(result) && <a className="studio-back" href="/" onClick={startOver}><Check size={17} /> Start over</a>}
       </section>}
     </>}
     {message && <p role="alert" className="studio-error">{message}</p>}
@@ -373,11 +382,8 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
 
 function AccountWorkspace() {
   const { userId, getToken, isSignedIn, isLoaded } = useAuth();
-  const [identity, setIdentity] = useState({ userId, revision: 0 });
-  if (isLoaded && userId !== identity.userId) {
-    setIdentity({ userId, revision: identity.revision + (identity.userId ? 1 : 0) });
-  }
-  return <StoryWorkspace key={identity.revision} restoreDraft={identity.revision === 0} getToken={getToken} isSignedIn={isSignedIn} authLoading={!isLoaded} account={<UserButton />}
+  const revision = useAccountRevision(userId, isLoaded);
+  return <StoryWorkspace key={revision} restoreDraft={revision === 0} getToken={getToken} isSignedIn={isSignedIn} authLoading={!isLoaded} account={<UserButton />}
     requestSignIn={(prepare, label) => <PreservedSignIn prepare={prepare} className={label === "Sign in" ? "studio-link" : "studio-primary"} disabled={!isLoaded}>{label}</PreservedSignIn>} />;
 }
 

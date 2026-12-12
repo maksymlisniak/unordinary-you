@@ -3,21 +3,21 @@ import { IDBFactory } from "fake-indexeddb";
 import { saveSignInDraft, takeSignInDraft } from "../lib/signInDraft";
 import { useTestDom } from "../../../test/dom";
 import { portraitQuiz } from "../../server/styles/quiz";
-import { PUBLIC_STYLE_CATALOG } from "../../server/db/style-catalog";
+import { LEGACY_STYLE_CATALOG } from "../../../test/fixtures/legacy-styles";
 import { examplesForStyle } from "../../server/styles/examples";
 import QuizLanding from "./QuizLanding";
 
 const dom = useTestDom();
-const styles = PUBLIC_STYLE_CATALOG.map((style, index) => ({ ...style, id: index + 1, examples: examplesForStyle(style.slug) }));
+const styles = LEGACY_STYLE_CATALOG.map((style, index) => ({ ...style, id: index + 1, examples: examplesForStyle(style.slug) }));
 
 describe("portrait quiz", () => {
-  it("introduces the service as a profile picture creator for social accounts", async () => {
+  it("introduces the service as a portrait creator", async () => {
     const original = globalThis.fetch;
     globalThis.fetch = (async (input: string | URL | Request) => Response.json(String(input).endsWith("portrait-quiz") ? portraitQuiz : { items: styles })) as unknown as typeof fetch;
     try {
       const view = dom.render(<QuizLanding />);
-      expect(view.getByRole("heading", { level: 1, name: /a profile picture that feels like you/i })).toBeDefined();
-      expect(view.getByText(/profile picture for your social accounts/i)).toBeDefined();
+      expect(view.getByRole("heading", { level: 1, name: /a portrait that feels like you/i })).toBeDefined();
+      expect(view.getByText(/turn your photo into a portrait/i)).toBeDefined();
       await view.findByRole("button", { name: /quiet/i });
     } finally { globalThis.fetch = original; }
   });
@@ -71,7 +71,6 @@ describe("portrait quiz", () => {
       await view.findByRole("heading", { name: "Dream Fragment" });
       expect(view.container.querySelector("[data-before-example]")?.getAttribute("src")).toBe("/images/optimized/woman.webp");
       expect(view.getByAltText("Your uploaded reference portrait")).toBeDefined();
-      expect(view.getByText("my-photo.jpg")).toBeDefined();
       expect((await takeSignInDraft())?.photo?.name).toBe("my-photo.jpg");
     } finally {
       globalThis.fetch = originalFetch; window.sessionStorage.clear();
@@ -94,7 +93,6 @@ describe("portrait quiz", () => {
       const second = dom.render(<QuizLanding />);
       await second.findByRole("heading", { name: "Dream Fragment" }, { timeout: 500 });
       expect(second.getByAltText("Your uploaded reference portrait")).toBeDefined();
-      expect(second.getByText("my-photo.jpg")).toBeDefined();
     } finally {
       globalThis.fetch = originalFetch; window.sessionStorage.clear();
       if (originalIndexedDB) Object.defineProperty(window, "indexedDB", originalIndexedDB);

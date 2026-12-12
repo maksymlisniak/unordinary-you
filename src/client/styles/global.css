@@ -97,34 +97,32 @@
   }
 }
 
-/* One instant-film frame follows the photo from upload to final print. */
-.portrait-polaroid {
-  padding: 12px 12px 0;
-  background: #fffdfa;
-  box-shadow: 0 8px 25px rgb(52 39 29 / 0.13), 0 1px 3px rgb(52 39 29 / 0.12);
-}
-.portrait-polaroid-image {
-  position: relative;
-  aspect-ratio: 1;
+/* Wooden easel shared by the landing style cards and the portrait canvas. */
+.portrait-easel-card { margin: 0; }
+.portrait-easel { position: relative; isolation: isolate; display: block; padding: 4% 6% 2%; background: linear-gradient(#efe6d7, #e6dac6); border-radius: .35rem; transition: transform .18s ease; }
+.portrait-easel-stand { position: relative; z-index: -1; display: block; width: 100%; aspect-ratio: 100 / 150; height: auto; }
+.portrait-easel-frame { position: relative; display: block; }
+/* Art spans x 15–85 of the stand; its bottom edge rests on the ledge top (y 114.6 of 150). */
+.portrait-easel-card img { position: absolute; left: 15%; width: 70%; height: auto; aspect-ratio: 3 / 4; object-fit: cover; object-position: 50% 20%; bottom: 23.6%; border-radius: 1px; box-shadow: 1px 0 0 #d9cdb8, 2px 1px 0 #c3b59d, 3px 4px 8px #3a2a1c38; }
+@media (prefers-reduced-motion: reduce) { .portrait-easel { transition: none; } }
+/* The portrait canvas: 3:4 like the 960 × 1280 output and the landing previews, resting on the ledge like the landing artworks. */
+.portrait-easel--canvas { padding: 3% 5% 1%; }
+.portrait-easel-canvas {
+  position: absolute;
+  left: 15%;
+  bottom: 23.6%;
+  width: 70%;
+  aspect-ratio: 3 / 4;
   overflow: hidden;
-  background: #eee7dc;
+  border-radius: 1px;
+  /* Primed linen: fine woven texture and a slightly darker tacked edge. */
+  background:
+    repeating-linear-gradient(0deg, rgb(120 100 80 / .045) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgb(120 100 80 / .04) 0 1px, transparent 1px 3px),
+    #f8f3ea;
+  box-shadow: inset 0 0 0 2px #ece3d4, inset 0 0 12px rgb(120 100 80 / .12), 1px 0 0 #d9cdb8, 2px 1px 0 #c3b59d, 3px 4px 8px #3a2a1c38;
 }
-.portrait-polaroid-image > img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-.portrait-polaroid-caption {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 64px;
-  padding: 13px 3px;
-  color: #62564d;
-  font-size: 0.75rem;
-}
+.portrait-easel-canvas > img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .portrait-upload {
   display: flex;
   width: 100%;
@@ -132,42 +130,35 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 8px;
   border: 1px dashed #9d8e7c;
-  padding: 24px;
+  padding: 12px;
   text-align: center;
   color: #7a1c24;
 }
-.portrait-darkroom {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  background: #302622;
-}
-.portrait-darkroom-glow {
-  position: absolute;
-  inset: -35%;
-  background: radial-gradient(ellipse at 50% 50%, rgb(142 94 79 / 0.34), transparent 55%);
-  animation: portrait-darkroom-glow 3.5s ease-in-out infinite alternate;
-}
-.portrait-polaroid-enter { animation: portrait-print-emerge 0.8s ease-out both; }
-.portrait-develop { animation: portrait-develop-reveal 4.8s ease-out both; }
-@keyframes portrait-print-emerge {
-  from { opacity: 0.5; transform: translateY(-14px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-@keyframes portrait-darkroom-glow {
-  from { opacity: 0.35; transform: scale(0.9); }
-  to { opacity: 1; transform: scale(1.1); }
-}
-@keyframes portrait-develop-reveal {
-  0% { opacity: 0.2; filter: brightness(1.65) saturate(0.25) sepia(0.35) blur(8px); }
-  45% { opacity: 0.75; filter: brightness(1.2) saturate(0.55) sepia(0.15) blur(3px); }
-  100% { opacity: 1; filter: none; }
+/* Neutral blank canvas while a result link is opened: a soft shimmer, no upload affordance. */
+.portrait-easel-loading { position: absolute; inset: 0; background: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / .55) 50%, transparent 70%); background-size: 250% 100%; animation: portrait-easel-loading 1.6s ease-in-out infinite; }
+@keyframes portrait-easel-loading { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .portrait-easel-loading { animation: none; } }
+/* Work in progress: pencil lines draw on (stroke-dashoffset), washes fade in, then the drawing rests and loops. */
+.portrait-sketch { position: absolute; inset: 0; }
+.portrait-sketch svg { display: block; width: 100%; height: 100%; }
+.portrait-sketch-lines path { stroke-width: .7; stroke-dasharray: 1; stroke-dashoffset: 1; animation: portrait-sketch-draw 7s ease-in-out var(--d, 0s) infinite; }
+.portrait-sketch-wash { opacity: 0; animation: portrait-sketch-wash 7s ease-in-out infinite; }
+@keyframes portrait-sketch-draw { 0% { stroke-dashoffset: 1; opacity: 1; } 35%, 85% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes portrait-sketch-wash { 0%, 40% { opacity: 0; } 65%, 85% { opacity: .55; } 100% { opacity: 0; } }
+/* The finished portrait is painted in over the sketch with a diagonal brush wipe, then settles. */
+.portrait-reveal { position: absolute; inset: 0; -webkit-mask-image: linear-gradient(115deg, #000 40%, transparent 60%); mask-image: linear-gradient(115deg, #000 40%, transparent 60%); -webkit-mask-size: 300% 100%; mask-size: 300% 100%; animation: portrait-reveal 1.5s cubic-bezier(.4, 0, .2, 1) both; }
+@keyframes portrait-reveal {
+  from { -webkit-mask-position: 100% 0; mask-position: 100% 0; transform: scale(1.03); }
+  to { -webkit-mask-position: 0 0; mask-position: 0 0; transform: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .portrait-polaroid-enter, .portrait-darkroom-glow, .portrait-develop { animation: none; }
+  .portrait-sketch-lines path { animation: none; stroke-dashoffset: 0; }
+  .portrait-sketch-wash { animation: none; opacity: .45; }
+  .portrait-reveal { -webkit-mask-image: none; mask-image: none; animation: portrait-fade .3s ease-out both; }
 }
+@keyframes portrait-fade { from { opacity: 0; } to { opacity: 1; } }
 
 /* Crossfade from the source photo to the chosen style in one frame. */
 .style-example-transition { animation: style-example-transition 2.4s ease-in-out 0.35s both; }

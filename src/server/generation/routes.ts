@@ -2,6 +2,9 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { AppEnv } from "../middlewares/auth";
 import { generationLifecycle, type GenerationEnv } from "./service";
+import { listGenerations } from "./library";
+import { parsePageQuery } from "../pagination";
+import { deletePortrait, type DeletionEnv } from "../deletion";
 
 const MAX_BODY_BYTES = 15 * 1024 * 1024 + 64 * 1024;
 const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -27,6 +30,13 @@ export function createGenerationRoutes() {
       return c.json({ error: "generation_unavailable" }, 503);
     }
   });
+  routes.get("/", async (c) => {
+    if (!c.env.DB) return c.json({ error: "generation_unavailable" }, 503);
+    const page = parsePageQuery(c.req.query("limit"), c.req.query("cursor"));
+    if (!page) return c.json({ error: "invalid_page" }, 400);
+    const { items, nextCursor } = await listGenerations(c.env.DB, c.get("userId"), page);
+    return c.json({ generations: items, nextCursor });
+  });
   routes.get("/:id", async (c) => {
     if (!c.env.DB || !c.env.PORTRAITS) return c.json({ error: "generation_unavailable" }, 503);
     const id = c.req.param("id");
@@ -34,6 +44,18 @@ export function createGenerationRoutes() {
     const result = await generationLifecycle(c.env as GenerationEnv).getForUser(id, c.get("userId"));
     if (!result) return c.json({ error: "not_found" }, 404);
     return c.json(result);
+  });
+  /** Owner-only. 204 once deleted, 404 when it is not the caller's (or already gone), 409 while it is still processing. */
+  routes.delete("/:id", async (c) => {
+    if (!c.env.DB || !c.env.PORTRAITS) return c.json({ error: "generation_unavailable" }, 503);
+    const id = c.req.param("id");
+    if (!ID_PATTERN.test(id)) return c.json({ error: "not_found" }, 404);
+    try {
+      const result = await deletePortrait(c.env as DeletionEnv, c.get("userId"), id);
+      if (result === "not_found") return c.json({ error: "not_found" }, 404);
+      if (result === "in_progress") return c.json({ error: "in_progress" }, 409);
+      return c.body(null, 204);
+    } catch { return c.json({ error: "generation_unavailable" }, 503); }
   });
   routes.get("/:id/preview", async (c) => {
     if (!c.env.DB || !c.env.PORTRAITS) return c.json({ error: "generation_unavailable" }, 503);

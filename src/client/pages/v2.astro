@@ -4,6 +4,6 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 
 if (!import.meta.env.PUBLIC_SHOW_PORTRAIT_EXPERIMENTS) return Astro.redirect("/");
 ---
-<BaseLayout themeClass="theme-zine" title="Unordinary You — Create your profile picture" description="Create a personalized profile picture for your social accounts. Answer two questions, choose your style, and upload a photo.">
+<BaseLayout themeClass="theme-zine" title="Unordinary You — Create your portrait" description="Create a personalized portrait from your photo. Answer two questions, choose your style, and upload a photo.">
   <QuizLanding client:load />
 </BaseLayout>

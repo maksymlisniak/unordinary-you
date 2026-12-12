@@ -4,6 +4,7 @@ import { nudgeStory, settleStoryCredits, storyCreditIds, storyKey, type StoryBin
 import { credits } from "../credits";
 import { prepareReferenceImage } from "../image-processing/reference";
 import { stages, type StoryInput } from "./pipeline";
+import { DEFAULT_PAGE_SIZE, toPage, type PageQuery } from "../pagination";
 
 type StoryRequest = { story?: unknown; format?: unknown; mood?: unknown; id?: unknown; theme?: unknown; photo?: unknown } | null;
 
@@ -66,11 +67,11 @@ export async function createStory(env: StoryBindings, user: string, input: Story
         return { body: { error: "insufficient_credits" }, status: 402 as const };
       }
     }
-    const created = await env.DB.prepare(`INSERT INTO story_jobs (id,user_id,format,mood,status,stage,attempts,due_at,created_at)
-      SELECT ?,?,?,?,'uploading',0,0,?,? WHERE NOT EXISTS (
+    const created = await env.DB.prepare(`INSERT INTO story_jobs (id,user_id,format,mood,status,stage,attempts,due_at,created_at,theme,story_preview,has_photo)
+      SELECT ?,?,?,?,'uploading',0,0,?,?,?,?,? WHERE NOT EXISTS (
         SELECT 1 FROM story_jobs WHERE user_id=? AND status IN ('uploading','pending','submitting','processing')
       ) ON CONFLICT(id) DO NOTHING`)
-      .bind(input.id, user, format, input.mood, Date.now() + 180_000, Date.now(), user).run();
+      .bind(input.id, user, format, input.mood, Date.now() + 180_000, Date.now(), snapshot.theme ?? null, storyPreview(story), snapshot.photo ? 1 : 0, user).run();
     if (!created.meta.changes) {
       const match = await findRequest();
       if (!match || match.format !== format || match.mood !== input.mood) {
@@ -93,10 +94,16 @@ export async function createStory(env: StoryBindings, user: string, input: Story
   return { body: { id: input.id }, status: 202 as const };
 }
 
-export async function listStories(env: StoryBindings, user: string) {
-  const rows = await env.DB?.prepare("SELECT id,format,mood,status,stage FROM story_jobs WHERE user_id=? ORDER BY created_at DESC LIMIT 20")
-    .bind(user).all<{ id: string; format: StoryFormat; mood: string; status: string; stage: number }>();
-  return rows?.results.map(job => ({ ...job, total: stages[job.format].length })) ?? [];
+/** The first 300 characters (by code point) of the story, kept in D1 so the list never reads R2. */
+export const storyPreview = (story: string) => { const chars = [...story.trim()]; return chars.length > 300 ? `${chars.slice(0, 300).join("").trimEnd()}…` : chars.join(""); };
+
+export async function listStories(env: StoryBindings, user: string, page: PageQuery = { limit: DEFAULT_PAGE_SIZE }) {
+  const after = page.cursor ? " AND (created_at < ? OR (created_at = ? AND id < ?))" : "";
+  const binds: (string | number)[] = page.cursor ? [user, page.cursor.createdAt, page.cursor.createdAt, page.cursor.id, page.limit + 1] : [user, page.limit + 1];
+  const rows = await env.DB?.prepare(`SELECT id,format,mood,status,stage,created_at AS createdAt,theme,story_preview AS storyPreview,has_photo AS hasPhoto FROM story_jobs WHERE user_id=?${after} ORDER BY created_at DESC, id DESC LIMIT ?`)
+    .bind(...binds).all<{ id: string; format: StoryFormat; mood: string; status: string; stage: number; createdAt: number; theme: string | null; storyPreview: string | null; hasPhoto: number | null }>();
+  const { items, nextCursor } = toPage(rows?.results ?? [], page.limit);
+  return { jobs: items.map(({ hasPhoto, ...job }) => ({ ...job, hasPhoto: hasPhoto === null ? null : Boolean(hasPhoto), total: stages[job.format].length })), nextCursor };
 }
 
 export async function getStoryFile(env: StoryBindings, user: string, id: string) {

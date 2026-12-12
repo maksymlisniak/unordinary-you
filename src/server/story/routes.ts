@@ -4,7 +4,9 @@ import { storyPhotoLimit } from "../../shared/story";
 import type { AppEnv } from "../middlewares/auth";
 import type { StoryBindings } from "./jobs";
 import { createStory, getStoryFile, listStories } from "./service";
-import { getStoryPage, getStoryPages } from "./pages";
+import { getStoryPage, getStoryPages, getStoryThumbnail } from "./pages";
+import { deleteStory, type DeletionEnv } from "../deletion";
+import { parsePageQuery } from "../pagination";
 
 export const storyRoutes = new Hono<AppEnv>();
 
@@ -30,7 +32,9 @@ storyRoutes.post("/", (c, next) => (isMultipart(c.req.header("content-type")) ? 
 
 storyRoutes.get("/", async c => {
   c.header("Cache-Control", "private, no-store");
-  return c.json({ jobs: await listStories(c.env as StoryBindings, c.get("userId")) });
+  const page = parsePageQuery(c.req.query("limit"), c.req.query("cursor"));
+  if (!page) return c.json({ error: "invalid_page" }, 400);
+  return c.json(await listStories(c.env as StoryBindings, c.get("userId"), page));
 });
 
 const privateHeaders = (type: string) => ({ "Content-Type": type, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
@@ -51,4 +55,22 @@ storyRoutes.get("/:id/pages/:n{[0-9]+}", async c => {
   const page = await getStoryPage(c.env as StoryBindings, c.get("userId"), c.req.param("id"), Number(c.req.param("n"))).catch(() => undefined);
   if (!page) return c.notFound();
   return new Response(page.body, { headers: privateHeaders(page.type) });
+});
+
+storyRoutes.get("/:id/thumbnail", async c => {
+  const image = await getStoryThumbnail(c.env as StoryBindings, c.get("userId"), c.req.param("id")).catch(() => undefined);
+  if (!image) return c.notFound();
+  return new Response(image.body, { headers: privateHeaders(image.type) });
+});
+
+/** Owner-only. 204 once deleted, 404 when it is not the caller's (or already gone), 409 while the story is still being made. */
+storyRoutes.delete("/:id", async c => {
+  c.header("Cache-Control", "private, no-store");
+  if (!c.env.DB) return c.json({ error: "Story storage is unavailable." }, 503);
+  try {
+    const result = await deleteStory(c.env as DeletionEnv, c.get("userId"), c.req.param("id"));
+    if (result === "not_found") return c.json({ error: "not_found" }, 404);
+    if (result === "in_progress") return c.json({ error: "in_progress" }, 409);
+    return c.body(null, 204);
+  } catch { return c.json({ error: "Could not delete this story. Try again in a moment." }, 503); }
 });

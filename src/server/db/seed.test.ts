@@ -7,7 +7,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 
 import * as schema from "./schema";
-import { PRESET_PORTRAIT_STYLES, seedPortraitStyles } from "./seed";
+import { composePortraitPrompt, PRESET_PORTRAIT_STYLES, seedPortraitStyles } from "./seed";
 
 function createMigratedTestDb() {
   const sqlite = new Database(":memory:");
@@ -24,7 +24,7 @@ async function expectMatchesPresetStyles(
     .from(schema.portraitStyles)
     .orderBy(asc(schema.portraitStyles.sortOrder));
 
-  expect(rows).toHaveLength(9);
+  expect(rows).toHaveLength(3);
   expect(
     rows.map(({ slug, name, description, prompt, sortOrder, isActive }) => ({
       slug,
@@ -38,7 +38,29 @@ async function expectMatchesPresetStyles(
 }
 
 describe("portraitStyles migration and seed", () => {
-  test("seedPortraitStyles inserts all 9 preset styles idempotently", async () => {
+  test("presets are exactly the three public portrait styles with composed private prompts", () => {
+    expect(PRESET_PORTRAIT_STYLES.map(style => style.slug)).toEqual(["doodle-you", "paper-cut-collage", "crayon"]);
+    for (const style of PRESET_PORTRAIT_STYLES) expect(style.prompt.length).toBeGreaterThan(100);
+    expect(() => composePortraitPrompt({ "portrait.ai": "{{style}}" }, "crayon")).toThrow("Missing prompt for style: crayon");
+    expect(composePortraitPrompt({ "portrait.ai": "A {{style}} B", portraitStyles: { crayon: "<wax>" }, "brand.ai": "C" }, "crayon")).toBe("A <wax> B\n\nC");
+  });
+
+  test("seeding deactivates retired styles but keeps their rows", async () => {
+    const { sqlite, db } = createMigratedTestDb();
+    try {
+      sqlite.exec("INSERT INTO portrait_styles (slug, name, description, prompt, sort_order, is_active) VALUES ('paper-identity', 'Old', 'Old', 'Old', 1, 1)");
+      await seedPortraitStyles(db);
+      const retired = sqlite.query("SELECT is_active FROM portrait_styles WHERE slug = 'paper-identity'").get() as { is_active: number };
+      expect(retired.is_active).toBe(0);
+      sqlite.exec("UPDATE portrait_styles SET is_active = 1 WHERE slug = 'paper-identity'");
+      sqlite.exec(readFileSync(resolve(import.meta.dir, "seed.private.sql"), "utf8"));
+      expect((sqlite.query("SELECT is_active FROM portrait_styles WHERE slug = 'paper-identity'").get() as { is_active: number }).is_active).toBe(0);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test("seedPortraitStyles inserts the 3 preset styles idempotently", async () => {
     const { sqlite, db } = createMigratedTestDb();
 
     try {

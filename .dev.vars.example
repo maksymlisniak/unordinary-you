@@ -1,3 +1,5 @@
 CLERK_PUBLISHABLE_KEY=pk_test_replace_me
 CLERK_SECRET_KEY=sk_test_replace_me
 # CLERK_JWT_KEY=your_clerk_jwt_verification_key
+# Clerk webhook signing secret (Dashboard → Webhooks → endpoint → Signing Secret), used by POST /api/webhooks/clerk
+# CLERK_WEBHOOK_SIGNING_SECRET=whsec_replace_me

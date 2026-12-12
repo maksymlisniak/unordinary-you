@@ -15,7 +15,7 @@ import { seedPortraitStyles } from "../db/seed";
 import { getDb } from "../db/db";
 import { portraitGenerations } from "../db/schema";
 import { generationLifecycle, type GenerationEnv } from "./service";
-import { generationRetention, OUTPUT_RETENTION_MS } from "./retention";
+import { generationRetention } from "./retention";
 import { generationRepository } from "./repository";
 import { generationStorage } from "./storage";
 import { createPortraitProvider, ProviderRejectedError, type PortraitProvider } from "../providers";
@@ -63,11 +63,32 @@ describe("generation integration", () => {
       expect(preview.status).toBe(200);
       expect(preview.headers.get("cache-control")).toContain("no-store");
       expect([...new Uint8Array(await preview.arrayBuffer())]).toEqual([99, 1, 2, 3]);
+      // Finished portraits no longer expire, even if a legacy expiry has passed.
       await getDb(db).update(portraitGenerations).set({ expiresAt: Date.now() - 1 }).where(eq(portraitGenerations.id, id));
-      expect((await routes.request(`/api/generations/${id}/preview`, {}, env)).status).toBe(404);
-      expect((await (await routes.request(`/api/generations/${id}`, {}, env)).json() as { status: string }).status).toBe("expired");
+      await lifecycle.maintain();
+      expect((await routes.request(`/api/generations/${id}/preview`, {}, env)).status).toBe(200);
+      expect((await (await routes.request(`/api/generations/${id}`, {}, env)).json() as { status: string }).status).toBe("completed");
     } finally { await mf.dispose(); }
   });
+  it("accepts only the three active portrait styles and charges nothing for a retired one", async () => {
+    const { mf, db, env } = await setup();
+    try {
+      await db.prepare("INSERT INTO portrait_styles (slug, name, description, prompt, sort_order, is_active) VALUES ('paper-identity', 'Old', 'Old', 'Old', 9, 0)").run();
+      const rows = (await db.prepare("SELECT id, slug FROM portrait_styles WHERE is_active = 1 ORDER BY sort_order").all<{ id: number; slug: string }>()).results;
+      expect(rows.map(row => row.slug)).toEqual(["doodle-you", "paper-cut-collage", "crayon"]);
+      const retired = await db.prepare("SELECT id FROM portrait_styles WHERE slug = 'paper-identity'").first<{ id: number }>();
+      const routes = new Hono<AppEnv>();
+      routes.use("*", async (c, next) => { c.set("userId", "style-user"); await next(); });
+      routes.route("/api/generations", createGenerationRoutes());
+      const post = (styleId: string) => { const body = new FormData(); body.set("styleId", styleId); body.set("image", new File([testImage], "photo.jpg", { type: "image/jpeg" })); return routes.request("/api/generations", { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }, body }, env); };
+      expect((await post(String(retired!.id))).status).toBe(400);
+      expect((await post("9999")).status).toBe(400);
+      expect((await post("crayon")).status).toBe(400);
+      expect((await credits(db).balance("style-user", Date.now())).reserved).toBe(0);
+      expect((await post(String(rows[2].id))).status).toBe(202);
+    } finally { await mf.dispose(); }
+  });
+
   it("exposes only the authenticated user's credit balance", async () => {
     const { mf, env } = await setup();
     try {
@@ -190,7 +211,7 @@ describe("generation integration", () => {
       expect(await credits(env.DB).balance("user")).toMatchObject({ available: 0, reserved: 5, spent: 0 });
     } finally { await mf.dispose(); }
   });
-  it("persists a job, processes a result, deletes its input and expires its output", async () => {
+  it("persists a job, processes a result, deletes its input and keeps its outputs", async () => {
     const { mf, db, bucket, env, messages } = await setup();
     try {
       const id = await generationLifecycle(env).create({ userId: "integration-user", idempotencyKey: "one", styleId: 1, image: testImage, contentType: "image/jpeg" });
@@ -205,12 +226,12 @@ describe("generation integration", () => {
       expect(await bucket.get(row!.watermarkedKey!)).not.toBeNull();
       const outputKey = row!.outputKey!;
       const watermarkedKey = row!.watermarkedKey!;
-      await getDb(db).update(portraitGenerations).set({ expiresAt: Date.now() - 1 }).where(eq(portraitGenerations.id, id));
+      expect(row?.expiresAt).toBeNull();
       await generationLifecycle(env).maintain();
       row = await getDb(db).select().from(portraitGenerations).where(eq(portraitGenerations.id, id)).get();
-      expect(row?.status).toBe("expired");
-      expect(await bucket.get(outputKey)).toBeNull();
-      expect(await bucket.get(watermarkedKey)).toBeNull();
+      expect(row?.status).toBe("completed");
+      expect(await bucket.get(outputKey)).not.toBeNull();
+      expect(await bucket.get(watermarkedKey)).not.toBeNull();
     } finally { await mf.dispose(); }
   });
   it("submits only once when two queue deliveries start together", async () => {
@@ -272,9 +293,10 @@ describe("generation integration", () => {
       await getDb(db).update(portraitGenerations).set({ status: "completed", outputKey: key, expiresAt: Date.now() - 1 }).where(eq(portraitGenerations.id, completed));
       env.GENERATION_QUEUE = { async send() { throw new Error("queue unavailable"); } } as unknown as GenerationEnv["GENERATION_QUEUE"];
       await generationLifecycle(env).maintain();
-      expect(await bucket.get(key)).toBeNull();
+      expect(await bucket.get(key)).not.toBeNull();
+      expect(await bucket.get(`input/${completed}`)).toBeNull();
       const row = await getDb(db).select().from(portraitGenerations).where(eq(portraitGenerations.id, completed)).get();
-      expect(row?.status).toBe("expired");
+      expect(row?.status).toBe("completed");
     } finally { await mf.dispose(); }
   });
 
@@ -418,24 +440,23 @@ describe("generation integration", () => {
     } finally { await mf.dispose(); }
   });
 
-  it("retains a completed portrait until its expiry and deletes it at the deadline", async () => {
+  it("never expires a completed portrait and leaves legacy expired rows as they are", async () => {
     const { mf, db, bucket, env } = await setup();
     try {
       const lifecycle = generationLifecycle(env);
       const id = await lifecycle.create({ userId: "user", idempotencyKey: "retention-boundary", styleId: 1, image: testImage, contentType: "image/jpeg" });
+      const legacy = await lifecycle.create({ userId: "user", idempotencyKey: "retention-legacy", styleId: 1, image: testImage, contentType: "image/jpeg" });
       const outputKey = `output/${id}/test`;
       await bucket.put(outputKey, new Uint8Array([1]));
       const retention = generationRetention(generationRepository(db), generationStorage(bucket));
-      const completedAt = 1700000000000;
-      expect(retention.expiresAt(completedAt)).toBe(completedAt + OUTPUT_RETENTION_MS);
-      await getDb(db).update(portraitGenerations).set({ status: "completed", outputKey, expiresAt: retention.expiresAt(completedAt) }).where(eq(portraitGenerations.id, id));
-      const row = (await generationRepository(db).get(id))!;
-      await retention.clean(row, row.expiresAt! - 1);
+      await getDb(db).update(portraitGenerations).set({ status: "completed", outputKey, expiresAt: 1 }).where(eq(portraitGenerations.id, id));
+      await getDb(db).update(portraitGenerations).set({ status: "expired" }).where(eq(portraitGenerations.id, legacy));
+      await retention.clean((await generationRepository(db).get(id))!);
       expect(await bucket.get(outputKey)).not.toBeNull();
+      expect(await bucket.get(`input/${id}`)).toBeNull();
       expect((await generationRepository(db).get(id))?.status).toBe("completed");
-      await retention.clean(row, row.expiresAt!);
-      expect(await bucket.get(outputKey)).toBeNull();
-      expect((await generationRepository(db).get(id))?.status).toBe("expired");
+      await lifecycle.maintain();
+      expect((await generationRepository(db).get(legacy))?.status).toBe("expired");
     } finally { await mf.dispose(); }
   });
 

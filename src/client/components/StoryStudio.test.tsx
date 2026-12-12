@@ -1,10 +1,19 @@
-import { describe, expect, it, spyOn } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import { IDBFactory } from "fake-indexeddb";
 import { useTestDom } from "../../../test/dom";
+import { readFlowDraft, saveFlowDraft } from "../lib/signInDraft";
 import { StoryWorkspace } from "./StoryStudio";
 
 const dom = useTestDom();
 const getToken = async () => "test-token";
 const selectedTheme = "A strange dream";
+const url = () => window.location.pathname + window.location.search;
+const pop = (href: string) => dom.act(() => { window.history.replaceState(null, "", href); window.dispatchEvent(new window.PopStateEvent("popstate")); });
+const progress = (view: ReturnType<typeof dom.render>) => view.getByRole("list", { name: "Story progress" });
+const jobsOnly = () => spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async input =>
+  String(input) === "/api/credits" ? Response.json({ available: 4, allowance: 5, reserved: 0, resetsAt: Date.UTC(2027, 0, 1) }) : Response.json({ jobs: [] }));
+beforeAll(() => { Object.defineProperty(window, "indexedDB", { configurable: true, value: new IDBFactory() }); });
+beforeEach(() => { window.history.replaceState(null, "", "/"); window.sessionStorage.clear(); });
 
 describe("Visualize your story", () => {
   it("offers sign-in in the landing header and displays the account after sign-in", () => {
@@ -14,6 +23,114 @@ describe("Visualize your story", () => {
     view.rerender(<StoryWorkspace getToken={getToken} restoreDraft={false} requestSignIn={signIn} isSignedIn account={<button>Account</button>} />);
     expect(dom.within(view.getByRole("banner")).getByRole("button", { name: "Account" })).toBeDefined();
     expect(view.queryByRole("button", { name: "Sign in" })).toBeNull();
+  });
+
+  it("replaces the account skeleton once sign-in has loaded, and never shows it without Clerk keys", () => {
+    const signIn = (_prepare: () => Promise<void>, label: string) => <button type="button">{label}</button>;
+    const view = dom.render(<StoryWorkspace getToken={getToken} restoreDraft={false} requestSignIn={signIn} authLoading />);
+    expect(view.getByRole("status", { name: "Loading account" })).toBeDefined();
+    view.rerender(<StoryWorkspace getToken={getToken} restoreDraft={false} requestSignIn={signIn} />);
+    expect(view.queryByRole("status", { name: "Loading account" })).toBeNull();
+    expect(dom.within(view.getByRole("banner")).getByRole("button", { name: "Sign in" })).toBeDefined();
+    view.unmount();
+    // Without Clerk keys the studio renders the workspace with no auth loading state at all.
+    const keyless = dom.render(<StoryWorkspace getToken={async () => null} requestSignIn={(_prepare, label) => <button type="button" disabled>{label}</button>} />);
+    expect(keyless.queryByRole("status", { name: "Loading account" })).toBeNull();
+    expect(dom.within(keyless.getByRole("banner")).getByRole("button", { name: "Sign in" })).toBeDefined();
+    expect(keyless.queryByRole("link", { name: /story studio/i })).toBeNull();
+  });
+
+  it("chooses the format on the landing page, shows it with a change link and moves through the steps in the URL with back/forward", () => {
+    const view = dom.render(<StoryWorkspace getToken={getToken} restoreDraft={false} />);
+    expect(view.queryByRole("list", { name: "Story progress" })).toBeNull();
+    dom.fireEvent.click(view.getByRole("button", { name: /comic book/i }));
+    expect(url()).toBe("/story?format=comicBook&step=theme");
+    expect(dom.within(progress(view)).getAllByRole("listitem").map(item => item.textContent)).toEqual(["Theme", "Mood", "Story", "Photo", "Result"]);
+    expect(progress(view).querySelector("[aria-current]")?.textContent).toBe("Theme");
+    expect(view.getByText("Comic book")).toBeDefined();
+    expect(view.getByRole("link", { name: "Change format" }).getAttribute("href")).toBe("/");
+    dom.fireEvent.click(view.getByRole("button", { name: "Skip" }));
+    expect(url()).toBe("/story?format=comicBook&step=mood");
+    pop("/story?format=comicBook&step=theme");
+    expect(view.getByRole("heading", { name: "What’s the theme?" })).toBeDefined();
+    pop("/");
+    expect(view.getByRole("heading", { name: /Visualize your story/ })).toBeDefined();
+    pop("/story?format=comicBook&step=mood");
+    expect(view.getByRole("heading", { name: "Choose a visual mood" })).toBeDefined();
+  });
+
+  it("opens deep links with a preselected format, keeps steps that need a story on the story step, and returns home without a format", () => {
+    window.history.replaceState(null, "", "/story?format=childrensBook");
+    const view = dom.render(<StoryWorkspace getToken={getToken} restoreDraft={false} />);
+    expect(view.getByRole("heading", { name: "What’s the theme?" })).toBeDefined();
+    expect(url()).toBe("/story?format=childrensBook&step=theme");
+    view.unmount();
+    window.history.replaceState(null, "", "/story?format=childrensBook&step=photo");
+    const clamped = dom.render(<StoryWorkspace getToken={getToken} restoreDraft={false} />);
+    expect(clamped.getByRole("heading", { name: "Tell your story" })).toBeDefined();
+    expect(url()).toBe("/story?format=childrensBook&step=story");
+    clamped.unmount();
+    window.history.replaceState(null, "", "/story?format=poster&step=mood");
+    const invalid = dom.render(<StoryWorkspace getToken={getToken} restoreDraft={false} />);
+    expect(invalid.getByRole("heading", { name: /Visualize your story/ })).toBeDefined();
+    expect(url()).toBe("/");
+  });
+
+  it("links signed-in users to My creations and addresses results in the URL", async () => {
+    const fetchMock = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async input => {
+      if (String(input).endsWith("/file")) return new Response("video", { headers: { "Content-Type": "video/mp4" } });
+      if (String(input) === "/api/credits") return Response.json({ available: 4, allowance: 5, reserved: 0, resetsAt: Date.UTC(2027, 0, 1) });
+      return Response.json({ jobs: [{ id: "video", format: "motionStory", status: "ready", createdAt: Date.now() }] });
+    });
+    try {
+      window.history.replaceState(null, "", "/story?format=motionStory&step=result&result=video");
+      const deep = dom.render(<StoryWorkspace getToken={getToken} isSignedIn restoreDraft={false} />);
+      expect(await deep.findByRole("link", { name: "Download MP4" })).toBeDefined();
+      const link = dom.within(deep.getByRole("banner")).getByRole("link", { name: "My creations" });
+      expect(link.getAttribute("href")).toBe("/library");
+      expect(link.getAttribute("aria-current")).toBeNull();
+      expect(deep.queryByRole("button", { name: /My stories|Back to studio/ })).toBeNull();
+      deep.unmount();
+      const signedOut = dom.render(<StoryWorkspace getToken={getToken} restoreDraft={false} requestSignIn={(_prepare, label) => <button type="button">{label}</button>} />);
+      expect(signedOut.queryByRole("link", { name: "My creations" })).toBeNull();
+      expect(signedOut.getByRole("heading", { name: "Sign in to see your story" })).toBeDefined();
+    } finally { fetchMock.mockRestore(); }
+  });
+
+  it("saves every choice and the photo before sign-in and restores the same step after it, then discards the draft", async () => {
+    window.history.replaceState(null, "", "/story?format=comicBook&step=theme");
+    const signIn = (prepare: () => Promise<void>, label: string) => <button type="button" onClick={() => void prepare()}>{label}</button>;
+    const first = dom.render(<StoryWorkspace getToken={getToken} restoreDraft={false} requestSignIn={signIn} />);
+    const click = (name: string | RegExp) => dom.fireEvent.click(first.getByRole("button", { name }));
+    click(selectedTheme); click("Continue"); click("Bold & playful");
+    dom.fireEvent.input(first.getByLabelText("Your story"), { target: { value: "A".repeat(60) } });
+    click("Continue");
+    dom.fireEvent.change(first.getByLabelText("Upload a reference photo"), { target: { files: [new File(["photo"], "photo.jpg", { type: "image/jpeg" })] } });
+    expect(url()).toBe("/story?format=comicBook&step=photo");
+    click("Sign in to create");
+    await dom.waitFor(async () => expect((await readFlowDraft("story"))?.step).toBe("photo"));
+    first.unmount();
+    const fetchMock = jobsOnly();
+    try {
+      const view = dom.render(<StoryWorkspace getToken={getToken} isSignedIn />);
+      expect(await view.findByAltText("Your reference photo")).toBeDefined();
+      expect(view.getByRole("heading", { name: "Add a reference photo" })).toBeDefined();
+      expect(url()).toBe("/story?format=comicBook&step=photo");
+      dom.fireEvent.click(view.getByRole("button", { name: "Back" }));
+      expect((view.getByLabelText("Your story") as HTMLTextAreaElement).value).toBe("A".repeat(60));
+      await dom.waitFor(async () => expect(await readFlowDraft("story")).toBeNull());
+    } finally { fetchMock.mockRestore(); }
+  });
+
+  it("does not restore a draft after the account changes", async () => {
+    window.history.replaceState(null, "", "/story?format=comicBook&step=theme");
+    await saveFlowDraft("story", { step: "theme", values: { format: "comicBook", mood: "newsprint-pop", theme: "Someone else’s idea", story: "" }, photo: null });
+    const fetchMock = jobsOnly();
+    try {
+      const view = dom.render(<StoryWorkspace getToken={getToken} isSignedIn restoreDraft={false} />);
+      await dom.waitFor(async () => expect(await readFlowDraft("story")).toBeNull());
+      expect((view.getByLabelText(/Start with a short idea/) as HTMLInputElement).value).toBe("");
+    } finally { fetchMock.mockRestore(); }
   });
 
   it("moves through format, theme, story and photo, preserves draft on Back, then submits and opens the result screen", async () => {
@@ -67,16 +184,44 @@ describe("Visualize your story", () => {
     } finally { fetchMock.mockRestore(); }
   });
 
-  it("opens a private result from My stories and provides only the finished download", async () => {
+  it("never shows an input step while a result deep link waits for sign-in or its job, and reports a missing story", async () => {
+    const href = "/story?format=motionStory&step=result&result=gone";
+    const noInput = (view: ReturnType<typeof dom.render>) => {
+      expect(view.queryByLabelText(/photo/i)).toBeNull();
+      expect(view.queryByText(/Add your reference|Your portrait is being drawn|taking shape/)).toBeNull();
+      expect(url()).toBe(href);
+    };
+    window.history.replaceState(null, "", href);
+    const loading = dom.render(<StoryWorkspace getToken={getToken} authLoading restoreDraft={false} />);
+    noInput(loading);
+    expect(loading.getByRole("heading", { name: "Opening your story…" })).toBeDefined();
+    loading.unmount();
+    let release!: (response: Response) => void;
+    const fetchMock = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async input => {
+      if (String(input) === "/api/credits") return Response.json({ available: 4, allowance: 5, reserved: 0, resetsAt: Date.UTC(2027, 0, 1) });
+      return new Promise<Response>(resolve => { release = resolve; });
+    });
+    try {
+      const view = dom.render(<StoryWorkspace getToken={getToken} isSignedIn restoreDraft={false} />);
+      noInput(view);
+      expect(view.getByRole("heading", { name: "Opening your story…" })).toBeDefined();
+      await dom.waitFor(() => expect(release).toBeDefined());
+      await dom.act(async () => { release(Response.json({ jobs: [] })); });
+      expect(await view.findByRole("heading", { name: "We couldn’t find this story" })).toBeDefined();
+      expect(view.getByRole("link", { name: "Go to My creations" }).getAttribute("href")).toBe("/library");
+      noInput(view);
+    } finally { fetchMock.mockRestore(); }
+  });
+
+  it("opens a private result from its URL and provides only the finished download", async () => {
     const fetchMock = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async (url, init) => {
       expect(init?.headers).toMatchObject({ Authorization: "Bearer test-token" });
       if (String(url).endsWith("/file")) return new Response("video", { headers: { "Content-Type": "video/mp4" } });
       return Response.json({ jobs: [{ id: "video", format: "motionStory", status: "ready" }] });
     });
     try {
+      window.history.replaceState(null, "", "/story?format=motionStory&step=result&result=video");
       const view = dom.render(<StoryWorkspace getToken={getToken} isSignedIn />);
-      dom.fireEvent.click(view.getByRole("button", { name: "My stories" }));
-      dom.fireEvent.click(await view.findByRole("button", { name: "Open result" }));
       const download = await view.findByRole("link", { name: "Download MP4" });
       expect(download.getAttribute("download")).toBe("story.mp4");
       expect(download.getAttribute("href")).toBe(view.container.querySelector("video")!.getAttribute("src"));
@@ -96,9 +241,8 @@ describe("Visualize your story", () => {
       return Response.json({ jobs: [{ id: "comic", format: "comicBook", status: "ready" }] });
     });
     try {
+      window.history.replaceState(null, "", "/story?format=comicBook&step=result&result=comic");
       const view = dom.render(<StoryWorkspace getToken={getToken} isSignedIn />);
-      dom.fireEvent.click(view.getByRole("button", { name: "My stories" }));
-      dom.fireEvent.click(await view.findByRole("button", { name: "Open result" }));
       expect((await view.findByRole("link", { name: "Download PDF" })).getAttribute("download")).toBe("story.pdf");
       expect(view.container.querySelector("iframe")).toBeNull();
       expect(await view.findByRole("img", { name: "Cover of The Clock Station" })).toBeTruthy();

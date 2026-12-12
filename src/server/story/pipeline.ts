@@ -10,7 +10,7 @@ export type Plan = {
 export const stages: Record<StoryFormat, string[][]> = {
   comicBook: [["plan"], ["reference"], ["cover", "page-1", "page-2"], ["export"]],
   childrensBook: [["plan"], ["reference"], ["cover", "storyboard"], ["split"], ["export"]],
-  motionStory: [["plan"], ["storyboard", "music"], ["split"], ["export"]],
+  motionStory: [["plan"], ["reference"], ["storyboard", "music"], ["split"], ["export"]],
 };
 export const usesReference = (format: StoryFormat) => stages[format].some(group => group.includes("reference"));
 
@@ -75,12 +75,13 @@ export function submission(format: StoryFormat, stage: string, input: StoryInput
     : prompt(registry, "story.image", {
       identity: plan.visualIdentity, task, reference: reference ? d.referenceImage : "",
       content: stage === "cover" ? plan.cover : page ? page.visual : plan.scenes.map((item, index) => `${quadrants[index]}: ${item.visual}`).join("\n"),
-      textRules: d.noText, photo: input.photo ? d.photo : "",
+      textRules: d.noText, photo: "",
     });
   const image_size = stage === "reference" ? { width: 1536, height: 1536 }
     : stage !== "storyboard" ? { width: 1024, height: 1536 }
     : format === "motionStory" ? { width: 2560, height: 1440 } : { width: 1536, height: 1536 };
-  const imageUrls = [reference, input.photo].filter((image): image is string => Boolean(image));
+  // The raw photo only feeds the reference sheet; later stages inherit the likeness in-style from it.
+  const imageUrls = (stage === "reference" ? [input.photo] : [reference]).filter((image): image is string => Boolean(image));
   const endpoint = imageUrls.length ? "openai/gpt-image-2.5/flare/edit" : "openai/gpt-image-2.5/flare/text-to-image";
   return { endpoint, payload: { prompt: description, ...(imageUrls.length ? { image_urls: imageUrls } : {}),
     image_size, num_images: 1, quality: "medium", output_format: "png" } };

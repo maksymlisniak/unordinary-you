@@ -1,19 +1,15 @@
-import type { StoryFormat } from "../../shared/story";
-
-/** A short-lived, per-tab draft used only while navigating through sign-in. */
+/**
+ * One short-lived, per-tab draft store shared by every creation flow, used only while navigating through sign-in.
+ * Each flow keeps one draft: its step, its choices and an optional photo. IndexedDB holds the data; sessionStorage
+ * holds only the per-tab pointer, so another tab never restores it. Drafts expire after 30 minutes.
+ */
 const DB_NAME = "unordinary-sign-in-drafts";
 const STORE = "drafts";
-const TAB_KEY = "portrait-sign-in-draft";
-const STORY_KEY = "story-sign-in-draft";
 const MAX_AGE_MS = 30 * 60 * 1000;
 
-export type SignInDraft = {
-  mood: "calm" | "energy" | "mystery" | null;
-  subject: "woman" | "man" | null;
-  chosenSlug: string | null;
-  photo: File | null;
-};
-export type StorySignInDraft = { format: StoryFormat; mood: string; theme: string; story: string; photo: File | null; step?: number; moodStep?: true };
+export type DraftFlow = "story" | "portrait" | "quiz";
+export type FlowDraft<V> = { step: string; values: V; photo: File | null };
+const draftKey = (flow: DraftFlow) => `sign-in-draft:${flow}`;
 type StoredDraft<T> = T & { photo: Blob | null; photoName: string | null; photoModified: number; savedAt: number };
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -96,42 +92,39 @@ function restorePhoto(saved: StoredDraft<unknown>) {
     ? new File([saved.photo], saved.photoName, { type: saved.photo.type, lastModified: saved.photoModified }) : null;
 }
 
-export function saveSignInDraft(draft: SignInDraft) {
-  return saveDraft(TAB_KEY, draft);
+/** Save the flow's step, choices and photo right before sign-in opens. Replaces the tab's previous draft for that flow. */
+export function saveFlowDraft<V extends Record<string, unknown>>(flow: DraftFlow, draft: FlowDraft<V>) {
+  return saveDraft(draftKey(flow), draft);
 }
 
-async function loadSignInDraft(consume: boolean): Promise<SignInDraft | null> {
-  const saved = await loadDraft<Omit<SignInDraft, "photo">>(TAB_KEY, consume);
-  if (!saved) return null;
-  const mood = saved.mood === "calm" || saved.mood === "energy" || saved.mood === "mystery" ? saved.mood : null;
-  const subject = saved.subject === "woman" || saved.subject === "man" ? saved.subject : null;
-  const chosenSlug = mood && typeof saved.chosenSlug === "string" && /^[a-z0-9-]+$/.test(saved.chosenSlug) ? saved.chosenSlug : null;
-  return { mood, subject, chosenSlug, photo: restorePhoto(saved) };
+/** Read without consuming: sign-in may still redirect the page. Values are unvalidated; each flow checks them. */
+export async function readFlowDraft<V extends Record<string, unknown>>(flow: DraftFlow): Promise<FlowDraft<Partial<V>> | null> {
+  const saved = await loadDraft<FlowDraft<V>>(draftKey(flow), false);
+  if (!saved || typeof saved.step !== "string") return null;
+  return { step: saved.step, values: (saved.values && typeof saved.values === "object" ? saved.values : {}) as Partial<V>, photo: restorePhoto(saved) };
 }
 
-export function saveStorySignInDraft(draft: StorySignInDraft) {
-  return saveDraft(STORY_KEY, draft);
+export async function clearFlowDraft(flow: DraftFlow) {
+  await loadDraft(draftKey(flow), true);
 }
 
-export async function readStorySignInDraft(): Promise<StorySignInDraft | null> {
-  const saved = await loadDraft<Omit<StorySignInDraft, "photo">>(STORY_KEY, false);
-  if (!saved) return null;
-  const { format, mood, theme, story, step, moodStep } = saved;
-  return { format, mood, theme, story, step, moodStep, photo: restorePhoto(saved) };
+/** Quiz landing (gated experiment): the same store under its own flow key. */
+export type SignInDraft = { mood: "calm" | "energy" | "mystery" | null; subject: "woman" | "man" | null; chosenSlug: string | null; photo: File | null };
+export function saveSignInDraft({ photo, ...values }: SignInDraft) {
+  return saveFlowDraft("quiz", { step: "style", values, photo });
 }
-
-export async function clearStorySignInDraft() {
-  await loadDraft(STORY_KEY, true);
-}
-
 export async function readSignInDraft(): Promise<SignInDraft | null> {
-  return loadSignInDraft(false);
+  const saved = await readFlowDraft<Omit<SignInDraft, "photo">>("quiz");
+  if (!saved) return null;
+  const { values } = saved;
+  const mood = values.mood === "calm" || values.mood === "energy" || values.mood === "mystery" ? values.mood : null;
+  const subject = values.subject === "woman" || values.subject === "man" ? values.subject : null;
+  const chosenSlug = mood && typeof values.chosenSlug === "string" && /^[a-z0-9-]+$/.test(values.chosenSlug) ? values.chosenSlug : null;
+  return { mood, subject, chosenSlug, photo: saved.photo };
 }
-
-export async function takeSignInDraft(): Promise<SignInDraft | null> {
-  return loadSignInDraft(true);
+export async function takeSignInDraft() {
+  const draft = await readSignInDraft();
+  await clearFlowDraft("quiz");
+  return draft;
 }
-
-export async function clearSignInDraft(): Promise<void> {
-  await takeSignInDraft();
-}
+export const clearSignInDraft = () => clearFlowDraft("quiz");

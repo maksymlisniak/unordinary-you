@@ -1,5 +1,6 @@
-import STYLE_PROMPTS from "./style-prompts.private.json";
-import { sql } from "drizzle-orm";
+import Mustache from "mustache";
+import REGISTRY from "../story/prompts.private.json";
+import { notInArray, sql } from "drizzle-orm";
 import { PUBLIC_STYLE_CATALOG } from "./style-catalog";
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
 
@@ -10,15 +11,24 @@ export type PortraitStyleSeed = Pick<
   "slug" | "name" | "description" | "prompt" | "sortOrder" | "isActive"
 >;
 
+/** Composes the stored prompt from the private registry: `portrait.ai` wraps a `portraitStyles` entry, then `brand.ai`. */
+export function composePortraitPrompt(registry: Record<string, unknown>, slug: string) {
+  const styles = registry.portraitStyles as Record<string, unknown> | undefined;
+  const style = styles?.[slug], template = registry["portrait.ai"], brand = registry["brand.ai"];
+  if (typeof style !== "string" || typeof template !== "string") throw new Error(`Missing prompt for style: ${slug}`);
+  const prompt = Mustache.render(template, { style }, undefined, { escape: value => value });
+  return typeof brand === "string" ? `${prompt}\n\n${brand}` : prompt;
+}
+
 export const PRESET_PORTRAIT_STYLES: ReadonlyArray<PortraitStyleSeed> =
-  PUBLIC_STYLE_CATALOG.map(({ slug, name, description, sortOrder, isActive }) => {
-    const prompt = (STYLE_PROMPTS as Record<string, string>)[slug];
-    if (!prompt) throw new Error(`Missing prompt for style: ${slug}`);
-    return { slug, name, description, sortOrder, isActive, prompt };
-  });
+  PUBLIC_STYLE_CATALOG.map(({ slug, name, description, sortOrder, isActive }) =>
+    ({ slug, name, description, sortOrder, isActive, prompt: composePortraitPrompt(REGISTRY, slug) }));
+
+export const PRESET_STYLE_SLUGS = PRESET_PORTRAIT_STYLES.map(style => style.slug);
 
 /**
- * Idempotently seeds the preset portrait styles into SQLite/D1.
+ * Idempotently seeds the preset portrait styles into SQLite/D1 and deactivates retired ones.
+ * Retired rows stay so earlier generations keep their style reference.
  */
 export async function seedPortraitStyles<
   TResultKind extends "sync" | "async",
@@ -39,4 +49,5 @@ export async function seedPortraitStyles<
         updatedAt: sql`CURRENT_TIMESTAMP`,
       },
     });
+  await db.update(portraitStyles).set({ isActive: false, updatedAt: sql`CURRENT_TIMESTAMP` }).where(notInArray(portraitStyles.slug, [...PRESET_STYLE_SLUGS]));
 }

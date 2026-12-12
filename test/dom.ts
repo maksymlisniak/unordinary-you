@@ -60,6 +60,12 @@ export function useTestDom() {
     get fireEvent() {
       return testingLibrary.fireEvent;
     },
+    get act() {
+      return testingLibrary.act;
+    },
+    get waitFor() {
+      return testingLibrary.waitFor;
+    },
     get userEvent() {
       return userEvent;
     },
