@@ -22,17 +22,20 @@ Requires Bun and Node.js 22.23.4 or newer. Copy `.env.example` to `.env` and `.d
 bun install
 bun run build:client
 bunx wrangler d1 migrations apply DB --local
-bun run db:seed:generate          # requires src/server/story/prompts.private.json
-bunx wrangler d1 execute DB --local --file=src/server/db/seed.private.sql
+bun run db:seed:generate
+bunx wrangler d1 execute DB --local --file=src/server/db/seed.sql
+bunx wrangler r2 object put unordinary-you-stories-dev/config/prompt-registry.json --local --file src/server/prompts/prompts.private.json --content-type application/json
 bun run --bun astro dev --background
 bun run worker
 ```
 
 Open <http://localhost:4321>. Astro proxies `/api` to the Worker on port 8787. Local development uses a remote Cloudflare Images binding because the offline simulator does not render watermark overlays; sign in to Wrangler and make sure Images is available on your Cloudflare account. Images transformations can use your Cloudflare allowance or incur charges. Run the Worker without Wrangler’s `--local` flag, which overrides the remote binding and does not render watermark overlays. Stop the Worker with `Ctrl+C`; manage Astro with `bun run --bun astro dev status`, `logs`, or `stop`. The Worker serves the built website, so rebuild the client when checking it through Wrangler.
 
-Portrait styles are defined in two places. The public catalogue in `src/shared/portrait.ts` holds each style’s slug, name, description and preview image (`public/images/portrait/<slug>.webp`); it is shared by the client and the seed. Prompt text lives only in the private, Git-ignored registry `src/server/story/prompts.private.json`: `portrait.ai` is the shared template, `portraitStyles.<slug>` holds each style’s instructions, and `brand.ai` is appended. `bun run db:seed:generate` composes these into `src/server/db/seed.private.sql`, which upserts the catalogue styles into D1 and deactivates any other style rows (they stay so older generations keep their reference). For a fresh clone, create the private registry with your own prompts before generating the seed. The portrait flow reads prompts from D1, not from R2, so after changing a style prompt regenerate the seed and run it against D1 again. The website loads active styles from D1 through the Worker and only offers styles that are also in the public catalogue; the API rejects inactive or unknown style IDs. If the style catalogue is unavailable, it displays an error.
+The public portrait catalogue in `src/shared/portrait.ts` defines the styles exposed by the UI. `bun run db:seed:generate` creates `src/server/db/seed.sql` from that catalogue. The seed updates D1 style metadata and deactivates retired styles while keeping their rows for existing generations.
 
-For story creation, start the renderer and load the story prompt registry using the [local renderer setup](./containers/story-renderer/README.md#local-development).
+Edit prompts for both studios in the Git-ignored `src/server/prompts/prompts.private.json`. Upload that file to the private R2 object `config/prompt-registry.json` in the matching environment. Both studios read the registry when starting a job and save the selected prompts with the job's input in R2. Updating prompts requires only replacing that R2 object. The SQL seed is for catalogue changes. The old portrait presets are archived locally under `src/server/prompts/archive/`.
+
+For story creation, also start the renderer using the [local renderer setup](./containers/story-renderer/README.md#local-development).
 
 ## Background processing
 
@@ -124,7 +127,7 @@ bunx tsc --noEmit
 bun run build:client
 bun run check:client-privacy     # check the client build for server-only prompts
 bun run db:generate              # generate a migration
-bun run db:seed:generate         # regenerate the portrait style seed from the private registry
+bun run db:seed:generate         # regenerate the portrait style seed from the public catalogue
 ```
 
 The optional command below sends **one billable request** to fal. It checks generation and local storage with a substituted watermark transformation; it does not test the remote Cloudflare Images binding.

@@ -1,5 +1,6 @@
 import { storyFormats, storyLength, storyPhotoLimit, storyPhotoTypes, storyThemeLimit, type StoryFormat } from "../../shared/story";
-import { registryKey, snapshotPrompts } from "./registry";
+import { snapshotPrompts } from "./registry";
+import { loadPromptRegistry } from "../prompts/registry";
 import { nudgeStory, storyKey, type StoryBindings } from "./jobs";
 import { credits } from "../credits";
 import { generationCostsFromEnv } from "../credits/config";
@@ -32,27 +33,43 @@ export async function createStory(env: StoryBindings, user: string, input: Story
   if (storyLength(story) < min || storyLength(story) > max || !Object.hasOwn(moods, input.mood)) {
     return { body: { error: `Choose a mood and enter ${min}–${max} characters.` }, status: 400 as const };
   }
-  let registry;
-  try {
-    const url = new URL(env.STORY_RENDERER_URL);
-    if (url.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(url.hostname)) throw new Error("Renderer requires TLS");
-    const file = await env.STORIES.get(registryKey);
-    if (!file || file.size > 256_000) throw new Error("Registry unavailable");
-    registry = snapshotPrompts(await file.text(), format, input.mood);
-  }
-  catch { return { body: { error: "Story generation is unavailable." }, status: 503 as const }; }
+  const id = input.id;
   const findRequest = () => env.DB.prepare("SELECT id,status,format,mood FROM story_jobs WHERE id=? AND user_id=?")
-    .bind(input.id, user).first<{ id: string; status: string; format: string; mood: string }>();
-  const existing = await findRequest();
+    .bind(id, user).first<{ id: string; status: string; format: string; mood: string }>();
+  const findConflict = () => env.DB.prepare(`SELECT id FROM story_jobs WHERE id=? OR
+    (user_id=? AND status IN ('uploading','pending','submitting','processing'))
+    UNION ALL SELECT generation_id FROM credit_reservations WHERE generation_id=? LIMIT 1`)
+    .bind(id, user, `story:${id}`).first();
+  let existing = await findRequest();
+  if (!existing && await findConflict()) {
+    // Another attempt at this request can create the row between the two reads.
+    existing = await findRequest();
+    if (!existing) return { body: { error: "An active story or duplicate request already exists." }, status: 409 as const };
+  }
   if (existing && (existing.format !== format || existing.mood !== input.mood)) {
     return { body: { error: "Story request already exists." }, status: 409 as const };
   }
   if (existing && existing.status !== "uploading") return { body: { id: existing.id }, status: 202 as const };
-  const findConflict = () => env.DB.prepare(`SELECT id FROM story_jobs WHERE id=? OR
-    (user_id=? AND status IN ('uploading','pending','submitting','processing'))
-    UNION ALL SELECT generation_id FROM credit_reservations WHERE generation_id=? LIMIT 1`)
-    .bind(input.id, user, `story:${input.id}`).first();
-  if (!existing && await findConflict()) return { body: { error: "An active story or duplicate request already exists." }, status: 409 as const };
+  const queueUploadedStory = async () => {
+    const queued = await env.DB.prepare("UPDATE story_jobs SET status='pending', due_at=? WHERE id=? AND user_id=? AND status='uploading'")
+      .bind(Date.now(), id, user).run();
+    if (!queued.meta.changes) {
+      const current = await findRequest();
+      if (!current || current.status === "failed") {
+        return { body: { error: "The upload expired. Go back and start a new request." }, status: 409 as const };
+      }
+    }
+    await nudgeStory(env, id);
+    return { body: { id }, status: 202 as const };
+  };
+  if (existing && await env.STORIES.head(storyKey(id, "input"))) return queueUploadedStory();
+  let registry;
+  try {
+    const url = new URL(env.STORY_RENDERER_URL);
+    if (url.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(url.hostname)) throw new Error("Renderer requires TLS");
+    registry = snapshotPrompts(await loadPromptRegistry(env.STORIES), format, input.mood);
+  }
+  catch { return { body: { error: "Story generation is unavailable." }, status: 503 as const }; }
   const snapshot: StoryInput = { story, registry };
   if (typeof input.theme === "string" && input.theme.trim()) snapshot.theme = input.theme.trim();
   if (photo instanceof File) {
@@ -68,11 +85,11 @@ export async function createStory(env: StoryBindings, user: string, input: Story
   if (!existing) {
     const timestamp = Date.now();
     const created = await credits(env.DB, env.MONTHLY_CREDITS).reserveForStory(
-      user, input.id, timestamp, generationCostsFromEnv(env)[format],
+      user, id, timestamp, generationCostsFromEnv(env)[format],
       reservationId => env.DB.prepare(`INSERT INTO story_jobs (id,user_id,format,mood,status,stage,attempts,due_at,created_at,theme,story_preview,has_photo)
         SELECT ?,?,?,?,'uploading',0,0,?,?,?,?,? WHERE changes() = 1
         AND EXISTS (SELECT 1 FROM credit_reservations WHERE generation_id=? AND user_id=? AND status='reserved')`)
-        .bind(input.id, user, format, input.mood, timestamp + 180_000, timestamp, snapshot.theme ?? null,
+        .bind(id, user, format, input.mood, timestamp + 180_000, timestamp, snapshot.theme ?? null,
           storyPreview(story), snapshot.photo ? 1 : 0, reservationId, user),
     );
     if (!created) {
@@ -86,17 +103,8 @@ export async function createStory(env: StoryBindings, user: string, input: Story
       }
     }
   }
-  await env.STORIES.put(storyKey(input.id, "input"), JSON.stringify(snapshot), { onlyIf: { etagDoesNotMatch: "*" } });
-  const queued = await env.DB.prepare("UPDATE story_jobs SET status='pending', due_at=? WHERE id=? AND user_id=? AND status='uploading'")
-    .bind(Date.now(), input.id, user).run();
-  if (!queued.meta.changes) {
-    const current = await findRequest();
-    if (!current || current.status === "failed") {
-      return { body: { error: "The upload expired. Go back and start a new request." }, status: 409 as const };
-    }
-  }
-  await nudgeStory(env, input.id);
-  return { body: { id: input.id }, status: 202 as const };
+  await env.STORIES.put(storyKey(id, "input"), JSON.stringify(snapshot), { onlyIf: { etagDoesNotMatch: "*" } });
+  return queueUploadedStory();
 }
 
 /** The first 300 characters (by code point) of the story, kept in D1 so the list never reads R2. */

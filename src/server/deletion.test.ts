@@ -1,3 +1,4 @@
+import { portraitInputKey } from "./generation/storage";
 import { describe, expect, it } from "bun:test";
 import { Hono } from "hono";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
@@ -163,8 +164,11 @@ describe("Clerk account deletion webhook", () => {
       // The portrait that was processing is swept again later in case a worker writes one more object.
       expect(sent).toEqual([{ body: { id: "owner", kind: "purge", sweep: { portraits: [uuid(2)], stories: [] } }, delaySeconds: 900 }]);
       await env.PORTRAITS.put(`output/${uuid(2)}/late/original`, png);
+      await env.PORTRAITS.put(`input/${uuid(2)}`, png);
+      await env.PORTRAITS.put(portraitInputKey(uuid(2)), png, { customMetadata: { prompt: "Snapshot" } });
       await handlePurgeMessage(env, sent[0]!.body);
       expect(await keysIn(env.PORTRAITS, `output/${uuid(2)}/`)).toEqual([]);
+      expect(await keysIn(env.PORTRAITS, `input/${uuid(2)}`)).toEqual([]);
       const again = await app.request("/api/webhooks/clerk", { method: "POST", headers: await signed(body), body }, env);
       expect(again.status).toBe(200);
     } finally { await mf.dispose(); }

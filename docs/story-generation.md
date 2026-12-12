@@ -1,8 +1,7 @@
 # Story generation architecture
 
 How the Story Studio turns a user's story into a comic book, a children's book
-or a motion story. Prompt text lives in the private registry and is out of scope
-here; this document names registry templates only.
+or a motion story. The same private R2 prompt registry serves stories and portraits. Each job saves its own prompt snapshot.
 
 ## Shared flow
 

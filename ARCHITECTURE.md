@@ -2,7 +2,7 @@
 
 Unordinary You creates watermarked portraits and illustrated stories. This document describes the application and its deployment configuration. See [Product](./PRODUCT.md) for user flows and [Reliability](./RELIABILITY.md) for background-work review.
 
-**Production status checked on 2026-12-12.** The active Worker revision has the portrait bucket and Images binding. The story bucket binding and renderer secrets listed below are absent from that revision. The Cloud Run Admin API was disabled in the configured Google Cloud project, so a live renderer revision could not be verified.
+**Production status checked on 2026-12-12.** The production database migrations are applied and the private story bucket contains the prompt registry. The portrait bucket expires temporary inputs after two days. The active Worker revision serves the existing portrait catalogue and has the portrait bucket and Images binding. Artifact Registry contains the renderer image tagged `1c5ff2e`. The new Worker and the Cloud Run renderer are pending their first release together.
 
 ## System overview
 
@@ -21,26 +21,26 @@ flowchart LR
   Renderer -->|ZIP, PDF or MP4| Worker
 ```
 
-Astro builds the site into static assets served by the Worker. React implements the interactive studios. Clerk authenticates account and generation requests. Public endpoints expose quiz and style catalogue data. Style prompts live in D1 and story prompt templates live in private R2. The client privacy check scans the build for prompt leaks.
+Astro builds the site into static assets served by the Worker. React implements the interactive studios. Clerk authenticates account and generation requests. Public endpoints expose quiz and style catalogue data. Both studios load prompts from the same private R2 registry, `config/prompt-registry.json`. Its Git-ignored source is `src/server/prompts/prompts.private.json`. The client privacy check scans the build for prompt leaks.
 
 | Durable data | Where it lives |
 | --- | --- |
 | Portrait state, provider request ID, lease and object keys | D1 `portrait_generations` |
 | Story stage, status, lease, retry time and short library summary | D1 `story_jobs` |
 | Monthly allowance, original generation cost and settlement status | D1 `credit_periods` and `credit_reservations` |
-| Portrait inputs, original results and watermarked results | Private R2 `PORTRAITS` bucket |
-| Story registry, input snapshots, fal receipts, intermediate artifacts and exports | Private R2 `STORIES` bucket |
+| Portrait inputs with prompt snapshots, original results and watermarked results | Private R2 `PORTRAITS` bucket |
+| Shared prompt registry, story input snapshots, fal receipts, intermediate artifacts and exports | Private R2 `STORIES` bucket |
 | Work notifications with a job ID and optional kind | Cloudflare Queue. D1 and R2 hold recoverable job state. |
 
 ## Portrait lifecycle
 
-1. An authenticated request supplies an idempotency key, a style and a reference photo. The Worker creates a D1 job, reserves the configured cost, normalizes the photo through Cloudflare Images and stores it in R2 before queuing the job.
-2. The Worker claims the job and reserves from the shared daily fal submission quota before starting paid work. It saves the provider request ID and polls for the result. A confirmed failure returns the credits. A portrait with an uncertain submission remains `unknown` with its credits reserved.
+1. An authenticated request supplies an idempotency key, a style and a reference photo. The Worker resolves the style prompt from the shared registry, creates a D1 job, reserves the configured cost and normalizes the photo through Cloudflare Images. It stores the photo and rendered prompt in one private R2 object before queuing the job.
+2. The Worker claims the job and reserves from the shared daily fal submission quota before starting paid work. It submits the saved prompt, stores the provider request ID and polls for the result. Portraits queued before the switch retain their D1 style prompt. A confirmed failure returns the credits. A portrait with an uncertain submission remains `unknown` with its credits reserved.
 3. On success, the Worker watermarks the result through Cloudflare Images, saves both versions in R2 and commits the reservation. The owner can retrieve the watermarked version. Completed portraits stay in storage until deletion. Rows already expired under the earlier policy stay expired.
 
 ## Story lifecycle
 
-1. The Worker validates the chosen format, mood and text, snapshots the required prompt templates, and normalizes the optional reference photo. It creates an `uploading` job and reserves its cost in one D1 batch, writes the input snapshot to R2, then sets the job to `pending` and queues it. Each user can have one active story.
+1. The Worker validates the chosen format, mood and text, snapshots the required templates from the shared registry, and normalizes the optional reference photo. It creates an `uploading` job and reserves its cost in one D1 batch, writes the input snapshot to R2, then sets the job to `pending` and queues it. Each user can have one active story.
 2. The queue consumer leases a stage, submits and polls fal tasks using R2 receipts, and asks the renderer to split or export artifacts when required. Completed artifacts act as checkpoints. The scheduled Worker runs every five minutes and requeues eligible work.
 3. When the export is ready, the Worker marks the job `ready` and commits the reservation in the same D1 batch. A `failed` or `unknown` story releases its credits. The owner can open previews and download the PDF or MP4 through the Worker. See [Story generation](./docs/story-generation.md) for stages and failure handling.
 

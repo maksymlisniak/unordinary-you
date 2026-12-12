@@ -10,7 +10,8 @@ import type { AppEnv } from "../middlewares/auth";
 import { storyFormats, storyLength, type StoryFormat } from "../../shared/story";
 import { maintainStories, processStory, storyKey, type StoryBindings } from "./jobs";
 import { parsePlan, stages, submission } from "./pipeline";
-import { registryKey, snapshotPrompts } from "./registry";
+import { snapshotPrompts } from "./registry";
+import { parsePromptRegistry, registryKey } from "../prompts/registry";
 import { storyRoutes } from "./routes";
 
 const templates = {
@@ -91,8 +92,8 @@ describe("story registry and plans", () => {
   it("counts Unicode input, expands templates and rejects missing registry fields", () => {
     expect(storyLength("  🌙ю  ")).toBe(2);
     const { format, mood } = fixture("comicBook");
-    const prompts = snapshotPrompts(registry, format, mood);
-    expect(() => snapshotPrompts(JSON.stringify({ ...JSON.parse(registry), pipeline: {} }), format, mood)).toThrow();
+    const prompts = snapshotPrompts(parsePromptRegistry(registry), format, mood);
+    expect(() => snapshotPrompts({ ...parsePromptRegistry(registry), pipeline: {} }, format, mood)).toThrow();
     expect(submission(format, "plan", { registry: prompts, story: "Луна & море" }).payload.prompt)
       .toContain("Луна & море");
     const plan = direction(format);
@@ -158,6 +159,38 @@ describe("story pipeline", () => {
       expect((await post(winner)).status).toBe(202);
       expect(await (await list()).json()).toMatchObject({ jobs: [{ id: winner.id }] });
       expect(await credits(env.DB).balance("owner")).toMatchObject({ available: 10 - cost, reserved: cost, spent: 0 });
+    } finally { await mf.dispose(); }
+  });
+
+  it("accepts a duplicate when the first request lands between the lookup and conflict check", async () => {
+    const { mf, env, status } = await setup();
+    const input = fixture("comicBook");
+    const { createStory } = await import("./service");
+    try {
+      let inserted = false;
+      const db = new Proxy(env.DB, {
+        get(target, prop) {
+          if (prop !== "prepare") return Reflect.get(target, prop, target);
+          return (sql: string) => {
+            const statement = target.prepare(sql);
+            if (inserted || !sql.startsWith("SELECT id,status,format,mood")) return statement;
+            return {
+              bind(...values: unknown[]) {
+                const bound = statement.bind(...values);
+                return { async first() {
+                  const before = await bound.first();
+                  inserted = true;
+                  expect((await createStory(env, "owner", input)).status).toBe(202);
+                  return before;
+                } };
+              },
+            };
+          };
+        },
+      });
+      expect(await createStory({ ...env, DB: db }, "owner", input)).toEqual({ status: 202, body: { id: input.id } });
+      expect(await status(input.id)).toMatchObject({ status: "pending" });
+      expect(await credits(env.DB).balance("owner")).toMatchObject({ reserved: 5, spent: 0 });
     } finally { await mf.dispose(); }
   });
 
@@ -236,6 +269,7 @@ describe("story pipeline", () => {
     });
     try {
       expect((await test.post(input)).status).toBe(202);
+      await env.STORIES.delete(registryKey);
       expect((await test.post(input)).status).toBe(202);
       expect((await test.post(fixture(format))).status).toBe(409);
       const cost = { comicBook: 5, childrensBook: 4, motionStory: 6 }[format];
@@ -358,6 +392,24 @@ describe("story pipeline", () => {
       expect(await env.STORIES.head(storyKey(input.id, "input"))).not.toBeNull();
     } finally { await test.mf.dispose(); }
   }, 20_000);
+
+  it("queues a stored story snapshot after a D1 failure even if the registry is unavailable", async () => {
+    const { mf, env, post, status } = await setup();
+    const input = fixture("comicBook");
+    const { createStory } = await import("./service");
+    try {
+      await env.DB.prepare(`CREATE TRIGGER test_fail_enqueue BEFORE UPDATE OF status ON story_jobs
+        WHEN OLD.status='uploading' AND NEW.status='pending' BEGIN SELECT RAISE(ABORT, 'test D1 failure'); END`).run();
+      await expect(createStory(env, "owner", input)).rejects.toThrow("test D1 failure");
+      expect(await status(input.id)).toMatchObject({ status: "uploading" });
+      expect(await env.STORIES.head(storyKey(input.id, "input"))).not.toBeNull();
+      await env.STORIES.delete(registryKey);
+      await env.DB.prepare("DROP TRIGGER test_fail_enqueue").run();
+      expect((await post(input)).status).toBe(202);
+      expect(await status(input.id)).toMatchObject({ status: "pending" });
+      expect(await credits(env.DB).balance("owner")).toMatchObject({ reserved: 5, spent: 0 });
+    } finally { await mf.dispose(); }
+  });
 
   it("reuses completed stages and leaves a job resumable after exhausting the daily quota", async () => {
     const test = await setup();

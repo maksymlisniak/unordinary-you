@@ -33,9 +33,14 @@ docs/*
 .agent
 !.dev.vars.example
 
+# Local deployment infographic
+/artifacts/deployment-infographic.html
+
 # Private generation prompts and generated seed
 src/server/db/style-prompts.private.json
 src/server/db/seed.private.sql
+src/server/db/seed.sql
+src/server/prompts/archive/legacy-portrait-prompts.private.json
 
 # Local ticket contents
 tickets/*

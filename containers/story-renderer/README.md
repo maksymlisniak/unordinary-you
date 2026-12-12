@@ -15,11 +15,11 @@ The API serves finished files to the account that created the job.
 
    ```sh
    bunx wrangler d1 migrations apply DB --local
-   bunx wrangler r2 object put unordinary-you-stories-dev/config/prompt-registry.json --local --file src/server/story/prompts.private.json --content-type application/json
+   bunx wrangler r2 object put unordinary-you-stories-dev/config/prompt-registry.json --local --file src/server/prompts/prompts.private.json --content-type application/json
    bun run dev
    ```
 
-The registry JSON is excluded from Git. It holds Mustache templates for
+The shared registry JSON is excluded from Git and also configures portrait generation. For stories it holds Mustache templates for
 `story.director`, `story.reference`, `story.image` and `story.music` plus
 `styles` keyed by mood and `pipeline` directives keyed by format and stage.
 Change the R2 object to update future requests. Existing jobs resume with the registry snapshot saved at creation.
@@ -66,10 +66,12 @@ curl -sS -o /dev/null -w '%{http_code}\n' -X POST "$RENDERER_URL/split"
 ### Connect the production Worker
 
 - Create the configured production D1 database, queue and private R2 buckets as needed. Keep public R2 access disabled. Keep the story registry, checkpoints and saved outputs outside expiration rules. Check any legacy portraits lifecycle rule that matches `output/`.
-- Apply D1 migrations with `bun run db:migrate:prod`. Seed or refresh styles when necessary with `bunx wrangler d1 execute DB --remote --env production --file=src/server/db/seed.private.sql`.
-- Upload the private story registry separately using `bunx wrangler r2 object put unordinary-you-stories/config/prompt-registry.json --remote --file=src/server/story/prompts.private.json --content-type=application/json`.
-- Set the matching production Worker secrets `STORY_RENDERER_URL` and `STORY_RENDERER_TOKEN` using the commands printed by the script. Add `--set-worker-secrets` to the deploy command to write them automatically. Configure Clerk and fal credentials and the Clerk `user.deleted` webhook for the Worker.
-- Build and verify with `bun run dryrun:prod`, then publish with `bun run deploy:prod`. Existing monthly allowances and credit rows keep their values. Roll out weighted pricing to the Worker and its queue consumer together. Avoid serving new requests alongside a consumer that understands only unit reservations. Once weighted jobs exist, use a Worker that understands them for any rollback.
+- Apply D1 migrations with `bun run db:migrate:prod`. Upload the shared private registry using `bunx wrangler r2 object put unordinary-you-stories/config/prompt-registry.json --remote --file=src/server/prompts/prompts.private.json --content-type=application/json`.
+- Prepare the production Worker secrets `STORY_RENDERER_URL`, `STORY_RENDERER_TOKEN` and `CLERK_WEBHOOK_SIGNING_SECRET` in a private JSON file outside the repository. Use the Cloud Run service URL, the token from Secret Manager and the Clerk `user.deleted` endpoint's signing secret. Verify that the Worker has the intended Clerk and fal credentials.
+- Build and verify with `bun run dryrun:prod`. For the prompt snapshot cutover, pause production queue delivery and let in-flight deliveries finish. Publish the Worker and new secrets together with `bun run deploy:prod --secrets-file "$RELEASE_SECRETS"`, where `RELEASE_SECRETS` is the path to the private JSON file. Wrangler retains existing secrets omitted from the file.
+- Once the updated Worker deployment has propagated, seed the new catalogue with `bun run db:seed:generate` and `bunx wrangler d1 execute DB --remote --env production --file=src/server/db/seed.sql`, then resume queue delivery. Until the catalogue switch, the new Worker can reject portrait requests for retired styles. The order prevents the previous Worker from receiving jobs that require R2 prompt snapshots.
+
+Existing monthly allowances and credit rows keep their values. Use a Worker that understands prompt snapshots and weighted reservations when rolling back with new jobs outstanding. Older portrait jobs keep their original D1 prompts.
 
 ### Rollback and cost
 

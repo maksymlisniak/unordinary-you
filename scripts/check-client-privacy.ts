@@ -1,14 +1,15 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { PRESET_PORTRAIT_STYLES } from "../src/server/db/seed";
+import { portraitStyles } from "../src/shared/portrait";
+import { composePortraitPrompt, parsePromptRegistry } from "../src/server/prompts/registry";
 
-const storyRegistry = Bun.file("src/server/story/prompts.private.json");
-const storyPrompts = (await storyRegistry.exists()) ? Object.entries(await storyRegistry.json()).flatMap(([key, value]) => {
+const registry = parsePromptRegistry(await Bun.file("src/server/prompts/prompts.private.json").text());
+const rawPrompts = Object.entries(registry).flatMap(([key, value]) => {
   if (typeof value === "string") return [value];
   if (["styles", "pipeline", "portraitStyles"].includes(key) && value && typeof value === "object") return Object.values(value);
   return [];
-}) : [];
-const privatePhrases = [...PRESET_PORTRAIT_STYLES.map(style => style.prompt), ...storyPrompts]
+});
+const privatePhrases = [...portraitStyles.map(style => composePortraitPrompt(registry, style.slug)), ...rawPrompts]
   .filter((value): value is string => typeof value === "string" && value.length >= 30)
   .map(value => value.slice(0, 60));
 

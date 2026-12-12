@@ -17,24 +17,141 @@ import { portraitGenerations } from "../db/schema";
 import { generationLifecycle, type GenerationEnv } from "./service";
 import { generationRetention } from "./retention";
 import { generationRepository } from "./repository";
-import { generationStorage } from "./storage";
+import { generationStorage, portraitInputKey } from "./storage";
+import { portraitPromptFixture } from "../../../test/portrait-prompts";
+import { composePortraitPrompt, registryKey } from "../prompts/registry";
 import { createPortraitProvider, ProviderRejectedError, type PortraitProvider } from "../providers";
 
-async function setup() {
-  const mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: "export default { fetch() { return new Response('ok'); } }", compatibilityDate: "2026-12-05", d1Databases: ["DB"], r2Buckets: ["PORTRAITS"] }));
+async function setup(deliverQueue = false) {
+  const mf = new Miniflare(convertV4MiniflareOptions({
+    modules: true,
+    script: `export default { fetch() { return new Response('ok'); }, async queue(batch, env) {
+      for (const message of batch.messages) await env.PORTRAITS.put('delivery/' + message.body.id, 'delivered');
+    } }`,
+    compatibilityDate: "2026-12-05", d1Databases: ["DB"], r2Buckets: ["PORTRAITS", "STORIES"],
+    ...(deliverQueue ? {
+      queueProducers: { GENERATION_QUEUE: "portraits" },
+      queueConsumers: { portraits: { maxBatchSize: 1, maxBatchTimeout: 0 } },
+    } : {}),
+  }));
+  const queue = deliverQueue ? await mf.getQueueProducer("GENERATION_QUEUE") : undefined;
   const db = await mf.getD1Database("DB") as unknown as D1Database;
   const bucket = await mf.getR2Bucket("PORTRAITS") as unknown as R2Bucket;
+  const stories = await mf.getR2Bucket("STORIES") as unknown as R2Bucket;
+  await stories.put(registryKey, JSON.stringify(portraitPromptFixture));
   await migrate(getDb(db), { migrationsFolder: `${import.meta.dir}/../db/migrations` });
   await seedPortraitStyles(getDb(db));
   const messages: { id: string }[] = [];
-  const env = { DB: db, PORTRAITS: bucket, IMAGES: testImagesBinding(), GENERATION_QUEUE: { async send(message: { id: string }) { messages.push(message); } }, FAL_KEY: process.env.FAL_KEY ?? process.env.FAL_API_KEY ?? "" } as unknown as GenerationEnv;
-  return { mf, db, bucket, env, messages };
+  const env = { DB: db, PORTRAITS: bucket, STORIES: stories, IMAGES: testImagesBinding(), GENERATION_QUEUE: { async send(message: { id: string }) { messages.push(message); await queue?.send(message); } }, FAL_KEY: process.env.FAL_KEY ?? process.env.FAL_API_KEY ?? "" } as unknown as GenerationEnv;
+  return { mf, db, bucket, stories, env, messages };
 }
 const testImage = new Uint8Array(await Bun.file(`${import.meta.dir}/../../../test/fixtures/reference.jpg`).arrayBuffer()).buffer;
 
 const testWatermark = async (_images: GenerationEnv["IMAGES"], image: ArrayBuffer) => new Uint8Array([99, ...new Uint8Array(image)]).buffer;
 
 describe("generation integration", () => {
+  it("snapshots the shared registry before queue delivery and ignores later registry edits", async () => {
+    const { mf, env, bucket, stories } = await setup(true);
+    try {
+      const lifecycle = generationLifecycle(env);
+      const request = { userId: "owner", idempotencyKey: "snapshot", styleId: 1, image: testImage, contentType: "image/jpeg" };
+      const original = composePortraitPrompt(portraitPromptFixture, "doodle-you");
+      const id = await lifecycle.create(request);
+      for (let tries = 0; tries < 40 && !await bucket.head(`delivery/${id}`); tries++) {
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      expect(await bucket.head(`delivery/${id}`)).not.toBeNull();
+      expect((await bucket.head(portraitInputKey(id)))?.customMetadata?.prompt).toBe(original);
+      const updated = { ...portraitPromptFixture, "brand.ai": "Updated signature." };
+      await stories.put(registryKey, JSON.stringify(updated));
+      expect(await lifecycle.create(request)).toBe(id);
+      const next = await lifecycle.create({ ...request, idempotencyKey: "another-portrait" });
+      const sent: string[] = [];
+      const provider: PortraitProvider = {
+        async submit({ prompt }) { sent.push(prompt); return "provider-id"; },
+        async result() { return { state: "pending" }; },
+      };
+      await lifecycle.process(id, provider);
+      await lifecycle.process(next, provider);
+      expect(sent).toEqual([original, composePortraitPrompt(updated, "doodle-you")]);
+    } finally { await mf.dispose(); }
+  });
+
+  it("rejects a new portrait without a registry before reserving credits", async () => {
+    const { mf, db, env, stories, messages } = await setup();
+    try {
+      await stories.delete(registryKey);
+      await expect(generationLifecycle(env).create({
+        userId: "owner", idempotencyKey: "missing-registry", styleId: 1, image: testImage, contentType: "image/jpeg",
+      })).rejects.toThrow("prompt_registry_unavailable");
+      expect(await getDb(db).select().from(portraitGenerations)).toEqual([]);
+      expect(await credits(db).balance("owner")).toMatchObject({ reserved: 0, spent: 0 });
+      expect(messages).toEqual([]);
+    } finally { await mf.dispose(); }
+  });
+
+  it("retries an R2 read failure before claiming a paid submission", async () => {
+    const { mf, db, env, bucket } = await setup();
+    try {
+      const lifecycle = generationLifecycle(env);
+      const id = await lifecycle.create({
+        userId: "owner", idempotencyKey: "snapshot-r2-failure", styleId: 1, image: testImage, contentType: "image/jpeg",
+      });
+      const outcomes: string[] = [];
+      let submissions = 0;
+      const provider: PortraitProvider = {
+        async submit() { submissions++; return "provider-id"; },
+        async result() { return { state: "pending" }; },
+      };
+      const message = { body: { id }, ack() { outcomes.push("ack"); }, retry() { outcomes.push("retry"); } };
+      const batch = { messages: [message] } as unknown as MessageBatch<{ id: string }>;
+      env.PORTRAITS = new Proxy(bucket, {
+        get(target, prop) {
+          if (prop === "get") return async () => { throw new Error("temporary R2 failure"); };
+          const value = Reflect.get(target, prop, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+      await lifecycle.handleQueue(batch, provider);
+      expect(outcomes).toEqual(["retry"]);
+      expect(submissions).toBe(0);
+      expect(await generationRepository(db).get(id)).toMatchObject({ status: "queued" });
+      expect(await credits(db).balance("owner")).toMatchObject({ reserved: 1, spent: 0 });
+      env.PORTRAITS = bucket;
+      await lifecycle.handleQueue(batch, provider);
+      expect(outcomes).toEqual(["retry", "ack"]);
+      expect(submissions).toBe(1);
+    } finally { await mf.dispose(); }
+  });
+
+  it("only falls back to D1 prompts for jobs created before R2 snapshots", async () => {
+    const { mf, db, env, bucket } = await setup();
+    try {
+      await db.prepare("UPDATE portrait_styles SET prompt=? WHERE id=1").bind("Legacy portrait prompt.").run();
+      const lifecycle = generationLifecycle(env);
+      const newer = await lifecycle.create({
+        userId: "owner", idempotencyKey: "missing-snapshot", styleId: 1, image: testImage, contentType: "image/jpeg",
+      });
+      const repo = generationRepository(db);
+      const row = (await repo.get(newer))!;
+      const legacy = crypto.randomUUID();
+      const legacyInput = `input/${legacy}`;
+      await repo.insert({ ...row, id: legacy, idempotencyKey: "legacy-job", inputKey: legacyInput });
+      await bucket.put(legacyInput, testImage);
+      await bucket.put(row.inputKey, testImage);
+      const sent: string[] = [];
+      const provider: PortraitProvider = {
+        async submit({ prompt }) { sent.push(prompt); return "provider-id"; },
+        async result() { return { state: "pending" }; },
+      };
+      await lifecycle.process(newer, provider);
+      expect(await repo.get(newer)).toMatchObject({ status: "failed", errorCode: "missing_input" });
+      expect(await credits(db).balance("owner")).toMatchObject({ reserved: 0, spent: 0 });
+      await lifecycle.process(legacy, provider);
+      expect(sent).toEqual(["Legacy portrait prompt."]);
+    } finally { await mf.dispose(); }
+  });
+
   it("protects generation routes and returns only the owner's watermarked preview", async () => {
     const { mf, db, env } = await setup();
     try {
@@ -170,7 +287,7 @@ describe("generation integration", () => {
       expect(await credits(realDb).balance("user")).toMatchObject({ available: 9, reserved: 1, spent: 0 });
       await lifecycle.process(id, provider, testWatermark);
       expect(await credits(realDb).balance("user")).toMatchObject({ available: 9, reserved: 0, spent: 1 });
-      expect(await bucket.get(`input/${id}`)).toBeNull();
+      expect(await bucket.get(portraitInputKey(id))).toBeNull();
     } finally { await mf.dispose(); }
   });
   it("recovers a failed generation's credit release after a transient database failure", async () => {
@@ -223,7 +340,7 @@ describe("generation integration", () => {
       expect(await generationLifecycle(env).process(id, provider, testWatermark)).toBe(false);
       let row = await getDb(db).select().from(portraitGenerations).where(eq(portraitGenerations.id, id)).get();
       expect(row?.status).toBe("completed");
-      expect(await bucket.get(`input/${id}`)).toBeNull();
+      expect(await bucket.get(portraitInputKey(id))).toBeNull();
       expect(await bucket.get(row!.outputKey!)).not.toBeNull();
       expect(await bucket.get(row!.watermarkedKey!)).not.toBeNull();
       const outputKey = row!.outputKey!;
@@ -281,7 +398,7 @@ describe("generation integration", () => {
       const row = await getDb(db).select().from(portraitGenerations).where(eq(portraitGenerations.id, id)).get();
       expect(row?.status).toBe("failed");
       expect(row?.errorCode).toBe("provider_rejected_401");
-      expect(await bucket.get(`input/${id}`)).toBeNull();
+      expect(await bucket.get(portraitInputKey(id))).toBeNull();
     } finally { await mf.dispose(); }
   });
 
@@ -296,7 +413,7 @@ describe("generation integration", () => {
       env.GENERATION_QUEUE = { async send() { throw new Error("queue unavailable"); } } as unknown as GenerationEnv["GENERATION_QUEUE"];
       await generationLifecycle(env).maintain();
       expect(await bucket.get(key)).not.toBeNull();
-      expect(await bucket.get(`input/${completed}`)).toBeNull();
+      expect(await bucket.get(portraitInputKey(completed))).toBeNull();
       const row = await getDb(db).select().from(portraitGenerations).where(eq(portraitGenerations.id, completed)).get();
       expect(row?.status).toBe("completed");
     } finally { await mf.dispose(); }
@@ -323,10 +440,10 @@ describe("generation integration", () => {
       const proxied = new Proxy(bucket, { get(target, prop) { if (prop === "delete") return async () => { throw new Error("temporary R2 failure"); }; const value = Reflect.get(target, prop, target); return typeof value === "function" ? value.bind(target) : value; } });
       env.PORTRAITS = proxied;
       await generationLifecycle(env).maintain();
-      expect(await bucket.get(`input/${id}`)).not.toBeNull();
+      expect(await bucket.get(portraitInputKey(id))).not.toBeNull();
       env.PORTRAITS = bucket;
       await generationLifecycle(env).maintain();
-      expect(await bucket.get(`input/${id}`)).toBeNull();
+      expect(await bucket.get(portraitInputKey(id))).toBeNull();
     } finally { await mf.dispose(); }
   });
   it("discards a late result after its processing lease has been replaced", async () => {
@@ -346,7 +463,7 @@ describe("generation integration", () => {
       expect(row?.status).toBe("processing");
       expect(row?.leaseToken).toBe("replacement");
       expect((await bucket.list({ prefix: `output/${id}/` })).objects).toHaveLength(0);
-      expect(await bucket.get(`input/${id}`)).not.toBeNull();
+      expect(await bucket.get(portraitInputKey(id))).not.toBeNull();
     } finally { await mf.dispose(); }
   });
   it("cleans old orphan objects but preserves referenced and recent objects", async () => {
@@ -363,7 +480,7 @@ describe("generation integration", () => {
       await generationLifecycle(env).maintain();
       expect(await bucket.get("output/missing/old")).toBeNull();
       expect(await bucket.get("output/missing/recent")).not.toBeNull();
-      expect(await bucket.get(`input/${id}`)).not.toBeNull();
+      expect(await bucket.get(portraitInputKey(id))).not.toBeNull();
     } finally { Date.now = originalNow; await mf.dispose(); }
   });
   it("acknowledges handled queue messages and retries transient failures", async () => {
@@ -455,7 +572,7 @@ describe("generation integration", () => {
       await getDb(db).update(portraitGenerations).set({ status: "expired" }).where(eq(portraitGenerations.id, legacy));
       await retention.clean((await generationRepository(db).get(id))!);
       expect(await bucket.get(outputKey)).not.toBeNull();
-      expect(await bucket.get(`input/${id}`)).toBeNull();
+      expect(await bucket.get(portraitInputKey(id))).toBeNull();
       expect((await generationRepository(db).get(id))?.status).toBe("completed");
       await lifecycle.maintain();
       expect((await generationRepository(db).get(legacy))?.status).toBe("expired");
@@ -478,7 +595,7 @@ describe("generation integration", () => {
       expect(calls).toBe(1);
       expect(row?.status).toBe("failed");
       expect(row?.errorCode).toBe("fal_daily_limit_reached");
-      expect(await bucket.get(`input/${second}`)).toBeNull();
+      expect(await bucket.get(portraitInputKey(second))).toBeNull();
     } finally { await mf.dispose(); }
   });
   it("blocks new and already queued paid jobs when the limit is zero", async () => {
@@ -493,7 +610,7 @@ describe("generation integration", () => {
       await lifecycle.process(queued);
       const row = await getDb(db).select().from(portraitGenerations).where(eq(portraitGenerations.id, queued)).get();
       expect(row?.errorCode).toBe("paid_generation_disabled");
-      expect(await bucket.get(`input/${queued}`)).toBeNull();
+      expect(await bucket.get(portraitInputKey(queued))).toBeNull();
     } finally { await mf.dispose(); }
   });
 
@@ -555,13 +672,14 @@ describe.if(process.env.RUN_PAID_FAL_TEST === "1")("paid fal end-to-end", () => 
     if (!process.env.FAL_KEY && !process.env.FAL_API_KEY) throw new Error("FAL_KEY or FAL_API_KEY is required");
     const { mf, db, bucket, env } = await setup();
     try {
+      await env.STORIES!.put(registryKey, await Bun.file("src/server/prompts/prompts.private.json").text());
       const id = await generationLifecycle(env).create({ userId: "paid-test", idempotencyKey: crypto.randomUUID(), styleId: 1, image: testImage, contentType: "image/jpeg" });
       const provider = createPortraitProvider((await getDb(db).select().from(portraitGenerations).where(eq(portraitGenerations.id, id)).get())!.modelId, env);
       await generationLifecycle(env).process(id, provider, testWatermark);
       const deadline = Date.now() + 240000;
       while (Date.now() < deadline) {
         const row = await getDb(db).select().from(portraitGenerations).where(eq(portraitGenerations.id, id)).get();
-        if (row?.status === "completed") { expect(await bucket.get(row.outputKey!)).not.toBeNull(); expect(await bucket.get(row.watermarkedKey!)).not.toBeNull(); expect(await bucket.get(`input/${id}`)).toBeNull(); return; }
+        if (row?.status === "completed") { expect(await bucket.get(row.outputKey!)).not.toBeNull(); expect(await bucket.get(row.watermarkedKey!)).not.toBeNull(); expect(await bucket.get(portraitInputKey(id))).toBeNull(); return; }
         if (row?.status !== "processing") throw new Error(`Generation ended with status ${row?.status}`);
         await Bun.sleep(5000);
         await generationLifecycle(env).process(id, provider, testWatermark);

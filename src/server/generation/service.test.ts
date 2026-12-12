@@ -1,3 +1,4 @@
+import { portraitPromptFixture } from "../../../test/portrait-prompts";
 import { testImagesBinding } from "../../../test/images";
 import { describe, expect, it } from "bun:test";
 import { eq } from "drizzle-orm";
@@ -10,13 +11,13 @@ import type { PortraitProvider } from "../providers";
 
 const testDb = useTestDatabase();
 function environment() {
-  const objects = new Map<string, ArrayBuffer>();
+  const objects = new Map<string, { bytes: ArrayBuffer; customMetadata?: Record<string, string> }>();
   const bucket = {
-    async put(key: string, value: ArrayBuffer) { objects.set(key, value); },
-    async get(key: string) { const data = objects.get(key); return data ? { async arrayBuffer() { return data; } } : null; },
+    async put(key: string, bytes: ArrayBuffer, options?: { customMetadata?: Record<string, string> }) { objects.set(key, { bytes, customMetadata: options?.customMetadata }); },
+    async get(key: string) { const data = objects.get(key); return data ? { customMetadata: data.customMetadata, async arrayBuffer() { return data.bytes; } } : null; },
     async delete(key: string) { objects.delete(key); },
   };
-  return { env: { DB: testDb.database, PORTRAITS: bucket, IMAGES: testImagesBinding(), GENERATION_QUEUE: { async send() {} }, FAL_KEY: "test" } as unknown as GenerationEnv, objects };
+  return { env: { DB: testDb.database, PORTRAITS: bucket, STORIES: { async get() { const raw = JSON.stringify(portraitPromptFixture); return { size: raw.length, async text() { return raw; } }; } }, IMAGES: testImagesBinding(), GENERATION_QUEUE: { async send() {} }, FAL_KEY: "test" } as unknown as GenerationEnv, objects };
 }
 
 describe("portrait generation", () => {

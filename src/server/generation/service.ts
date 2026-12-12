@@ -1,7 +1,7 @@
 import type { D1Database, R2Bucket, Queue, MessageBatch, ImagesBinding } from "@cloudflare/workers-types";
 import { credits } from "../credits";
 import { generationRepository } from "./repository";
-import { generationStorage, generationQueue } from "./storage";
+import { generationStorage, generationQueue, portraitInputKey } from "./storage";
 import { generationRetention, PROCESSING_TIMEOUT_MS, PROCESSING_LEASE_MS } from "./retention";
 import { createPortraitProvider, ProviderRejectedError, type PortraitProvider, type ProviderEnv } from "../providers";
 import { selectedPortraitModel } from "./config";
@@ -10,8 +10,9 @@ import { prepareReferenceImage } from "../image-processing/reference";
 import { watermarkPortrait } from "../watermark";
 import { getPortraitModel } from "../providers";
 import { generationCostsFromEnv, type GenerationCostEnv } from "../credits/config";
+import { composePortraitPrompt, loadPromptRegistry } from "../prompts/registry";
 
-export type GenerationEnv = ProviderEnv & GenerationCostEnv & { DB: D1Database; PORTRAITS: R2Bucket; GENERATION_QUEUE: Queue<{ id: string }>; PORTRAIT_MODEL_ID?: string; FAL_DAILY_LIMIT?: string; MONTHLY_CREDITS?: string; IMAGES: ImagesBinding };
+export type GenerationEnv = ProviderEnv & GenerationCostEnv & { DB: D1Database; PORTRAITS: R2Bucket; STORIES?: R2Bucket; GENERATION_QUEUE: Queue<{ id: string }>; PORTRAIT_MODEL_ID?: string; FAL_DAILY_LIMIT?: string; MONTHLY_CREDITS?: string; IMAGES: ImagesBinding };
 const now = () => Date.now();
 /** Internal entry point. The caller must authenticate and supply an application-level unique key. */
 async function createGeneration(env: GenerationEnv, input: { userId: string; idempotencyKey: string; styleId: number; image: ArrayBuffer; contentType: string }) {
@@ -27,8 +28,9 @@ async function createGeneration(env: GenerationEnv, input: { userId: string; ide
   }
   const style = await repo.activeStyle(input.styleId);
   if (!style) throw new Error("style_not_found");
+  const prompt = composePortraitPrompt(await loadPromptRegistry(env.STORIES), style.slug);
   const portraitCost = generationCostsFromEnv(env).portrait;
-  const id = crypto.randomUUID(); const inputKey = `input/${id}`; const timestamp = now();
+  const id = crypto.randomUUID(); const inputKey = portraitInputKey(id); const timestamp = now();
   try {
     await repo.insert({ id, userId: input.userId, idempotencyKey: key, styleId: input.styleId, modelId: model.id, status: "uploading", inputKey, inputType: model.inputImage.format, createdAt: timestamp, updatedAt: timestamp });
   } catch (error) {
@@ -43,7 +45,7 @@ async function createGeneration(env: GenerationEnv, input: { userId: string; ide
       throw new Error("insufficient_credits");
     }
     const prepared = await prepareReferenceImage(env.IMAGES, input.image, model.inputImage);
-    await generationStorage(env.PORTRAITS).put(inputKey, prepared.image, prepared.contentType);
+    await generationStorage(env.PORTRAITS).put(inputKey, prepared.image, prepared.contentType, { prompt });
     const updated = await repo.transition(id, "uploading", { status: "queued", updatedAt: now() });
     if (!updated) { await generationStorage(env.PORTRAITS).delete(inputKey); throw new Error("upload_expired"); }
   } catch (error) {
@@ -85,11 +87,15 @@ async function processGeneration(env: GenerationEnv, id: string, provider?: Port
   if (row.status === "queued") {
     const model = getPortraitModel(row.modelId);
     const limit = model.provider === "fal" ? falDailyLimit(env.FAL_DAILY_LIMIT) : null;
-    const claimed = await repo.transition(id, "queued", { status: "submitting", leaseUntil: timestamp + PROCESSING_LEASE_MS, updatedAt: timestamp });
-    if (!claimed) return false;
     const object = await generationStorage(env.PORTRAITS).get(row.inputKey);
-    const style = await repo.getStyle(row.styleId);
-    if (!object || !style) {
+    let prompt: string | undefined;
+    if (row.inputKey === portraitInputKey(id)) prompt = object?.customMetadata?.prompt;
+    else if (row.inputKey === `input/${id}`) prompt = (await repo.getStyle(row.styleId))?.prompt;
+    // Load the input before claiming submission so an R2 read failure can be retried safely.
+    const image = object && prompt?.trim() ? await object.arrayBuffer() : undefined;
+    const claimed = await repo.transition(id, "queued", { status: "submitting", leaseUntil: now() + PROCESSING_LEASE_MS, updatedAt: now() });
+    if (!claimed) return false;
+    if (!image || !prompt) {
       const changed = await repo.transition(id, "submitting", { status: "failed", errorCode: "missing_input", updatedAt: now() });
       if (changed) { await credits(env.DB).release(id); await generationStorage(env.PORTRAITS).delete(row.inputKey); } return false;
     }
@@ -99,7 +105,7 @@ async function processGeneration(env: GenerationEnv, id: string, provider?: Port
       return false;
     }
     let requestId: string;
-    try { requestId = await provider.submit({ prompt: style.prompt, image: await object.arrayBuffer(), contentType: row.inputType }); }
+    try { requestId = await provider.submit({ prompt, image, contentType: row.inputType }); }
     catch (error) {
       const rejected = error instanceof ProviderRejectedError;
       const changed = await repo.transition(id, "submitting", { status: rejected ? "failed" : "unknown", errorCode: rejected ? `provider_rejected_${error.status}` : "submission_outcome_unknown", updatedAt: now() });

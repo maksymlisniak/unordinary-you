@@ -1,4 +1,5 @@
 import type { D1Database, Queue, R2Bucket } from "@cloudflare/workers-types";
+import { portraitInputKey } from "./generation/storage";
 
 /**
  * Deleting creations: one item at a time by its owner, or everything after the account is deleted.
@@ -100,7 +101,7 @@ export async function purgeUser(env: DeletionEnv, userId: string) {
 /** Queue handler for purge messages: a follow-up batch, or a storage sweep of ids already removed from D1. */
 export async function handlePurgeMessage(env: DeletionEnv, message: PurgeMessage) {
   if (message.sweep) {
-    for (const id of message.sweep.portraits) { if (!env.PORTRAITS) break; await env.PORTRAITS.delete(`input/${id}`); await deletePrefix(env.PORTRAITS, `output/${id}/`); }
+    for (const id of message.sweep.portraits) { if (!env.PORTRAITS) break; await env.PORTRAITS.delete([`input/${id}`, portraitInputKey(id)]); await deletePrefix(env.PORTRAITS, `output/${id}/`); }
     for (const id of message.sweep.stories) await removeStoryObjects(env.STORIES, id);
     // Rows a racing request may have re-created are removed by a regular batch.
   }

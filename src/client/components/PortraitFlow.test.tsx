@@ -2,7 +2,7 @@ import { beforeAll, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import { useTestDom } from "../../../test/dom";
 import { portraitStyles } from "../../shared/portrait";
-import { PRESET_PORTRAIT_STYLES } from "../../server/db/seed";
+import { privatePortraitPrompts } from "../../../test/portrait-prompts";
 import { readFlowDraft, saveFlowDraft } from "../lib/signInDraft";
 import { PortraitWorkspace } from "./PortraitFlow";
 import { StoryWorkspace } from "./StoryStudio";
@@ -29,7 +29,7 @@ describe("portrait flow", () => {
     expect(url()).toBe("/portrait?style=paper-cut-collage&step=photo");
     expect(view.queryByText("Unknown")).toBeNull();
     expect(view.queryByRole("link", { name: /story studio/i })).toBeNull();
-    for (const style of PRESET_PORTRAIT_STYLES) expect(dom.document.body.innerHTML).not.toContain(style.prompt.slice(0, 40));
+    for (const prompt of privatePortraitPrompts) expect(dom.document.body.innerHTML).not.toContain(prompt.slice(0, 40));
   });
 
   it("returns to the landing portrait section without a catalogue style", () => {

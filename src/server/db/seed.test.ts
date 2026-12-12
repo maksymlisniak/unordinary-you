@@ -7,7 +7,8 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 
 import * as schema from "./schema";
-import { composePortraitPrompt, PRESET_PORTRAIT_STYLES, seedPortraitStyles } from "./seed";
+import { PRESET_PORTRAIT_STYLES, seedPortraitStyles } from "./seed";
+import { composePortraitPrompt } from "../prompts/registry";
 
 function createMigratedTestDb() {
   const sqlite = new Database(":memory:");
@@ -25,12 +26,12 @@ async function expectMatchesPresetStyles(
     .orderBy(asc(schema.portraitStyles.sortOrder));
 
   expect(rows).toHaveLength(3);
+  expect(rows.map(row => row.prompt)).toEqual(["", "", ""]);
   expect(
-    rows.map(({ slug, name, description, prompt, sortOrder, isActive }) => ({
+    rows.map(({ slug, name, description, sortOrder, isActive }) => ({
       slug,
       name,
       description,
-      prompt,
       sortOrder,
       isActive,
     })),
@@ -38,10 +39,13 @@ async function expectMatchesPresetStyles(
 }
 
 describe("portraitStyles migration and seed", () => {
-  test("presets are exactly the three public portrait styles with composed private prompts", () => {
+  test("presets are exactly the three public portrait styles", () => {
     expect(PRESET_PORTRAIT_STYLES.map(style => style.slug)).toEqual(["doodle-you", "paper-cut-collage", "crayon"]);
-    for (const style of PRESET_PORTRAIT_STYLES) expect(style.prompt.length).toBeGreaterThan(100);
-    expect(() => composePortraitPrompt({ "portrait.ai": "{{style}}" }, "crayon")).toThrow("Missing prompt for style: crayon");
+  });
+
+  test("the registry renders a style and rejects missing or oversized prompts", () => {
+    expect(() => composePortraitPrompt({ "portrait.ai": "{{style}}" }, "crayon")).toThrow("portrait_prompt_unavailable");
+    expect(() => composePortraitPrompt({ "portrait.ai": "{{style}}", portraitStyles: { crayon: "星".repeat(3000) } }, "crayon")).toThrow("portrait_prompt_invalid");
     expect(composePortraitPrompt({ "portrait.ai": "A {{style}} B", portraitStyles: { crayon: "<wax>" }, "brand.ai": "C" }, "crayon")).toBe("A <wax> B\n\nC");
   });
 
@@ -53,8 +57,21 @@ describe("portraitStyles migration and seed", () => {
       const retired = sqlite.query("SELECT is_active FROM portrait_styles WHERE slug = 'paper-identity'").get() as { is_active: number };
       expect(retired.is_active).toBe(0);
       sqlite.exec("UPDATE portrait_styles SET is_active = 1 WHERE slug = 'paper-identity'");
-      sqlite.exec(readFileSync(resolve(import.meta.dir, "seed.private.sql"), "utf8"));
+      sqlite.exec(readFileSync(resolve(import.meta.dir, "seed.sql"), "utf8"));
       expect((sqlite.query("SELECT is_active FROM portrait_styles WHERE slug = 'paper-identity'").get() as { is_active: number }).is_active).toBe(0);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test("reseeding preserves a legacy D1 prompt for work already queued", async () => {
+    const { sqlite, db } = createMigratedTestDb();
+    try {
+      await seedPortraitStyles(db);
+      sqlite.exec("UPDATE portrait_styles SET prompt = 'Legacy prompt' WHERE slug = 'crayon'");
+      await seedPortraitStyles(db);
+      sqlite.exec(readFileSync(resolve(import.meta.dir, "seed.sql"), "utf8"));
+      expect(sqlite.query("SELECT prompt FROM portrait_styles WHERE slug = 'crayon'").get()).toEqual({ prompt: "Legacy prompt" });
     } finally {
       sqlite.close();
     }
@@ -72,9 +89,9 @@ describe("portraitStyles migration and seed", () => {
     }
   });
 
-  test("private seed SQL matches PRESET_PORTRAIT_STYLES and is idempotent", async () => {
+  test("seed SQL matches PRESET_PORTRAIT_STYLES and is idempotent", async () => {
     const { sqlite, db } = createMigratedTestDb();
-    const seedSql = readFileSync(resolve(import.meta.dir, "seed.private.sql"), "utf8");
+    const seedSql = readFileSync(resolve(import.meta.dir, "seed.sql"), "utf8");
 
     try {
       sqlite.exec(seedSql);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { useTestDom } from "../../../test/dom";
-import { PRESET_PORTRAIT_STYLES } from "../../server/db/seed";
+import { privatePortraitPrompts } from "../../../test/portrait-prompts";
 import { examplesForStyle } from "../../server/styles/examples";
 import { LEGACY_STYLE_CATALOG } from "../../../test/fixtures/legacy-styles";
 import DarkroomLanding from "./DarkroomLanding";
@@ -31,10 +31,10 @@ describe("landing variants", () => {
             .length,
         ).toBeGreaterThan(0);
       }
-      for (const style of PRESET_PORTRAIT_STYLES) {
-        expect(dom.document.body.textContent).not.toContain(style.prompt);
+      for (const prompt of privatePortraitPrompts) {
+        expect(dom.document.body.textContent).not.toContain(prompt);
         expect(dom.document.body.innerHTML).not.toContain(
-          style.prompt.slice(0, 32),
+          prompt.slice(0, 32),
         );
       }
     });
@@ -64,8 +64,8 @@ describe("landing variants", () => {
 
       const status = view.getByRole("status");
       expect(status.textContent).toContain("Motion Poetry");
-      for (const style of PRESET_PORTRAIT_STYLES) {
-        expect(status.textContent).not.toContain(style.prompt);
+      for (const prompt of privatePortraitPrompts) {
+        expect(status.textContent).not.toContain(prompt);
       }
     });
   }
