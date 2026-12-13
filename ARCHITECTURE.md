@@ -36,7 +36,7 @@ Astro builds the site into static assets served by the Worker. React implements 
 
 1. An authenticated request supplies an idempotency key, a style and a reference photo. The Worker resolves the style prompt from the shared registry, creates a D1 job, reserves the configured cost and normalizes the photo through Cloudflare Images. It stores the photo and rendered prompt in one private R2 object before queuing the job.
 2. The Worker claims the job and reserves from the shared daily fal submission quota before starting paid work. It submits the saved prompt, stores the provider request ID and polls for the result. Portraits queued before the switch retain their D1 style prompt. A confirmed failure returns the credits. A portrait with an uncertain submission remains `unknown` with its credits reserved.
-3. On success, the Worker watermarks the result through Cloudflare Images, saves both versions in R2 and commits the reservation. The owner can retrieve the watermarked version. Completed portraits stay in storage until deletion. Rows already expired under the earlier policy stay expired.
+3. On success, the Worker watermarks the result through Cloudflare Images and saves both versions in R2. The portrait repository publishes the final state and settles the reservation in one guarded D1 transaction. Owner deletion reconciles any outstanding reservation on a legacy terminal row before removing it. The owner can retrieve the watermarked version. Completed portraits stay in storage until deletion. Rows already expired under the earlier policy stay expired.
 
 ## Story lifecycle
 

@@ -1,3 +1,4 @@
+import { deletePortrait } from "../deletion";
 import { Hono } from "hono";
 import { createCreditRoutes } from "../credits/routes";
 import { createGenerationRoutes } from "./routes";
@@ -271,20 +272,17 @@ describe("generation integration", () => {
     try {
       const realDb = env.DB;
       const id = await generationLifecycle(env).create({ userId: "user", idempotencyKey: "credit-recovery", styleId: 1, image: testImage, contentType: "image/jpeg" });
-      let failed = false;
-      env.DB = new Proxy(realDb, { get(target, prop) {
-        if (prop === "prepare") return (sql: string) => {
-          if (!failed && sql.startsWith("UPDATE credit_reservations SET status = 'committed'")) { failed = true; throw new Error("temporary D1 failure"); }
-          return target.prepare(sql);
-        };
-        return Reflect.get(target, prop, target);
-      } });
+      await realDb.prepare(`CREATE TRIGGER test_fail_finish BEFORE UPDATE ON portrait_generations
+        WHEN NEW.status = 'completed' BEGIN SELECT RAISE(ABORT, 'test finish failure'); END`).run();
       const provider: PortraitProvider = { async submit() { return "req-1"; }, async result() { return { state: "completed", image: new Uint8Array([1]).buffer, contentType: "image/webp" }; } };
       const lifecycle = generationLifecycle(env);
       await lifecycle.process(id, provider, testWatermark);
       await expect(lifecycle.process(id, provider, testWatermark)).rejects.toThrow();
-      expect((await lifecycle.getForUser(id, "user"))?.status).toBe("completed");
+      expect((await lifecycle.getForUser(id, "user"))?.status).toBe("processing");
+      expect(await lifecycle.getPreviewForUser(id, "user")).toBeNull();
+      expect(await deletePortrait(env, "user", id)).toBe("in_progress");
       expect(await credits(realDb).balance("user")).toMatchObject({ available: 9, reserved: 1, spent: 0 });
+      await realDb.prepare("DROP TRIGGER test_fail_finish").run();
       await lifecycle.process(id, provider, testWatermark);
       expect(await credits(realDb).balance("user")).toMatchObject({ available: 9, reserved: 0, spent: 1 });
       expect(await bucket.get(portraitInputKey(id))).toBeNull();
@@ -295,23 +293,72 @@ describe("generation integration", () => {
     try {
       const realDb = env.DB;
       const id = await generationLifecycle(env).create({ userId: "user", idempotencyKey: "release-recovery", styleId: 1, image: testImage, contentType: "image/jpeg" });
-      let failed = false;
-      env.DB = new Proxy(realDb, { get(target, prop) {
-        if (prop === "prepare") return (sql: string) => {
-          if (!failed && sql.startsWith("UPDATE credit_reservations SET status = 'released'")) { failed = true; throw new Error("temporary D1 failure"); }
-          return target.prepare(sql);
-        };
-        return Reflect.get(target, prop, target);
-      } });
-      const provider: PortraitProvider = { async submit() { throw new ProviderRejectedError(400); }, async result() { return { state: "pending" }; } };
+      await realDb.prepare(`CREATE TRIGGER test_fail_finish BEFORE UPDATE ON portrait_generations
+        WHEN NEW.status = 'failed' BEGIN SELECT RAISE(ABORT, 'test finish failure'); END`).run();
+      let submissions = 0;
+      const provider: PortraitProvider = { async submit() { submissions++; throw new ProviderRejectedError(400); }, async result() { return { state: "pending" }; } };
       const lifecycle = generationLifecycle(env);
       await expect(lifecycle.process(id, provider, testWatermark)).rejects.toThrow();
-      expect((await lifecycle.getForUser(id, "user"))?.status).toBe("failed");
+      expect((await lifecycle.getForUser(id, "user"))?.status).toBe("submitting");
+      expect(await deletePortrait(env, "user", id)).toBe("in_progress");
       expect(await credits(realDb).balance("user")).toMatchObject({ available: 9, reserved: 1, spent: 0 });
+      await realDb.prepare("DROP TRIGGER test_fail_finish").run();
       await lifecycle.process(id, provider, testWatermark);
+      expect(submissions).toBe(1);
       expect(await credits(realDb).balance("user")).toMatchObject({ available: 10, reserved: 0, spent: 0 });
     } finally { await mf.dispose(); }
   });
+  it("releases a quota-denied reservation after the terminal batch retries", async () => {
+    const { mf, env } = await setup();
+    try {
+      env.FAL_DAILY_LIMIT = "1";
+      const lifecycle = generationLifecycle(env);
+      const create = (userId: string) => lifecycle.create({ userId, idempotencyKey: "quota-retry", styleId: 1, image: testImage, contentType: "image/jpeg" });
+      let submissions = 0;
+      const provider: PortraitProvider = {
+        async submit() { submissions++; return "request"; },
+        async result() { return { state: "pending" }; },
+      };
+      await lifecycle.process(await create("first"), provider);
+      const denied = await create("second");
+      await env.DB.prepare(`CREATE TRIGGER test_fail_finish BEFORE UPDATE ON portrait_generations
+        WHEN NEW.status = 'failed' BEGIN SELECT RAISE(ABORT, 'test finish failure'); END`).run();
+      await expect(lifecycle.process(denied, provider)).rejects.toThrow();
+      expect(await lifecycle.getForUser(denied, "second")).toMatchObject({ status: "submitting", errorCode: "fal_daily_limit_reached" });
+      await env.DB.prepare("DROP TRIGGER test_fail_finish").run();
+      await lifecycle.process(denied, provider);
+      expect(submissions).toBe(1);
+      expect(await credits(env.DB).balance("second")).toMatchObject({ reserved: 0, spent: 0 });
+    } finally { await mf.dispose(); }
+  });
+
+  it("settles a legacy failed portrait that the owner deletes before scheduled recovery", async () => {
+    const { mf, env } = await setup();
+    try {
+      const id = await generationLifecycle(env).create({ userId: "user", idempotencyKey: "legacy-delete", styleId: 1, image: testImage, contentType: "image/jpeg" });
+      await env.DB.prepare("UPDATE portrait_generations SET status='failed' WHERE id=?").bind(id).run();
+      expect(await credits(env.DB).balance("user")).toMatchObject({ reserved: 1 });
+      expect(await deletePortrait(env, "user", id)).toBe("deleted");
+      expect(await credits(env.DB).balance("user")).toMatchObject({ available: 10, reserved: 0, spent: 0 });
+    } finally { await mf.dispose(); }
+  });
+
+  it("does not reserve credits after an interrupted upload is expired and deleted", async () => {
+    const { mf, env } = await setup();
+    try {
+      const id = crypto.randomUUID();
+      const started = Date.now() - 11 * 60_000;
+      await generationRepository(env.DB).insert({
+        id, userId: "user", idempotencyKey: "late-reservation", styleId: 1, modelId: "unused",
+        status: "uploading", inputKey: portraitInputKey(id), inputType: "image/jpeg", createdAt: started, updatedAt: started,
+      });
+      await generationLifecycle(env).maintain();
+      expect(await deletePortrait(env, "user", id)).toBe("deleted");
+      expect(await credits(env.DB).reserveForPortrait("user", id, started, 1)).toBe("insufficient");
+      expect(await credits(env.DB).balance("user")).toMatchObject({ reserved: 0, spent: 0 });
+    } finally { await mf.dispose(); }
+  });
+
   it("rejects creation when all ten monthly credits are reserved", async () => {
     const { mf, env } = await setup();
     try {

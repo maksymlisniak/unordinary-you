@@ -1,5 +1,5 @@
 import type { portraitGenerations } from "../db/schema";
-import type { generationRepository } from "./repository";
+import type { PortraitRepository } from "./repository";
 import type { generationStorage } from "./storage";
 
 /** Finished portraits are kept until the owner deletes them or their account. This bounds processing and orphan cleanup only. */
@@ -9,8 +9,8 @@ const TERMINAL_STATUSES = new Set(["completed", "failed", "unknown", "expired"])
 const INPUT_STATUSES = new Set(["uploading", "queued", "submitting", "processing"]);
 
 type Generation = typeof portraitGenerations.$inferSelect;
-type Repository = ReturnType<typeof generationRepository>;
-type Storage = ReturnType<typeof generationStorage>;
+type Repository = Pick<PortraitRepository, "get">;
+type Storage = Pick<ReturnType<typeof generationStorage>, "delete" | "list">;
 
 /** Owns retention policy and cleanup of objects referenced by generation records. */
 export function generationRetention(repo: Repository, storage: Storage) {
