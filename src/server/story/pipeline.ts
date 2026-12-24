@@ -1,4 +1,5 @@
 import type { StoryFormat } from "../../shared/story";
+import { StoryError } from "./log";
 import { prompt, type PromptSnapshot } from "./registry";
 
 export type StoryInput = { story: string; theme?: string; photo?: string; registry: PromptSnapshot };
@@ -17,17 +18,51 @@ export const stages: Record<StoryFormat, string[][]> = {
 };
 export const usesReference = (format: StoryFormat) => stages[format].some(group => group.includes("reference"));
 
+/** Strict-mode schema for the plan request. It mirrors parsePlan, which stays the final validator: lengths, unique names and slots, and known speakers are checked only there. */
+export function planSchema(format: StoryFormat) {
+  const string = (description: string) => ({ type: "string", description });
+  const object = (properties: Record<string, object>) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
+  const list = (items: object, minItems: number, maxItems: number) => ({ type: "array", items, minItems, maxItems });
+  const count = format === "comicBook" ? 2 : 4;
+  const scene = object({
+    visual: string("Illustration instructions for this scene"),
+    ...(format === "comicBook" ? { lettering: list(object({
+      panel: { type: "integer", enum: [1, 2, 3] }, side: { type: "string", enum: ["left", "right"] },
+      speaker: string("Exact name of a cast member"), text: string("Words said aloud, at most 90 characters"),
+    }), 0, 6) } : {}),
+    ...(format === "childrensBook" ? { text: string("Localized prose for the page, at most 400 characters") } : {}),
+  });
+  return object({
+    language: string("Language code of the story"), title: string("Localized title, at most 150 characters"),
+    cover: string("Cover artwork instructions"), music: string("Music direction"), visualIdentity: string("Shared art direction"),
+    cast: list(object({
+      name: string("Short unique name, at most 40 characters"), look: string("Species or kind first, then appearance, at most 600 characters"),
+      role: string("Role in the story, at most 200 characters"),
+    }), 1, 8),
+    scenes: list(scene, count, count),
+  });
+}
+
+/** The model's text from a completed plan request. Receipts issued before the chat completions endpoint hold it in `output`. */
+export function planOutput(result: { output?: unknown; choices?: { message?: { content?: unknown } }[] } | null): string {
+  const output = result?.output ?? result?.choices?.[0]?.message?.content;
+  if (typeof output !== "string") throw new StoryError("Missing plan output");
+  return output;
+}
+
 export function parsePlan(raw: string, format: StoryFormat): Plan {
-  const plan = JSON.parse(raw.trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/g, "")) as Plan;
+  let plan: Plan;
+  try { plan = JSON.parse(raw.trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/g, "")) as Plan; }
+  catch { throw new StoryError("Invalid plan JSON"); } // the native message quotes the plan
   const text = (value: unknown, max: number) => typeof value === "string" && value.trim().length > 0 && value.length <= max;
   if (!plan || !text(plan.title, 150) || !text(plan.language, 35) || !text(plan.visualIdentity, 3500)
     || !Array.isArray(plan.scenes) || plan.scenes.length !== (format === "comicBook" ? 2 : 4)
     || !plan.scenes.every(scene => scene && text(scene.visual, 3500))
-    || !(format === "motionStory" ? text(plan.music, 2300) : text(plan.cover, 3500))) throw new Error("Invalid story plan");
+    || !(format === "motionStory" ? text(plan.music, 2300) : text(plan.cover, 3500))) throw new StoryError("Invalid story plan");
   const cast = plan.cast;
   if (cast !== undefined && (!Array.isArray(cast) || cast.length < 1 || cast.length > 8
     || !cast.every(member => member && text(member.name, 40) && text(member.look, 600) && (member.role === undefined || text(member.role, 200)))
-    || new Set(cast.map(member => member.name.trim().toLowerCase())).size !== cast.length)) throw new Error("Invalid cast");
+    || new Set(cast.map(member => member.name.trim().toLowerCase())).size !== cast.length)) throw new StoryError("Invalid cast");
   const castName = (speaker: unknown) => typeof speaker === "string"
     ? cast?.find(member => member.name.trim().toLowerCase() === speaker.trim().toLowerCase())?.name : undefined;
   // Models sometimes copy long story sentences into balloons; shorten them instead of discarding paid work.
@@ -43,20 +78,20 @@ export function parsePlan(raw: string, format: StoryFormat): Plan {
     if (format === "comicBook" && Array.isArray(scene.lettering)) {
       for (const line of scene.lettering) if (line && typeof line.text === "string") line.text = clip(line.text, 110);
     }
-    if (format === "childrensBook" && !text(scene.text, 400)) throw new Error("Invalid page prose");
+    if (format === "childrensBook" && !text(scene.text, 400)) throw new StoryError("Invalid page prose");
     if (format !== "comicBook") continue;
-    if (!Array.isArray(scene.lettering) || scene.lettering.length > 6) throw new Error("Invalid dialogue");
+    if (!Array.isArray(scene.lettering) || scene.lettering.length > 6) throw new StoryError("Invalid dialogue");
     const slots = new Set<string>();
     for (const line of scene.lettering) {
-      if (!line || ![1, 2, 3].includes(line.panel) || !["left", "right"].includes(line.side) || !text(line.text, 110)) throw new Error("Invalid balloon");
+      if (!line || ![1, 2, 3].includes(line.panel) || !["left", "right"].includes(line.side) || !text(line.text, 110)) throw new StoryError("Invalid balloon");
       const key = `${line.panel}:${line.side}`;
-      if (slots.has(key)) throw new Error("Duplicate balloon");
+      if (slots.has(key)) throw new StoryError("Duplicate balloon");
       // With a cast, every balloon must name who says it so the page can stage that speaker under it.
       if (cast) {
         const name = castName(line.speaker);
-        if (!name) throw new Error("Unknown speaker");
+        if (!name) throw new StoryError("Unknown speaker");
         line.speaker = name;
-      } else if (line.speaker !== undefined && !text(line.speaker, 40)) throw new Error("Invalid balloon");
+      } else if (line.speaker !== undefined && !text(line.speaker, 40)) throw new StoryError("Invalid balloon");
       slots.add(key);
     }
   }
@@ -74,12 +109,15 @@ export function submission(format: StoryFormat, stage: string, input: StoryInput
     const schema = JSON.stringify({ language: "xx", title: "localized title", cover: "cover description",
       music: "music direction", visualIdentity: "art direction",
       cast: [{ name: "short unique name", look: "species or kind, build, colours, clothing, distinctive features", role: "role in the story" }], scenes: Array.from({ length: count }, () => scene) });
-    return { endpoint: "openrouter/router", payload: {
-      model: "openai/gpt-5.4-mini", max_tokens: 5000,
-      prompt: prompt(registry, "story.director", { format, count, rules: d[format], schema, story, theme: input.theme }),
+    // OpenAI-compatible passthrough to OpenRouter: unlike `openrouter/router`, it accepts response_format.
+    return { endpoint: "openrouter/router/openai/v1/chat/completions", payload: {
+      model: "openai/gpt-5.4-mini", max_tokens: 5000, reasoning: { effort: "none" },
+      messages: [{ role: "user", content: prompt(registry, "story.director", { format, count, rules: d[format], schema, story, theme: input.theme }) }],
+      response_format: { type: "json_schema", json_schema: { name: "story_plan", strict: true, schema: planSchema(format) } },
+      provider: { require_parameters: true }, // route only to providers that enforce the schema
     } };
   }
-  if (!plan) throw new Error("Missing plan");
+  if (!plan) throw new StoryError("Missing plan");
   if (stage === "music") return { endpoint: "fal-ai/ace-step/prompt-to-audio", payload: {
     prompt: prompt(registry, "story.music", { direction: plan.music }), duration: 16, instrumental: true,
   } };

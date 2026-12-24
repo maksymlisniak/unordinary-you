@@ -1,5 +1,5 @@
 import { credits } from "../credits";
-import { describe, expect, it, spyOn } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { Hono } from "hono";
 import { testImagesBinding } from "../../../test/images";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
@@ -9,7 +9,7 @@ import worker, { app } from "../index";
 import type { AppEnv } from "../middlewares/auth";
 import { storyFormats, storyLength, type StoryFormat } from "../../shared/story";
 import { maintainStories, processStory, storyKey, type StoryBindings } from "./jobs";
-import { parsePlan, stages, submission } from "./pipeline";
+import { parsePlan, planOutput, planSchema, stages, submission } from "./pipeline";
 import { snapshotPrompts } from "./registry";
 import { parsePromptRegistry, registryKey } from "../prompts/registry";
 import { storyRoutes } from "./routes";
@@ -94,7 +94,7 @@ describe("story registry and plans", () => {
     const { format, mood } = fixture("comicBook");
     const prompts = snapshotPrompts(parsePromptRegistry(registry), format, mood);
     expect(() => snapshotPrompts({ ...parsePromptRegistry(registry), pipeline: {} }, format, mood)).toThrow();
-    expect(submission(format, "plan", { registry: prompts, story: "Луна & море" }).payload.prompt)
+    expect(submission(format, "plan", { registry: prompts, story: "Луна & море" }).payload.messages![0].content)
       .toContain("Луна & море");
     const plan = direction(format);
     plan.scenes[0].lettering.push(plan.scenes[0].lettering[0]);
@@ -236,6 +236,7 @@ describe("story pipeline", () => {
     const { id } = input;
     const requests: string[] = [];
     let failRender = true;
+    const errors = spyOn(console, "error").mockImplementation(() => undefined);
     const original = globalThis.fetch;
     const fetchMock = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async (arg, init) => {
       const url = new URL(arg instanceof Request ? arg.url : String(arg));
@@ -248,7 +249,7 @@ describe("story pipeline", () => {
           return Response.json({ request_id: String(requests.length) });
         }
         if (url.pathname.endsWith("/status")) return Response.json({ status: "COMPLETED" });
-        if (url.pathname.startsWith("/openrouter/")) return Response.json({ output: JSON.stringify(direction(format)) });
+        if (url.pathname.startsWith("/openrouter/")) return Response.json({ choices: [{ message: { content: JSON.stringify(direction(format)) } }] });
         return Response.json({ images: [{ url: "https://v3.fal.media/image" }],
           audio: { url: "https://storage.googleapis.com/falserverless/audio.wav" } });
       }
@@ -281,6 +282,7 @@ describe("story pipeline", () => {
       }
       expect(await test.status(id)).toMatchObject({ status: "ready", stage: stages[format].length });
       expect(await credits(env.DB).balance("owner")).toMatchObject({ reserved: 0, spent: cost });
+      expect(errors.mock.calls).toEqual([[expect.objectContaining({ event: "story_attempt_failed", jobId: id, task: "export", errorCode: "renderer_response_unavailable", httpStatus: 503 })]]);
       expect(requests.length).toBe({ comicBook: 5, childrensBook: 4, motionStory: 4 }[format]);
       expect(requests.filter(path => path.endsWith("/edit"))).toHaveLength({ comicBook: 3, childrensBook: 2, motionStory: 1 }[format]);
       if (format === "motionStory") expect(requests.filter(path => path.includes("ace-step"))).toHaveLength(1);
@@ -319,7 +321,7 @@ describe("story pipeline", () => {
         await env.DB.prepare("UPDATE story_jobs SET status='processing' WHERE id=?").bind(id).run();
         for (const path of ["pages", "pages/0"]) expect((await test.routes.request(`/api/stories/${id}/${path}`, {}, env)).status).toBe(404);
       }
-    } finally { fetchMock.mockRestore(); await test.mf.dispose(); }
+    } finally { errors.mockRestore(); fetchMock.mockRestore(); await test.mf.dispose(); }
   }, 20_000);
 
   it("validates an uploaded photo, checkpoints it with the theme and uses it only for artwork", async () => {
@@ -347,7 +349,7 @@ describe("story pipeline", () => {
       expect(JSON.parse(listed)).toMatchObject({ jobs: [{ id: input.id, mood: input.mood, theme, storyPreview: input.story, hasPhoto: true, createdAt: expect.any(Number) }] });
       for (const secret of ["registry", "data:image", "cGhvdG8=", "{{"]) expect(listed).not.toContain(secret);
       const storyPlan = submission(input.format, "plan", saved);
-      expect(storyPlan.payload.prompt).toContain(theme);
+      expect(storyPlan.payload.messages![0].content).toContain(theme);
       expect(JSON.stringify(storyPlan)).not.toContain(saved.photo);
       const sheet = "data:image/png;base64,c2hlZXQ=";
       for (const format of formats) {
@@ -460,6 +462,285 @@ describe("story pipeline", () => {
       expect(ack).toHaveBeenCalledTimes(1);
       expect(await test.status(uncertain.id)).toMatchObject({ status: "unknown", provider_id: null });
     } finally { await test.mf.dispose(); }
+  }, 20_000);
+});
+
+describe("strict plan schema", () => {
+  type Schema = { type: string; properties?: Record<string, Schema>; required?: string[]; additionalProperties?: boolean; items?: Schema; enum?: unknown[]; minItems?: number; maxItems?: number };
+  /** The smallest value the schema allows. */
+  const sample = (schema: Schema): unknown => schema.enum ? schema.enum[0]
+    : schema.type === "object" ? Object.fromEntries(Object.entries(schema.properties!).map(([key, value]) => [key, sample(value)]))
+    : schema.type === "array" ? Array.from({ length: schema.minItems! }, () => sample(schema.items!)) : "x";
+  const strict = (schema: Schema) => {
+    const allowed = ["type", "description", "enum", "properties", "required", "additionalProperties", "items", "minItems", "maxItems"];
+    expect(Object.keys(schema).filter(key => !allowed.includes(key))).toEqual([]);
+    if (schema.type === "object") {
+      expect(schema.additionalProperties).toBe(false);
+      expect(schema.required).toEqual(Object.keys(schema.properties!));
+      Object.values(schema.properties!).forEach(strict);
+    }
+    if (schema.items) strict(schema.items);
+  };
+  for (const format of formats) it(`sends a strict ${format} schema that parsePlan accepts`, () => {
+    const { mood } = fixture(format);
+    const { endpoint, payload } = submission(format, "plan", { registry: snapshotPrompts(parsePromptRegistry(registry), format, mood), story: "story" });
+    expect(endpoint).toBe("openrouter/router/openai/v1/chat/completions");
+    expect(payload).toMatchObject({ model: "openai/gpt-5.4-mini", provider: { require_parameters: true },
+      response_format: { type: "json_schema", json_schema: { strict: true, schema: planSchema(format) } } });
+    expect(payload).not.toHaveProperty("prompt");
+    const schema = planSchema(format) as Schema;
+    strict(schema);
+    const scene = schema.properties!.scenes.items!;
+    expect(Object.keys(scene.properties!)).toEqual(["visual", ...({ comicBook: ["lettering"], childrensBook: ["text"], motionStory: [] }[format])]);
+    const plan = sample(schema) as { scenes: { lettering?: unknown[] }[] };
+    if (format === "comicBook") {
+      const balloon = scene.properties!.lettering.items!;
+      expect(balloon.properties).toMatchObject({ panel: { enum: [1, 2, 3] }, side: { enum: ["left", "right"] } });
+      plan.scenes[0].lettering = [sample(balloon)];
+    }
+    expect(() => parsePlan(JSON.stringify(plan), format)).not.toThrow();
+  });
+
+  it("reads plan text from both endpoints' results", () => {
+    expect(planOutput({ output: "old" })).toBe("old");
+    expect(planOutput({ choices: [{ message: { content: "new" } }] })).toBe("new");
+    for (const bad of [null, {}, { output: 5 }, { choices: [] }, { choices: [{ message: { content: null } }] }]) expect(() => planOutput(bad)).toThrow("Missing plan output");
+  });
+});
+
+describe("plan regeneration", () => {
+  const secret = "СЕКРЕТ";
+  const chat = (content: unknown) => ({ choices: [{ message: { content } }] });
+  const good = () => chat(JSON.stringify(direction("comicBook")));
+  // The production incident: a balloon text without its closing quote.
+  const malformed = chat(JSON.stringify(direction("comicBook")).replace('Реплика 0"', secret));
+  const unknownSpeaker = () => {
+    const plan = { ...direction("comicBook"), cast: [{ name: secret, look: "cat" }] };
+    return chat(JSON.stringify(plan));
+  };
+  let test: Awaited<ReturnType<typeof setup>>;
+  let id: string;
+  let posts: { url: string; body: string }[];
+  let gets: string[];
+  let results: unknown[];
+  /** Overrides the reply to a status or result request. */
+  let intercept: ((path: string) => Response | Promise<Response> | undefined) | undefined;
+  let logs: Record<string, unknown>[];
+  let spies: { mockRestore(): void }[];
+
+  beforeEach(async () => {
+    test = await setup();
+    [posts, gets, results, logs, intercept] = [[], [], [], [], undefined];
+    const original = globalThis.fetch;
+    const record = (entry: unknown) => { logs.push(entry as Record<string, unknown>); };
+    spies = [
+      spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async (arg, init) => {
+        const url = new URL(arg instanceof Request ? arg.url : String(arg));
+        if (url.hostname !== "queue.fal.run") return original(arg, init);
+        if (init?.method === "POST") {
+          posts.push({ url: url.pathname, body: String(init.body) });
+          return Response.json({ request_id: `req-${posts.length}` });
+        }
+        gets.push(url.pathname);
+        const reply = await intercept?.(url.pathname);
+        if (reply) return reply;
+        if (url.pathname.endsWith("/status")) return Response.json({ status: "COMPLETED" });
+        return Response.json(results[Number(url.pathname.split("-").at(-1)) - 1]);
+      }),
+      spyOn(console, "error").mockImplementation(record), spyOn(console, "info").mockImplementation(record),
+    ];
+    const input = fixture("comicBook");
+    id = input.id;
+    expect((await test.post({ ...input, theme: secret, story: `${secret} ${input.story}` })).status).toBe(202);
+  });
+  afterEach(async () => { spies.forEach(spy => spy.mockRestore()); await test.mf.dispose(); });
+
+  const run = async () => { await test.expedite(id); await processStory(test.env, id); };
+  const runs = async (count: number) => { for (let i = 0; i < count; i++) await run(); };
+  const status = () => test.status(id);
+  const balance = () => credits(test.env.DB).balance("owner");
+  const resultReads = (request: number) => gets.filter(path => path === `/openrouter/router/requests/req-${request}`).length;
+  const events = (event: string) => logs.filter(entry => entry.event === event);
+  const failOn = (when: string) => test.env.DB.prepare(`CREATE TRIGGER test_crash BEFORE UPDATE ON story_jobs WHEN ${when} BEGIN SELECT RAISE(ABORT, 'test crash'); END`).run();
+  const heal = () => test.env.DB.prepare("DROP TRIGGER test_crash").run();
+  const brokenPut = (suffix: string) => ({ ...test.env, STORIES: new Proxy(test.env.STORIES, {
+    get(bucket, prop) {
+      if (prop === "put") return async (...args: Parameters<typeof bucket.put>) => {
+        if (args[0].endsWith(suffix)) throw new Error(`R2 unavailable ${secret}`);
+        return bucket.put(...args);
+      };
+      const value = Reflect.get(bucket, prop);
+      return typeof value === "function" ? value.bind(bucket) : value;
+    },
+  }) });
+
+  it("asks for a fresh plan after a malformed one and never reads the rejected result again", async () => {
+    results = [malformed, good()];
+    await runs(4);
+    expect(posts.map(post => post.url)).toEqual(Array(2).fill("/openrouter/router/openai/v1/chat/completions"));
+    expect([resultReads(1), resultReads(2)]).toEqual([1, 1]);
+    expect(await status()).toMatchObject({ stage: 1, status: "pending" });
+    expect(await balance()).toMatchObject({ available: 5, reserved: 5, spent: 0 });
+    expect(events("story_plan_rejected")).toEqual([{ event: "story_plan_rejected", jobId: id, format: "comicBook", stage: 0, task: "plan", generation: 1, reason: "invalid_plan_json", regenerate: true }]);
+    expect(events("story_submission_accepted").map(entry => entry.requestId)).toEqual(["req-1", "req-2"]);
+    expect(events("story_stage_completed")).toHaveLength(1);
+  }, 20_000);
+
+  it("fails after three rejected plans, releases the credits and keeps private text out of the logs", async () => {
+    results = [malformed, unknownSpeaker(), {}];
+    await runs(8);
+    expect(posts).toHaveLength(3);
+    expect([1, 2, 3].map(resultReads)).toEqual([1, 1, 1]);
+    expect(await status()).toMatchObject({ stage: 0, status: "failed" });
+    expect(await balance()).toMatchObject({ available: 10, reserved: 0, spent: 0 });
+    expect(events("story_plan_rejected").map(({ reason, regenerate }) => [reason, regenerate]))
+      .toEqual([["invalid_plan_json", true], ["unknown_speaker", true], ["missing_plan_output", false]]);
+    expect(events("story_failed")).toEqual([expect.objectContaining({ jobId: id, task: "plan-3", reason: "plan_regenerations_exhausted" })]);
+    const text = JSON.stringify(logs);
+    for (const hidden of [secret, "Вокзал", "Реплика", "Painted", "fixture", "owner", "https://"]) expect(text).not.toContain(hidden);
+  }, 20_000);
+
+  it("retries transient failures against the same receipt, including one from the previous endpoint", async () => {
+    results = [{ output: JSON.stringify(direction("comicBook")) }];
+    await run();
+    const failures = [
+      (path: string) => path.endsWith("/status") ? new Response(null, { status: 503 }) : undefined,
+      (path: string) => path.endsWith("/status") ? undefined : new Response(secret, { status: 500 }),
+      () => { throw new TypeError(`network ${secret}`); },
+    ];
+    for (const failure of failures) { intercept = failure; await run(); expect((await status())?.status).toBe("pending"); }
+    intercept = path => path.endsWith("/status") ? Response.json({ status: "IN_PROGRESS" }) : undefined;
+    const quiet = logs.length;
+    await run();
+    expect(logs).toHaveLength(quiet);
+    intercept = undefined;
+    await run();
+    expect(posts).toHaveLength(1);
+    expect(await status()).toMatchObject({ stage: 1, status: "pending" });
+    expect(await test.env.STORIES.head(storyKey(id, "plan-rejected"))).toBeNull();
+    expect(events("story_attempt_failed").map(({ attempt, final, errorType, errorCode, httpStatus }) => [attempt, final, errorType, errorCode, httpStatus])).toEqual([
+      [1, false, "StoryError", "fal_status_response_unavailable", 503],
+      [2, false, "StoryError", "fal_result_response_unavailable", 500],
+      [3, false, "TypeError", "unexpected_error", undefined],
+    ]);
+    expect(JSON.stringify(logs)).not.toContain(secret);
+  }, 20_000);
+
+  it("submits once when the job write fails after the rejection and deliveries are duplicated", async () => {
+    results = [malformed, good()];
+    await run();
+    await failOn("NEW.status='pending'");
+    await test.expedite(id);
+    await expect(processStory(test.env, id)).rejects.toThrow("test crash");
+    await heal();
+    await test.expedite(id);
+    await Promise.all([1, 2, 3].map(() => processStory(test.env, id)));
+    expect(posts).toHaveLength(2);
+    expect(resultReads(1)).toBe(1);
+    await run();
+    expect(await status()).toMatchObject({ stage: 1 });
+  }, 20_000);
+
+  it("keeps the receipt when the rejection marker cannot be written", async () => {
+    results = [malformed, good()];
+    await run();
+    await test.expedite(id);
+    await processStory(brokenPut("plan-rejected"), id);
+    expect(await status()).toMatchObject({ status: "pending", stage: 0 });
+    expect(posts).toHaveLength(1);
+    await runs(3);
+    expect(posts).toHaveLength(2);
+    expect(await status()).toMatchObject({ stage: 1 });
+    expect(JSON.stringify(logs)).not.toContain(secret);
+  }, 20_000);
+
+  it("stops as unknown when a regenerated submission has no receipt", async () => {
+    results = [malformed, good()];
+    await runs(2);
+    await test.expedite(id);
+    await expect(processStory(brokenPut("plan-2-request"), id)).rejects.toThrow("R2 unavailable");
+    expect(await status()).toMatchObject({ status: "submitting", provider_id: "plan-2" });
+    expect(events("story_submission_checkpoint_failed")).toHaveLength(1);
+    await runs(3);
+    expect(posts).toHaveLength(2);
+    expect(await status()).toMatchObject({ status: "unknown" });
+    expect(await balance()).toMatchObject({ available: 10, reserved: 0 });
+  }, 20_000);
+
+  it("resumes from the regenerated receipt when the job write after it is lost", async () => {
+    results = [malformed, good()];
+    await runs(2);
+    await failOn("OLD.status='submitting' AND NEW.status='processing'");
+    await test.expedite(id);
+    await expect(processStory(test.env, id)).rejects.toThrow("test crash");
+    await heal();
+    await runs(2);
+    expect(posts).toHaveLength(2);
+    expect(await status()).toMatchObject({ stage: 1 });
+    expect(events("story_submission_recovered")).toHaveLength(1);
+  }, 20_000);
+
+  it("ends the job when it stopped after the last rejection was recorded", async () => {
+    results = [malformed, malformed, malformed];
+    await runs(5);
+    await failOn("NEW.status IN ('failed','pending')");
+    await test.expedite(id);
+    await expect(processStory(test.env, id)).rejects.toThrow("test crash");
+    await heal();
+    await run();
+    expect(posts).toHaveLength(3);
+    expect(resultReads(3)).toBe(1);
+    expect(await status()).toMatchObject({ status: "failed" });
+    expect(await balance()).toMatchObject({ available: 10, reserved: 0 });
+  }, 20_000);
+
+  it("does not let a worker with an expired lease start another submission", async () => {
+    results = [malformed, good()];
+    await run();
+    const paused = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    let first = true;
+    intercept = async path => {
+      if (first && !path.endsWith("/status")) { first = false; paused.resolve(); await resume.promise; }
+      return undefined as unknown as Response;
+    };
+    await test.expedite(id);
+    const stale = processStory(test.env, id);
+    await paused.promise;
+    await runs(2); // a new lease rejects the plan and submits the second one
+    expect(posts).toHaveLength(2);
+    resume.resolve();
+    await stale;
+    expect(events("story_lease_lost")).toHaveLength(1);
+    expect(await status()).toMatchObject({ status: "processing" });
+    await run();
+    expect(posts).toHaveLength(2);
+    expect(await status()).toMatchObject({ stage: 1 });
+  }, 20_000);
+
+  it("defers a regeneration that reaches the daily limit and resumes it later", async () => {
+    results = [malformed, good()];
+    test.env.FAL_DAILY_LIMIT = "1";
+    await runs(3);
+    expect(posts).toHaveLength(1);
+    expect(await status()).toMatchObject({ stage: 0, status: "pending" });
+    expect((await status())!.due_at).toBeGreaterThan(Date.now());
+    expect(events("story_daily_limit_deferred")).toEqual([expect.objectContaining({ task: "plan-2", limit: 1 })]);
+    expect(await balance()).toMatchObject({ reserved: 5 });
+    test.env.FAL_DAILY_LIMIT = "5";
+    await runs(2);
+    expect(posts).toHaveLength(2);
+    expect(resultReads(1)).toBe(1);
+    expect(await status()).toMatchObject({ stage: 1 });
+  }, 20_000);
+
+  it("removes every plan attempt when the story is deleted", async () => {
+    results = [malformed, malformed, malformed];
+    await runs(6);
+    const keys = async () => (await test.env.STORIES.list({ prefix: storyKey(id, "") })).objects.map(object => object.key.split("/").at(-1));
+    expect(await keys()).toEqual(expect.arrayContaining(["plan-request", "plan-rejected", "plan-3-request", "plan-3-rejected"]));
+    expect((await test.routes.request(`/api/stories/${id}`, { method: "DELETE" }, test.env)).status).toBe(204);
+    expect(await keys()).toEqual([]);
   }, 20_000);
 });
 

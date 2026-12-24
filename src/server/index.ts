@@ -10,6 +10,7 @@ import { portraitQuiz } from "./styles/quiz";
 import { createStylesRoutes } from "./styles";
 
 import { maintainStories, processStory, type StoryBindings } from "./story/jobs";
+import { errorFields, logFailure } from "./story/log";
 import { storyRoutes } from "./story/routes";
 import { createClerkWebhookRoutes } from "./webhooks/clerk";
 import { handlePurgeMessage, type DeletionEnv, type PurgeMessage } from "./deletion";
@@ -61,7 +62,10 @@ export default {
           if (!env.STORIES) throw new Error("Missing story bucket");
           await processStory({ ...env, STORIES: env.STORIES }, message.body.id);
           message.ack();
-        } catch { message.retry(); }
+        } catch (error) {
+          logFailure("story_queue_retry", { jobId: message.body.id, ...errorFields(error) });
+          message.retry();
+        }
       }),
     ]);
   },

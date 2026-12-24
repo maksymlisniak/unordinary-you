@@ -46,7 +46,7 @@ Browser ──POST /api/stories──► Worker (Hono) ──► D1 story_jobs +
 
 | Role | Service |
 | --- | --- |
-| Story planning | fal `openrouter/router`, model `openai/gpt-5.4-mini` |
+| Story planning | fal `openrouter/router/openai/v1/chat/completions` (OpenAI-compatible), model `openai/gpt-5.4-mini` |
 | Images | fal `openai/gpt-image-2.5/flare/text-to-image`, or `/edit` when a reference image or photo is attached |
 | Music | fal `fal-ai/ace-step/prompt-to-audio`, 16 s, instrumental |
 | Split, PDF, MP4 | `containers/story-renderer` (Flask + Pillow, headless Chromium, FFmpeg) |
@@ -58,10 +58,7 @@ plan: one square image (1536×1536) holding a full-body turnaround of the main
 character, expression close-ups, outfit and accessory details, secondary
 characters, key props, an environment study and palette swatches, with no text.
 The sheet is drawn from the plan's `cast`: every listed character or animal
-appears on it with its stated species, and nothing else is invented. (Before
-`cast` existed the sheet only saw `visualIdentity`, so it made up its own
-characters; a story's cow could become a dog that then replaced the cow on
-every page.) It is attached to every later image request (via the `/edit` endpoint) so faces,
+appears on it with its stated species, and nothing else is invented. It is attached to every later image request (via the `/edit` endpoint) so faces,
 clothes, props and palette stay consistent. When the user uploads a photo, it
 is attached **only** to the reference request, which translates the likeness
 (face shape, hairstyle, skin tone, distinguishing features) into the chosen
@@ -70,8 +67,11 @@ photo, so faces are not copied with photographic texture.
 
 ### The plan
 
-Every format starts with a `plan` stage. The LLM returns JSON that
-`parsePlan` validates:
+Every format starts with a `plan` stage. The request carries a strict JSON schema
+for the format (`planSchema`, sent as `response_format`) and is routed only to
+providers that support it. The schema fixes the fields, the scene count and the
+`panel` and `side` values. `parsePlan` is the final validator and also checks
+lengths, unique names and balloon slots, and known speakers:
 
 - `title`, `language` (the story's language) and `visualIdentity` (shared art
   direction reused by every image so the look stays consistent);
@@ -87,8 +87,17 @@ Every format starts with a `plan` stage. The LLM returns JSON that
 Over-long comic balloons are clipped instead of rejected, so the paid plan isn't
 lost. When the plan has a `cast`, every comic balloon needs a `speaker` that
 names a cast member (matched case-insensitively and normalized to the cast
-spelling); unknown speakers reject the plan. `cast` and `speaker` are optional
-only so plans stored before they existed still parse.
+spelling); unknown speakers reject the plan. `parsePlan` also accepts stored plans
+without `cast` and `speaker`.
+
+A rejected plan is requested again, up to 3 submissions per story. Each one has
+its own R2 receipt (`plan-request`, `plan-2-request`, `plan-3-request`). Before
+asking again, the Worker writes a rejection marker (`plan-rejected`,
+`plan-2-rejected`, `plan-3-rejected`) holding a reason code. The first name
+without a marker is the current submission, so the markers are the durable count
+and a rejected result isn't read again. After the third rejection the job becomes
+`failed`. Every submission counts toward the daily fal limit; the user's credits
+are reserved once per story.
 
 ## Comic book: a cover and two comic pages
 
@@ -144,10 +153,11 @@ There is no cover; the plan's `music` field replaces it.
   write its state.
 - **Duplicate-submission guard.** Submissions within a stage are sent one at a
   time. While a POST is in flight the job is `submitting` and `provider_id`
-  names that task. A job found in `submitting` without that task's R2 receipt
+  names that task (`plan-2` or `plan-3` for a regenerated plan). A job found in `submitting` without that task's R2 receipt
   becomes `unknown` instead of resubmitting paid work.
 - **Retries.** Non-submission errors retry with backoff up to 5 attempts, then
-  `failed`. fal 4xx responses other than 408 fail immediately. 408, 5xx and network errors can leave the submission `unknown`.
+  `failed`. Polling and download errors reuse the same receipt and never submit
+  again; only a completed plan that fails validation leads to a new submission. fal 4xx responses other than 408 fail immediately. 408, 5xx and network errors can leave the submission `unknown`.
 - **Timeouts.** A fal request still queued after 2 hours fails.
 - **Daily fal limit.** `FAL_DAILY_LIMIT` caps submissions per UTC day across
   all users. A job that reaches it waits until UTC midnight and keeps its
@@ -155,8 +165,32 @@ There is no cover; the plan's `music` field replaces it.
 - **Recovery.** The scheduled handler (every 5 min) picks up due jobs whose
   queue message was lost.
 - **Privacy.** Inputs, the prompt snapshot and intermediate files stay in the
-  private R2 bucket. The API serves finished exports and viewer assets only to their owner. Logs record the fal endpoint and status, never request or response
+  private R2 bucket. The API serves finished exports and viewer assets only to their owner. Logs never contain request or response
   bodies.
+
+### Logs
+
+`src/server/story/log.ts` writes structured entries with an `event`, the job ID
+and, inside a run, the format, stage and task. Failures, retries and terminal
+failures use `console.error`; milestones use `console.info`. Routine polls are
+not logged.
+
+| Event | Meaning |
+| --- | --- |
+| `story_submission_accepted` | fal accepted a request; includes its request ID |
+| `story_stage_completed`, `story_ready` | A stage or the whole story finished |
+| `story_plan_rejected` | A plan failed validation: `reason`, `generation` (1–3), `regenerate` |
+| `story_attempt_failed` | A run failed: `attempt`, `final`, error type and code, and `httpStatus` for fal, media and renderer responses |
+| `story_submission_rejected`, `story_submission_failed` | fal refused a submission, or its outcome is unknown |
+| `story_submission_checkpoint_failed`, `story_submission_recovered` | State was not saved after a submission, or a run resumed from its receipt |
+| `story_fal_request_error` | A completed fal request reports an error; includes a safe `falErrorType` |
+| `story_daily_limit_deferred` | The job waits for the next UTC day |
+| `story_lease_lost` | A worker lost its lease, so its write was not applied |
+| `story_enqueue_failed`, `story_queue_retry` | A queue send failed, or a message will be redelivered |
+| `story_failed`, `story_unknown` | Terminal state with a `reason`, such as `plan_regenerations_exhausted`, `processing_timeout` or `fal_status_not_completed` |
+
+Error codes come from the application's own constants. For any other error only
+its type is logged, because native messages can quote private text.
 
 For deployment and Worker-to-renderer authentication, see the [Cloud Run runbook](../containers/story-renderer/README.md#deploy-the-renderer-to-cloud-run).
 
