@@ -126,14 +126,14 @@ h1{{font:800 42px/1.05 "Noto Sans",sans-serif;margin:12px 0 0;overflow-wrap:anyw
     return result
 
 
-@app.get("/healthz")
-def healthz():
+@app.get("/health")
+def health():
     return "ok"
 
 
 @app.before_request
 def authorize():
-    if request.path == "/healthz" and request.method in {"GET", "HEAD"}:
+    if request.path == "/health" and request.method in {"GET", "HEAD"}:
         return None
     expected = os.environ.get("STORY_RENDERER_TOKEN", "")
     supplied = request.headers.get("Authorization", "")

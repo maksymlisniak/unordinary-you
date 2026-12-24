@@ -110,7 +110,7 @@ else
   URL="$(gcloud run services describe "$SERVICE" --project "$PROJECT_ID" --region "$REGION" --format 'value(status.url)')"
 fi
 echo "Service URL: ${URL}"
-echo "Health check: curl -fsS ${URL}/healthz"
+echo "Health check: curl -fsS ${URL}/health"
 cat <<EOF
 Set the production Worker secrets (the token is read from Secret Manager, not printed):
   printf '%s' '${URL}' | bunx wrangler secret put STORY_RENDERER_URL --env production

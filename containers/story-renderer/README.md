@@ -38,7 +38,7 @@ docker run --rm --init -v "$PWD/containers/story-renderer/test_renderer.py:/app/
 
 ## Deploy the renderer to Cloud Run
 
-The `story-renderer` Cloud Run service receives HTTPS requests from the Worker. Cloud Run allows public invocation and Flask checks `Authorization: Bearer <STORY_RENDERER_TOKEN>` on `POST /split` and `POST /render`. `GET /healthz` is public. See the [request flow](../../ARCHITECTURE.md#cloudflare-to-cloud-run).
+The `story-renderer` Cloud Run service receives HTTPS requests from the Worker. Cloud Run allows public invocation and Flask checks `Authorization: Bearer <STORY_RENDERER_TOKEN>` on `POST /split` and `POST /render`. `GET /health` is public. See the [request flow](../../ARCHITECTURE.md#cloudflare-to-cloud-run).
 
 ### Prerequisites
 
@@ -56,10 +56,10 @@ PROJECT_ID=your-project-id bash scripts/deploy-renderer.sh
 1. The script enables the Cloud Run, Artifact Registry, Cloud Build and Secret Manager APIs. It creates the regional Docker repository (`unordinary` by default), applies its cleanup policy, creates the shared `story-renderer-token` secret if needed, and grants the default Compute Engine runtime account read access to that secret.
 2. `gcloud builds submit` sends the renderer source files allowed by `.gcloudignore`. Run `gcloud meta list-files-for-upload` to inspect the archive contents locally. Cloud Build uses `cloudbuild.yaml` and the renderer Dockerfile to build a `linux/amd64` image. Artifact Registry stores it with a short Git SHA tag and a timestamp suffix when the renderer has local changes.
 3. `gcloud run deploy` creates a revision of `story-renderer` in `us-central1` by default. The script sets gen2, port 8080, 2 vCPU, 4 GiB, concurrency 2, 0 to 3 instances and a 180-second request timeout. Gunicorn runs two workers with a 170-second timeout. Secret Manager injects the token via `STORY_RENDERER_TOKEN`. [Cloud Run deploy options](https://docs.cloud.google.com/sdk/gcloud/reference/run/deploy)
-4. Set `RENDERER_URL` to the printed service URL and check `GET /healthz` and confirm that a tokenless `POST /split` returns 401. Health only checks service reachability. If you have an authorized test environment, run a story through it to check authentication, render output and the R2 checkpoint.
+4. Set `RENDERER_URL` to the printed service URL and check `GET /health` and confirm that a tokenless `POST /split` returns 401. Health only checks service reachability. If you have an authorized test environment, run a story through it to check authentication, render output and the R2 checkpoint.
 
 ```sh
-curl -fsS "$RENDERER_URL/healthz"
+curl -fsS "$RENDERER_URL/health"
 curl -sS -o /dev/null -w '%{http_code}\n' -X POST "$RENDERER_URL/split"
 ```
 
