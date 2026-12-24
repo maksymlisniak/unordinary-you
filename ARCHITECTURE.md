@@ -2,8 +2,6 @@
 
 Unordinary You creates watermarked portraits and illustrated stories. This document describes the application and its deployment configuration. See [Product](./PRODUCT.md) for user flows and [Reliability](./RELIABILITY.md) for background-work review.
 
-**Production status checked on 2026-12-12.** The production database migrations are applied and the private story bucket contains the prompt registry. The portrait bucket expires temporary inputs after two days. The active Worker revision serves the existing portrait catalogue and has the portrait bucket and Images binding. Artifact Registry contains the renderer image tagged `1c5ff2e`. The new Worker and the Cloud Run renderer are pending their first release together.
-
 ## System overview
 
 ```mermaid
@@ -46,7 +44,7 @@ Astro builds the site into static assets served by the Worker. React implements 
 
 ## Cloudflare to Cloud Run
 
-The Worker reads the inputs for the current stage from R2 and sends a synchronous HTTPS request to the renderer configured by `STORY_RENDERER_URL`. Each request uses multipart form data and `Authorization: Bearer <STORY_RENDERER_TOKEN>`. The Cloud Run service accepts requests at the platform layer, and Flask checks the shared secret before handling render requests. `GET /healthz` is public.
+The Worker reads the inputs for the current stage from R2 and sends a synchronous HTTPS request to the renderer configured by `STORY_RENDERER_URL`. Each request uses multipart form data and `Authorization: Bearer <STORY_RENDERER_TOKEN>`. The Cloud Run service accepts requests at the platform layer, and Flask checks the shared secret before handling render requests. `GET /health` is public.
 
 | Endpoint | Worker sends | Renderer returns |
 | --- | --- | --- |
@@ -87,4 +85,4 @@ The landing page (`/`) offers story formats and portrait styles. `/story` and `/
 | UI and studio state | [src/client/](./src/client/), [flowState.ts](./src/client/lib/flowState.ts), [signInDraft.ts](./src/client/lib/signInDraft.ts) |
 | Bindings, limits and schedules | [wrangler.jsonc](./wrangler.jsonc), [README](./README.md) |
 
-Update this document when the flow, ownership, retention or boundaries change. Check the actual environment and migration state before deploying.
+Update this document when the flow, ownership, retention or boundaries change. Describe how the system works now; leave out change history, release status, revision names and check results. Check the actual environment and migration state before deploying.

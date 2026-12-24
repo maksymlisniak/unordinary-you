@@ -118,8 +118,6 @@ Register the webhook in the Clerk dashboard for each instance (development and p
 
 ## Checks and deployment
 
-See [production status](./ARCHITECTURE.md#architecture) for the latest verified release state.
-
 ```sh
 bun test                         # free tests use temporary local D1 and R2
 bun run lint
