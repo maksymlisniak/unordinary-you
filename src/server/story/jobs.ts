@@ -3,7 +3,7 @@ import { falDailyLimit, reserveFalSubmission } from "../generation/quota";
 import type { StoryFormat } from "../../shared/story";
 import type { GenerationCostEnv } from "../credits/config";
 import { errorFields, logFailure, logMilestone, StoryError } from "./log";
-import { parsePlan, planOutput, stages, submission, usesReference, type StoryInput } from "./pipeline";
+import { parsePlan, planOutcome, planOutput, stages, submission, usesReference, type StoryInput } from "./pipeline";
 
 export type StoryMessage = { id: string; kind: "story" };
 export type StoryBindings = GenerationCostEnv & {
@@ -215,7 +215,7 @@ export async function processStory(env: StoryBindings, id: string) {
           const { errorCode } = errorFields(error);
           // Written before any new submission: from here on this result is never read again.
           await env.STORIES.put(key(`${task}-rejected`), errorCode, { onlyIf: { etagDoesNotMatch: "*" } });
-          logFailure("story_plan_rejected", { ...context, task, generation, reason: errorCode, regenerate });
+          logFailure("story_plan_rejected", { ...context, task, generation, reason: errorCode, regenerate, ...planOutcome(result) });
           if (!regenerate) return await end("failed", "plan_regenerations_exhausted");
           return void await save("pending", 0, false, null, 0);
         }

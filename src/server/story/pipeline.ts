@@ -43,11 +43,20 @@ export function planSchema(format: StoryFormat) {
   });
 }
 
+type PlanResult = { output?: unknown; choices?: { finish_reason?: unknown; message?: { content?: unknown; refusal?: unknown } }[] } | null;
 /** The model's text from a completed plan request. Receipts issued before the chat completions endpoint hold it in `output`. */
-export function planOutput(result: { output?: unknown; choices?: { message?: { content?: unknown } }[] } | null): string {
+export function planOutput(result: PlanResult): string {
   const output = result?.output ?? result?.choices?.[0]?.message?.content;
   if (typeof output !== "string") throw new StoryError("Missing plan output");
   return output;
+}
+
+const finishReasons = ["stop", "length", "content_filter", "tool_calls", "error"];
+/** Why the model stopped, as loggable values: a refusal or a cut-off answer looks like any other invalid plan otherwise. */
+export function planOutcome(result: PlanResult): { finishReason?: string; refused: boolean } {
+  if (result?.output != null) return { refused: false }; // this shape has no finish reason
+  const choice = result?.choices?.[0];
+  return { finishReason: finishReasons.find(reason => reason === choice?.finish_reason) ?? "unknown", refused: Boolean(choice?.message?.refusal) };
 }
 
 export function parsePlan(raw: string, format: StoryFormat): Plan {
@@ -60,6 +69,8 @@ export function parsePlan(raw: string, format: StoryFormat): Plan {
     || !plan.scenes.every(scene => scene && text(scene.visual, 3500))
     || !(format === "motionStory" ? text(plan.music, 2300) : text(plan.cover, 3500))) throw new StoryError("Invalid story plan");
   const cast = plan.cast;
+  // The strict schema requires a role, so a character without one arrives as an empty string.
+  if (Array.isArray(cast)) for (const member of cast) if (typeof member?.role === "string" && !member.role.trim()) delete member.role;
   if (cast !== undefined && (!Array.isArray(cast) || cast.length < 1 || cast.length > 8
     || !cast.every(member => member && text(member.name, 40) && text(member.look, 600) && (member.role === undefined || text(member.role, 200)))
     || new Set(cast.map(member => member.name.trim().toLowerCase())).size !== cast.length)) throw new StoryError("Invalid cast");

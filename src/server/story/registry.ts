@@ -1,3 +1,4 @@
+import { StoryError } from "./log";
 import { registryObject, renderPrompt } from "../prompts/registry";
 
 const templates = ["story.director", "story.reference", "story.image", "story.music"] as const;
@@ -16,7 +17,7 @@ export function snapshotPrompts(values: Record<string, unknown>, format: string,
   if (typeof style !== "string" || !style.trim() || !pipeline
     || !templates.every(key => typeof values[key] === "string" && values[key].trim())
     || !directiveKeys.every(key => Object.hasOwn(pipeline, key) && typeof pipeline[key] === "string")) {
-    throw new Error("Story prompt registry is incomplete");
+    throw new StoryError("Story prompt registry is incomplete");
   }
   return {
     templates: Object.fromEntries(templates.map(key => [key, values[key]])) as PromptSnapshot["templates"],

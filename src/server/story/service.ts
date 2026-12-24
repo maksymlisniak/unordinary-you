@@ -1,4 +1,5 @@
 import { storyFormats, storyLength, storyPhotoLimit, storyPhotoTypes, storyThemeLimit, type StoryFormat } from "../../shared/story";
+import { errorFields, logFailure, requestJobId, StoryError } from "./log";
 import { snapshotPrompts } from "./registry";
 import { loadPromptRegistry } from "../prompts/registry";
 import { nudgeStory, storyKey, type StoryBindings } from "./jobs";
@@ -13,6 +14,7 @@ type StoryRequest = { story?: unknown; format?: unknown; mood?: unknown; id?: un
 export async function createStory(env: StoryBindings, user: string, input: StoryRequest) {
   if (!env.DB || !env.STORIES || !env.GENERATION_QUEUE
     || !env.STORY_RENDERER_URL || !env.STORY_RENDERER_TOKEN || !(env.FAL_KEY || env.FAL_API_KEY)) {
+    logFailure("story_create_unavailable", { jobId: requestJobId(input?.id), errorCode: "not_configured" });
     return { body: { error: "Story generation is unavailable." }, status: 503 as const };
   }
   if (!input || typeof input.story !== "string" || typeof input.format !== "string"
@@ -66,21 +68,30 @@ export async function createStory(env: StoryBindings, user: string, input: Story
   let registry;
   try {
     const url = new URL(env.STORY_RENDERER_URL);
-    if (url.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(url.hostname)) throw new Error("Renderer requires TLS");
+    if (url.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(url.hostname)) throw new StoryError("Renderer requires TLS");
     registry = snapshotPrompts(await loadPromptRegistry(env.STORIES), format, input.mood);
   }
-  catch { return { body: { error: "Story generation is unavailable." }, status: 503 as const }; }
+  catch (error) {
+    logFailure("story_create_unavailable", { jobId: id, ...errorFields(error) });
+    return { body: { error: "Story generation is unavailable." }, status: 503 as const };
+  }
   const snapshot: StoryInput = { story, registry };
   if (typeof input.theme === "string" && input.theme.trim()) snapshot.theme = input.theme.trim();
   if (photo instanceof File) {
-    if (!env.IMAGES) return { body: { error: "Photo uploads are temporarily unavailable." }, status: 503 as const };
+    if (!env.IMAGES) {
+      logFailure("story_create_unavailable", { jobId: id, errorCode: "images_binding_not_configured" });
+      return { body: { error: "Photo uploads are temporarily unavailable." }, status: 503 as const };
+    }
     try {
       const prepared = await prepareReferenceImage(env.IMAGES, await photo.arrayBuffer(), {
         format: "image/jpeg", maxWidth: 1024, maxHeight: 1024, quality: 82,
       });
-      if (prepared.image.byteLength > 1_500_000) throw new Error("Reference photo is too large");
+      if (prepared.image.byteLength > 1_500_000) throw new StoryError("Reference photo is too large");
       snapshot.photo = `data:${prepared.contentType};base64,${new Uint8Array(prepared.image).toBase64()}`;
-    } catch { return { body: { error: "We couldn’t read that photo. Try a different image." }, status: 422 as const }; }
+    } catch (error) {
+      logFailure("story_photo_failed", { jobId: id, ...errorFields(error) });
+      return { body: { error: "We couldn’t read that photo. Try a different image." }, status: 422 as const };
+    }
   }
   if (!existing) {
     const timestamp = Date.now();
@@ -111,6 +122,7 @@ export async function createStory(env: StoryBindings, user: string, input: Story
 export const storyPreview = (story: string) => { const chars = [...story.trim()]; return chars.length > 300 ? `${chars.slice(0, 300).join("").trimEnd()}…` : chars.join(""); };
 
 export async function listStories(env: StoryBindings, user: string, page: PageQuery = { limit: DEFAULT_PAGE_SIZE }) {
+  if (!env.DB) logFailure("story_list_unavailable", { errorCode: "not_configured" });
   const after = page.cursor ? " AND (created_at < ? OR (created_at = ? AND id < ?))" : "";
   const binds: (string | number)[] = page.cursor ? [user, page.cursor.createdAt, page.cursor.createdAt, page.cursor.id, page.limit + 1] : [user, page.limit + 1];
   const rows = await env.DB?.prepare(`SELECT id,format,mood,status,stage,created_at AS createdAt,theme,story_preview AS storyPreview,has_photo AS hasPhoto FROM story_jobs WHERE user_id=?${after} ORDER BY created_at DESC, id DESC LIMIT ?`)
@@ -124,6 +136,6 @@ export async function getStoryFile(env: StoryBindings, user: string, id: string)
     .bind(id, user).first<{ format: StoryFormat }>();
   if (!job) return;
   const file = await env.STORIES?.get(storyKey(id, "export"));
-  if (!file) return;
+  if (!file) return void logFailure("story_artifact_missing", { jobId: id, artifact: "export" });
   return { body: await file.arrayBuffer(), type: job.format === "motionStory" ? "video/mp4" : "application/pdf" };
 }

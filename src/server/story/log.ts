@@ -5,12 +5,19 @@ export class StoryError extends Error {
   get code() { return this.message.toLowerCase().replace(/[^a-z\d]+/g, "_"); }
 }
 
+/** Plain errors from shared modules whose whole message is a fixed code. */
+const knownCodes = ["invalid_fal_daily_limit", "prompt_registry_invalid", "prompt_registry_unavailable", "images_binding_not_configured",
+  "reference_input_unavailable", "reference_transform_failed", "reference_transform_empty", "story_storage_unavailable"];
+
 /** Other errors can quote private text (JSON.parse does), so only their type is reported. */
 export function errorFields(error: unknown) {
   if (error instanceof StoryError) return { errorType: error.name, errorCode: error.code, ...(error.httpStatus === undefined ? {} : { httpStatus: error.httpStatus }) };
-  const badLimit = error instanceof Error && error.message === "invalid_fal_daily_limit";
-  return { errorType: error instanceof Error ? error.name : "unknown", errorCode: badLimit ? "invalid_fal_daily_limit" : "unexpected_error" };
+  if (!(error instanceof Error)) return { errorType: "unknown", errorCode: "unexpected_error" };
+  return { errorType: error.name, errorCode: knownCodes.includes(error.message) ? error.message : "unexpected_error" };
 }
+
+/** A story ID taken from a request can be any text; only a UUID is logged. */
+export const requestJobId = (id: unknown) => typeof id === "string" && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id) ? id : null;
 
 type Fields = Record<string, string | number | boolean | null | undefined>;
 /** Structured story logs carry IDs, stages, counters and codes only: no user ids, story text, prompts, bodies or URLs. */

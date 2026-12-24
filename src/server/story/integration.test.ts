@@ -9,7 +9,7 @@ import worker, { app } from "../index";
 import type { AppEnv } from "../middlewares/auth";
 import { storyFormats, storyLength, type StoryFormat } from "../../shared/story";
 import { maintainStories, processStory, storyKey, type StoryBindings } from "./jobs";
-import { parsePlan, planOutput, planSchema, stages, submission } from "./pipeline";
+import { parsePlan, planOutcome, planOutput, planSchema, stages, submission } from "./pipeline";
 import { snapshotPrompts } from "./registry";
 import { parsePromptRegistry, registryKey } from "../prompts/registry";
 import { storyRoutes } from "./routes";
@@ -116,6 +116,9 @@ describe("story registry and plans", () => {
     expect(() => parsePlan(JSON.stringify(staged), format)).toThrow("Unknown speaker");
     expect(() => parsePlan(JSON.stringify({ ...direction(format), cast: [cast[0], cast[0]] }), format)).toThrow("Invalid cast");
     expect(() => parsePlan(JSON.stringify({ ...direction(format), cast: [{ name: "Бурёнка" }] }), format)).toThrow("Invalid cast");
+    const withRole = (role: unknown) => JSON.stringify({ ...direction(format), scenes: direction(format).scenes.map(scene => ({ ...scene, lettering: [] })), cast: [{ name: "Я", look: "man", role }] });
+    for (const role of ["", "  "]) expect(parsePlan(withRole(role), format).cast).toEqual([{ name: "Я", look: "man" }]);
+    for (const role of [5, null, "a".repeat(201)]) expect(() => parsePlan(withRole(role), format)).toThrow("Invalid cast");
     const page = submission(format, "page-1", { registry: prompts, story: "" }, parsed, "https://ref").payload.prompt;
     const reference = submission(format, "reference", { registry: prompts, story: "" }, parsed).payload.prompt;
     expect(reference).toContain("Бурёнка: cow, black and white spots (cashier)");
@@ -506,11 +509,21 @@ describe("strict plan schema", () => {
     expect(planOutput({ choices: [{ message: { content: "new" } }] })).toBe("new");
     for (const bad of [null, {}, { output: 5 }, { choices: [] }, { choices: [{ message: { content: null } }] }]) expect(() => planOutput(bad)).toThrow("Missing plan output");
   });
+
+  it("reports only allow-listed outcomes", () => {
+    const outcome = (finish_reason: unknown, message = {}) => planOutcome({ choices: [{ finish_reason, message }] });
+    for (const finishReason of ["stop", "length", "content_filter", "tool_calls", "error"]) expect(outcome(finishReason)).toEqual({ finishReason, refused: false });
+    for (const other of ["private words", null, 5, undefined]) expect(outcome(other)).toEqual({ finishReason: "unknown", refused: false });
+    expect(outcome("stop", { refusal: "private words" })).toEqual({ finishReason: "stop", refused: true });
+    expect(outcome("stop", { refusal: null }).refused).toBe(false);
+    expect(planOutcome({ output: "old" })).toEqual({ refused: false });
+    expect(planOutcome(null)).toEqual({ finishReason: "unknown", refused: false });
+  });
 });
 
 describe("plan regeneration", () => {
   const secret = "СЕКРЕТ";
-  const chat = (content: unknown) => ({ choices: [{ message: { content } }] });
+  const chat = (content: unknown, finish_reason = "stop", refusal: string | null = null) => ({ choices: [{ finish_reason, message: { content, refusal } }] });
   const good = () => chat(JSON.stringify(direction("comicBook")));
   // The production incident: a balloon text without its closing quote.
   const malformed = chat(JSON.stringify(direction("comicBook")).replace('Реплика 0"', secret));
@@ -581,7 +594,7 @@ describe("plan regeneration", () => {
     expect([resultReads(1), resultReads(2)]).toEqual([1, 1]);
     expect(await status()).toMatchObject({ stage: 1, status: "pending" });
     expect(await balance()).toMatchObject({ available: 5, reserved: 5, spent: 0 });
-    expect(events("story_plan_rejected")).toEqual([{ event: "story_plan_rejected", jobId: id, format: "comicBook", stage: 0, task: "plan", generation: 1, reason: "invalid_plan_json", regenerate: true }]);
+    expect(events("story_plan_rejected")).toEqual([{ event: "story_plan_rejected", jobId: id, format: "comicBook", stage: 0, task: "plan", generation: 1, reason: "invalid_plan_json", regenerate: true, finishReason: "stop", refused: false }]);
     expect(events("story_submission_accepted").map(entry => entry.requestId)).toEqual(["req-1", "req-2"]);
     expect(events("story_stage_completed")).toHaveLength(1);
   }, 20_000);
@@ -694,7 +707,7 @@ describe("plan regeneration", () => {
     expect(await balance()).toMatchObject({ available: 10, reserved: 0 });
   }, 20_000);
 
-  it("does not let a worker with an expired lease start another submission", async () => {
+  it("ignores a late rejection from a worker whose lease expired", async () => {
     results = [malformed, good()];
     await run();
     const paused = Promise.withResolvers<void>();
@@ -716,6 +729,130 @@ describe("plan regeneration", () => {
     await run();
     expect(posts).toHaveLength(2);
     expect(await status()).toMatchObject({ stage: 1 });
+  }, 20_000);
+
+  for (const takenOver of [true, false]) it(`does not submit after losing the lease between the receipt check and the POST (${takenOver ? "another worker submitted" : "no other worker yet"})`, async () => {
+    results = [good()];
+    const paused = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const db = new Proxy(test.env.DB, {
+      get(target, prop) {
+        if (prop !== "prepare") { const value = Reflect.get(target, prop); return typeof value === "function" ? value.bind(target) : value; }
+        return (sql: string) => {
+          const statement = target.prepare(sql);
+          if (!sql.startsWith("UPDATE story_jobs SET status='submitting'")) return statement;
+          return { bind: (...values: unknown[]) => ({ run: async () => { paused.resolve(); await resume.promise; return statement.bind(...values).run(); } }) };
+        };
+      },
+    });
+    await test.expedite(id);
+    const stale = processStory({ ...test.env, DB: db }, id);
+    await paused.promise;
+    expect(posts).toHaveLength(0);
+    await test.expedite(id); // the lease expires
+    if (takenOver) await processStory(test.env, id);
+    resume.resolve();
+    await stale;
+    expect(posts).toHaveLength(takenOver ? 1 : 0);
+    expect(events("story_lease_lost")).toEqual([expect.objectContaining({ jobId: id, task: "plan", status: "submitting" })]);
+    await runs(takenOver ? 1 : 2); // the current owner finishes the plan
+    expect(await status()).toMatchObject({ stage: 1 });
+    expect(posts).toHaveLength(1);
+    expect(events("story_unknown")).toEqual([]);
+  }, 20_000);
+
+  it("logs refused and truncated plans without their text", async () => {
+    results = [chat(null, "stop", `${secret} refusal`), chat(`{"title":"${secret}`, "length"), chat("{}", secret)];
+    await runs(6);
+    expect(posts).toHaveLength(3);
+    expect(events("story_plan_rejected").map(({ reason, finishReason, refused }) => [reason, finishReason, refused])).toEqual([
+      ["missing_plan_output", "stop", true], ["invalid_plan_json", "length", false], ["invalid_story_plan", "unknown", false],
+    ]);
+    expect(await status()).toMatchObject({ status: "failed" });
+    expect(JSON.stringify(logs)).not.toContain(secret);
+  }, 20_000);
+
+  it("fails a request still queued after two hours and releases the credits", async () => {
+    await run();
+    intercept = () => Response.json({ status: "IN_QUEUE" });
+    const real = Date.now;
+    const clock = spyOn(Date, "now");
+    try {
+      clock.mockImplementation(() => real() + 7_100_000);
+      await run();
+      expect(await status()).toMatchObject({ status: "processing" });
+      clock.mockImplementation(() => real() + 7_300_000);
+      await run();
+    } finally { clock.mockRestore(); }
+    expect(posts).toHaveLength(1);
+    expect(await status()).toMatchObject({ status: "failed" });
+    expect(await balance()).toMatchObject({ available: 10, reserved: 0 });
+    expect(events("story_failed")).toEqual([expect.objectContaining({ jobId: id, task: "plan", reason: "processing_timeout" })]);
+  }, 20_000);
+
+  it("logs a failed fal request by its safe error type only", async () => {
+    await run();
+    for (const [error_type, expected] of [["runner_error", "runner_error"], [`Bad ${secret}`, "unknown"], [undefined, "unknown"]]) {
+      intercept = path => path.endsWith("/status") ? Response.json({ status: "COMPLETED", error: secret, error_type }) : new Response(secret, { status: 422 });
+      await run();
+      expect(events("story_fal_request_error").at(-1)).toEqual({ event: "story_fal_request_error", jobId: id, format: "comicBook", stage: 0, task: "plan", falErrorType: expected });
+      expect(events("story_attempt_failed").at(-1)).toMatchObject({ errorCode: "fal_result_response_unavailable", httpStatus: 422 });
+    }
+    expect(posts).toHaveLength(1);
+    expect(JSON.stringify(logs)).not.toContain(secret);
+  }, 20_000);
+
+  it("logs create, read and delete failures without changing their responses", async () => {
+    const { env, routes } = test;
+    const request = (path: string, init?: RequestInit, bindings: object = env) => routes.request(`/api/stories${path}`, init, bindings);
+    const create = (body: object, bindings: object = env) => request("", { method: "POST", headers: { "Content-Type": "application/json", "X-Test-User": "other" }, body: JSON.stringify(body) }, bindings);
+    const broken = (method: string) => ({ ...env, STORIES: new Proxy(env.STORIES, { get(bucket, prop) {
+      if (prop === method) return async () => { throw new Error(`R2 unavailable ${secret}`); };
+      const value = Reflect.get(bucket, prop); return typeof value === "function" ? value.bind(bucket) : value;
+    } }) });
+    const input = fixture("comicBook");
+    const failure = { errorType: "Error", errorCode: "unexpected_error" };
+    expect((await request("", { method: "POST", headers: { "Content-Type": "application/json" }, body: `{${secret}` })).status).toBe(400);
+    expect(logs).toEqual([]);
+
+    expect((await create({ ...input, id: secret }, { ...env, FAL_KEY: undefined })).status).toBe(503);
+    expect(logs.pop()).toEqual({ event: "story_create_unavailable", jobId: null, errorCode: "not_configured" });
+    expect((await create(input, broken("get"))).status).toBe(503);
+    expect(logs.pop()).toEqual({ event: "story_create_unavailable", jobId: input.id, ...failure });
+    const form = new FormData();
+    for (const [key, value] of Object.entries(input)) form.set(key, value);
+    form.set("photo", new File([secret], `${secret}.jpg`, { type: "image/jpeg" }));
+    const images = { input() { throw new Error(secret); } };
+    expect((await request("", { method: "POST", headers: { "X-Test-User": "other" }, body: form }, { ...env, IMAGES: images })).status).toBe(422);
+    expect(logs.pop()).toEqual({ event: "story_photo_failed", jobId: input.id, ...failure });
+    expect((await create(input, broken("put"))).status).toBe(503);
+    expect(logs.pop()).toEqual({ event: "story_create_failed", jobId: input.id, ...failure });
+
+    await env.DB.prepare("UPDATE story_jobs SET status='ready' WHERE id=?").bind(id).run();
+    for (const [path, artifact] of [["file", "export"], ["pages", "plan"], ["pages/1", "page-1"], ["thumbnail", "cover"]]) {
+      expect((await request(`/${id}/${path}`)).status).toBe(404);
+      expect(logs.pop()).toEqual({ event: "story_artifact_missing", jobId: id, artifact });
+    }
+    await env.STORIES.put(storyKey(id, "plan"), `{"title":"${secret}`);
+    expect((await request(`/${id}/pages`)).status).toBe(404);
+    expect(logs.pop()).toEqual({ event: "story_read_failed", jobId: id, view: "pages", errorType: "SyntaxError", errorCode: "unexpected_error" });
+    for (const [path, view] of [["pages/0", "page"], ["thumbnail", "thumbnail"]]) {
+      expect((await request(`/${id}/${path}`, {}, broken("get"))).status).toBe(404);
+      expect(logs.pop()).toEqual({ event: "story_read_failed", jobId: id, view, ...failure });
+    }
+    await env.STORIES.put(storyKey(id, "cover"), secret);
+    for (const path of ["pages/0", "thumbnail"]) {
+      expect((await request(`/${id}/${path}`)).status).toBe(404);
+      expect(logs.pop()).toEqual({ event: "story_artifact_invalid", jobId: id, artifact: "cover" });
+    }
+    await env.STORIES.put(storyKey(id, "cover"), png(0));
+    expect((await request(`/${id}/thumbnail`, {}, { ...env, IMAGES: images })).status).toBe(200);
+    expect(logs.pop()).toEqual({ event: "story_thumbnail_fallback", jobId: id, ...failure });
+
+    expect((await request(`/${id}`, { method: "DELETE" }, broken("list"))).status).toBe(503);
+    expect(logs.pop()).toEqual({ event: "story_delete_failed", jobId: id, ...failure });
+    expect((await request(`/${secret}`)).status).toBe(404);
+    expect(logs).toEqual([]);
   }, 20_000);
 
   it("defers a regeneration that reaches the daily limit and resumes it later", async () => {

@@ -77,8 +77,8 @@ lengths, unique names and balloon slots, and known speakers:
   direction reused by every image so the look stays consistent);
 - `cast`: every recurring or speaking character, main character first, each
   with a unique `name`, a `look` that starts with the exact species or kind, and
-  a `role`. The story's key and absurd elements stay literal. Scene visuals
-  refer to cast members by name and species. The reference and every image
+  an optional `role` (a blank one is dropped). The story's key and absurd
+  elements stay literal. Scene visuals refer to cast members by name and species. The reference and every image
   prompt receive the cast list; with a photo, the likeness belongs to the
   first cast member;
 - `cover` (books) or `music` (motion story);
@@ -171,7 +171,7 @@ There is no cover; the plan's `music` field replaces it.
 ### Logs
 
 `src/server/story/log.ts` writes structured entries with an `event`, the job ID
-and, inside a run, the format, stage and task. Failures, retries and terminal
+when known and, inside a run, the format, stage and task. Failures, retries and terminal
 failures use `console.error`; milestones use `console.info`. Routine polls are
 not logged.
 
@@ -179,18 +179,23 @@ not logged.
 | --- | --- |
 | `story_submission_accepted` | fal accepted a request; includes its request ID |
 | `story_stage_completed`, `story_ready` | A stage or the whole story finished |
-| `story_plan_rejected` | A plan failed validation: `reason`, `generation` (1–3), `regenerate` |
+| `story_plan_rejected` | A plan failed validation: `reason`, `generation` (1–3), `regenerate`, `refused` and, for chat completions results, `finishReason` (`length` means a truncated answer; unlisted values are `unknown`) |
 | `story_attempt_failed` | A run failed: `attempt`, `final`, error type and code, and `httpStatus` for fal, media and renderer responses |
 | `story_submission_rejected`, `story_submission_failed` | fal refused a submission, or its outcome is unknown |
 | `story_submission_checkpoint_failed`, `story_submission_recovered` | State was not saved after a submission, or a run resumed from its receipt |
 | `story_fal_request_error` | A completed fal request reports an error; includes a safe `falErrorType` |
 | `story_daily_limit_deferred` | The job waits for the next UTC day |
 | `story_lease_lost` | A worker lost its lease, so its write was not applied |
+| `story_create_failed`, `story_create_unavailable`, `story_photo_failed` | A create request failed, a dependency or its configuration is missing, or the photo could not be processed |
+| `story_read_failed`, `story_artifact_missing`, `story_artifact_invalid` | A viewer read of a finished story failed, or its stored file is absent or not an image |
+| `story_thumbnail_fallback` | Resizing failed, so the original image is served |
+| `story_list_unavailable`, `story_delete_failed` | The list has no database binding, or a deletion failed |
 | `story_enqueue_failed`, `story_queue_retry` | A queue send failed, or a message will be redelivered |
 | `story_failed`, `story_unknown` | Terminal state with a `reason`, such as `plan_regenerations_exhausted`, `processing_timeout` or `fal_status_not_completed` |
 
 Error codes come from the application's own constants. For any other error only
-its type is logged, because native messages can quote private text.
+its type is logged, because native messages can quote private text. An ID taken
+from a request is logged only when it is a UUID.
 
 For deployment and Worker-to-renderer authentication, see the [Cloud Run runbook](../containers/story-renderer/README.md#deploy-the-renderer-to-cloud-run).
 

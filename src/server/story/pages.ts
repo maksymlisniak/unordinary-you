@@ -1,5 +1,6 @@
 import type { StoryFormat } from "../../shared/story";
 import { storyKey, type StoryBindings } from "./jobs";
+import { errorFields, logFailure } from "./log";
 import type { Plan } from "./pipeline";
 
 export type StoryPage = { kind: "cover" } | { kind: "comic"; balloons: { panel: number; side: "left" | "right"; text: string }[] } | { kind: "book"; text: string };
@@ -15,8 +16,9 @@ async function readyBook(env: StoryBindings, user: string, id: string) {
 /** Only reader-facing text leaves the plan; visual, visualIdentity, cover and music are private prompt material. */
 export async function getStoryPages(env: StoryBindings, user: string, id: string): Promise<StoryManifest | undefined> {
   const format = await readyBook(env, user, id);
-  const file = format && await env.STORIES?.get(storyKey(id, "plan"));
-  if (!format || !file) return;
+  if (!format) return;
+  const file = await env.STORIES?.get(storyKey(id, "plan"));
+  if (!file) return void logFailure("story_artifact_missing", { jobId: id, artifact: "plan" });
   const plan = JSON.parse(await file.text()) as Plan;
   const pages: StoryPage[] = [{ kind: "cover" }, ...plan.scenes.map((scene): StoryPage => format === "comicBook"
     ? { kind: "comic", balloons: (scene.lettering ?? []).map(({ panel, side, text }) => ({ panel, side: side === "right" ? "right" : "left", text })) }
@@ -59,10 +61,11 @@ export async function getStoryPage(env: StoryBindings, user: string, id: string,
   if (!format || !Number.isInteger(index) || index < 0 || index > (format === "comicBook" ? 2 : 4)) return;
   const name = index === 0 ? "cover" : format === "comicBook" ? `page-${index}` : "split";
   const file = await env.STORIES?.get(storyKey(id, name));
-  if (!file) return;
+  if (!file) return void logFailure("story_artifact_missing", { jobId: id, artifact: name });
   const bytes = name === "split" ? await zipEntry(await file.arrayBuffer(), `frame-${index - 1}.png`) : new Uint8Array(await file.arrayBuffer());
   const type = bytes && imageType(bytes);
-  return type ? { body: bytes, type } : undefined;
+  if (!type) return void logFailure("story_artifact_invalid", { jobId: id, artifact: name });
+  return { body: bytes, type };
 }
 
 const THUMBNAIL_WIDTH = 240;
@@ -76,11 +79,12 @@ export async function getStoryThumbnail(env: StoryBindings, user: string, id: st
     .bind(id, user).first<{ format: StoryFormat }>();
   if (!job) return;
   const motion = job.format === "motionStory";
-  const file = await env.STORIES?.get(storyKey(id, motion ? "split" : "cover"));
-  if (!file) return;
+  const artifact = motion ? "split" : "cover";
+  const file = await env.STORIES?.get(storyKey(id, artifact));
+  if (!file) return void logFailure("story_artifact_missing", { jobId: id, artifact });
   const bytes = motion ? await zipEntry(await file.arrayBuffer(), "frame-0.png") : new Uint8Array(await file.arrayBuffer());
   const type = bytes && imageType(bytes);
-  if (!bytes || !type) return;
+  if (!bytes || !type) return void logFailure("story_artifact_invalid", { jobId: id, artifact });
   if (env.IMAGES) {
     try {
       const body = new Response(bytes).body as unknown as Parameters<typeof env.IMAGES.input>[0];
@@ -88,7 +92,8 @@ export async function getStoryThumbnail(env: StoryBindings, user: string, id: st
       const response = result.response();
       const image = response.ok ? new Uint8Array(await response.arrayBuffer()) : undefined;
       if (image?.byteLength) return { body: image, type: "image/webp" };
-    } catch { /* Serve the original below. */ }
+      logFailure("story_thumbnail_fallback", { jobId: id, errorCode: "thumbnail_transform_failed" });
+    } catch (error) { logFailure("story_thumbnail_fallback", { jobId: id, ...errorFields(error) }); } // the original is served below
   }
   return { body: bytes, type };
 }
