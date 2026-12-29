@@ -1,0 +1,10 @@
+---
+import "../styles/story-studio.css";
+import "../styles/landing.css";
+import "../styles/examples.css";
+import Examples from "../components/Examples";
+import BaseLayout from "../layouts/BaseLayout.astro";
+---
+<BaseLayout themeClass="theme-zine" title="Unordinary You — Examples" description="Read finished comic books and children’s books and watch short films, each made from a short text.">
+  <Examples client:load />
+</BaseLayout>

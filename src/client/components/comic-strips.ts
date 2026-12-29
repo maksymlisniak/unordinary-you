@@ -1,4 +1,4 @@
-/** Lays out a drawn comic page so that no balloon covers a face: each strip is cut out at its gutters and set below a band for its balloons. The PDF renderer (app.py) mirrors this file. */
+/** Lays out a drawn comic page so that no balloon covers a face: each strip is cut out at its gutters and set below a band for its balloons. The PDF renderer (comic.py) mirrors this file. */
 export type Line = { panel: number; side: "left" | "right"; text: string; at?: number; hidden?: true; outside?: true };
 /** A drawn strip: its edges as fractions of the page image. */
 export type Frame = { left: number; top: number; right: number; bottom: number };

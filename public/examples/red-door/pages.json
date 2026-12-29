@@ -1,0 +1,68 @@
+{
+  "format": "comicBook",
+  "title": "Behind the Red Door",
+  "language": "en",
+  "pages": [
+    {
+      "kind": "cover"
+    },
+    {
+      "kind": "comic",
+      "balloons": [
+        {
+          "panel": 1,
+          "side": "right",
+          "text": "Good evening.",
+          "outside": true
+        },
+        {
+          "panel": 2,
+          "side": "left",
+          "text": "Ha! It's only a parrot. Where does your owner keep her gold?",
+          "at": 0.25
+        },
+        {
+          "panel": 2,
+          "side": "right",
+          "text": "Behind the red door.",
+          "at": 0.75
+        },
+        {
+          "panel": 3,
+          "side": "right",
+          "text": "Thank you, silly bird!",
+          "at": 0.75
+        }
+      ]
+    },
+    {
+      "kind": "comic",
+      "balloons": [
+        {
+          "panel": 1,
+          "side": "left",
+          "text": "Brutus, you have a visitor!",
+          "at": 0.17
+        },
+        {
+          "panel": 2,
+          "side": "left",
+          "text": "Please, madam, call the police!",
+          "at": 0.17
+        },
+        {
+          "panel": 3,
+          "side": "left",
+          "text": "Did he find my gold?",
+          "at": 0.17
+        },
+        {
+          "panel": 3,
+          "side": "right",
+          "text": "Yes. Brutus was wearing it.",
+          "at": 0.83
+        }
+      ]
+    }
+  ]
+}

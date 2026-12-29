@@ -159,7 +159,7 @@ generated PNG with three equal boxes and an oval for each head. It keeps the
 strips equal and the heads below the balloons. It is sent only when the job's
 prompt snapshot has the `comicLayout` directive.
 
-The renderer (`app.py`) and the viewer (`comic-strips.ts`) use the same layout and
+The renderer (`comic.py`) and the viewer (`comic-strips.ts`) use the same layout and
 balloon rules, so change them together:
 
 - **Placement.** The drawn page is cut into its strips along the light gutters, and
