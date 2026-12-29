@@ -1,0 +1,1410 @@
+{
+  "requests": {
+    "comicBook": {
+      "plan": {
+        "method": "POST",
+        "url": "https://queue.fal.run/openrouter/router/openai/v1/chat/completions",
+        "headers": {
+          "authorization": "Key <FAL_KEY>",
+          "content-type": "application/json"
+        },
+        "body": {
+          "model": "anthropic/claude-sonnet-5.6",
+          "max_tokens": 20000,
+          "reasoning": {
+            "effort": "medium"
+          },
+          "messages": [
+            {
+              "role": "user",
+              "content": "DIRECTOR format=comicBook count=6 style=fixture style rules=fixture comicBook rules theme=Time & \"tide\" story=Поезд пришёл <раньше> & уехал. schema={\"language\":\"xx\",\"title\":\"localized title\",\"outline\":\"the parts in order\",\"cover\":{\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}]},\"visualIdentity\":\"art direction\",\"cast\":[{\"name\":\"short unique name\",\"look\":\"species or kind, build, colours, clothing, distinctive features\",\"role\":\"role in the story\"}],\"strips\":[{\"number\":1,\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}],\"dialogue\":[{\"speaker\":\"cast name\",\"text\":\"words said aloud, at most 90 characters, never narration\",\"heardFrom\":\"\"}]},{\"number\":2,\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}],\"dialogue\":[{\"speaker\":\"cast name\",\"text\":\"words said aloud, at most 90 characters, never narration\",\"heardFrom\":\"\"}]},{\"number\":3,\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}],\"dialogue\":[{\"speaker\":\"cast name\",\"text\":\"words said aloud, at most 90 characters, never narration\",\"heardFrom\":\"\"}]},{\"number\":4,\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}],\"dialogue\":[{\"speaker\":\"cast name\",\"text\":\"words said aloud, at most 90 characters, never narration\",\"heardFrom\":\"\"}]},{\"number\":5,\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}],\"dialogue\":[{\"speaker\":\"cast name\",\"text\":\"words said aloud, at most 90 characters, never narration\",\"heardFrom\":\"\"}]},{\"number\":6,\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}],\"dialogue\":[{\"speaker\":\"cast name\",\"text\":\"words said aloud, at most 90 characters, never narration\",\"heardFrom\":\"\"}]}]}"
+            }
+          ],
+          "response_format": {
+            "type": "json_schema",
+            "json_schema": {
+              "name": "story_plan",
+              "strict": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "language": {
+                    "type": "string",
+                    "description": "Language code of the story"
+                  },
+                  "title": {
+                    "type": "string",
+                    "description": "Localized title, at most 150 characters"
+                  },
+                  "outline": {
+                    "type": "string",
+                    "description": "What each strip, page or shot tells, in story order, one short sentence each"
+                  },
+                  "cover": {
+                    "type": "object",
+                    "properties": {
+                      "moment": {
+                        "type": "string",
+                        "description": "The one instant shown, in English, only what can be seen"
+                      },
+                      "setting": {
+                        "type": "string",
+                        "description": "Place, background and visible props, in English"
+                      },
+                      "figures": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "description": "Exact name of a cast member"
+                            },
+                            "wearing": {
+                              "type": "string",
+                              "description": "Everything this character wears at this instant, or 'nothing' for an unclothed animal"
+                            },
+                            "missing": {
+                              "type": "string",
+                              "description": "Items of this character's look that are taken off, lost or given away at this instant, and what is bare instead, such as 'the usual hat, nothing on the head'; empty when none"
+                            },
+                            "doing": {
+                              "type": "string",
+                              "description": "Pose, expression, gaze and anything held"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "wearing",
+                            "missing",
+                            "doing"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "minItems": 0,
+                        "maxItems": 5
+                      }
+                    },
+                    "required": [
+                      "moment",
+                      "setting",
+                      "figures"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "visualIdentity": {
+                    "type": "string",
+                    "description": "Shared art direction"
+                  },
+                  "cast": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "description": "Short unique name, at most 40 characters"
+                        },
+                        "look": {
+                          "type": "string",
+                          "description": "Species or kind first, then appearance, at most 600 characters"
+                        },
+                        "role": {
+                          "type": "string",
+                          "description": "Role in the story, at most 200 characters"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "look",
+                        "role"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 1,
+                    "maxItems": 8
+                  },
+                  "strips": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "number": {
+                          "type": "integer",
+                          "enum": [
+                            1,
+                            2,
+                            3,
+                            4,
+                            5,
+                            6
+                          ]
+                        },
+                        "moment": {
+                          "type": "string",
+                          "description": "The one instant shown, in English, only what can be seen"
+                        },
+                        "setting": {
+                          "type": "string",
+                          "description": "Place, background and visible props, in English"
+                        },
+                        "figures": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "description": "Exact name of a cast member"
+                              },
+                              "wearing": {
+                                "type": "string",
+                                "description": "Everything this character wears at this instant, or 'nothing' for an unclothed animal"
+                              },
+                              "missing": {
+                                "type": "string",
+                                "description": "Items of this character's look that are taken off, lost or given away at this instant, and what is bare instead, such as 'the usual hat, nothing on the head'; empty when none"
+                              },
+                              "doing": {
+                                "type": "string",
+                                "description": "Pose, expression, gaze and anything held"
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "wearing",
+                              "missing",
+                              "doing"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "minItems": 0,
+                          "maxItems": 5
+                        },
+                        "dialogue": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "speaker": {
+                                "type": "string",
+                                "description": "Exact name of a cast member"
+                              },
+                              "text": {
+                                "type": "string",
+                                "description": "Words said aloud, at most 90 characters"
+                              },
+                              "heardFrom": {
+                                "type": "string",
+                                "description": "Empty when the speaker is visible or outside the picture; otherwise the visible thing the voice comes from"
+                              }
+                            },
+                            "required": [
+                              "speaker",
+                              "text",
+                              "heardFrom"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "minItems": 0,
+                          "maxItems": 2
+                        }
+                      },
+                      "required": [
+                        "number",
+                        "moment",
+                        "setting",
+                        "figures",
+                        "dialogue"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 6,
+                    "maxItems": 6
+                  }
+                },
+                "required": [
+                  "language",
+                  "title",
+                  "outline",
+                  "cover",
+                  "visualIdentity",
+                  "cast",
+                  "strips"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "provider": {
+            "require_parameters": true
+          }
+        }
+      },
+      "reference": {
+        "method": "POST",
+        "url": "https://queue.fal.run/openai/gpt-image-2.5/flare/text-to-image",
+        "headers": {
+          "authorization": "Key <FAL_KEY>",
+          "content-type": "application/json"
+        },
+        "body": {
+          "prompt": "REFERENCE identity=Ink on paper style=fixture style photo= cast=Ann: girl, red hair (finder)\nBob: old man, grey beard\nCat: black cat (friend)",
+          "image_size": {
+            "width": 1536,
+            "height": 1536
+          },
+          "num_images": 1,
+          "quality": "medium",
+          "output_format": "png"
+        }
+      },
+      "cover": {
+        "method": "POST",
+        "url": "https://queue.fal.run/openai/gpt-image-2.5/flare/edit",
+        "headers": {
+          "authorization": "Key <FAL_KEY>",
+          "content-type": "application/json"
+        },
+        "body": {
+          "prompt": "IMAGE identity=Ink on paper style=fixture style task=COVER reference=USE THE SHEET layout= content=Ann finds a clock\nSetting: a quiet yard\nExactly 2 characters, from left to right, each drawn once:\n- Ann, wearing a blue coat: looking up\n- Cat, wearing a blue coat; NOT wearing the usual hat, bare head: looking up textRules=NO TEXT photo= cast=Ann: girl, red hair (finder)\nCat: black cat (friend) speakers=",
+          "image_urls": [
+            "<reference sheet>"
+          ],
+          "image_size": {
+            "width": 1024,
+            "height": 1536
+          },
+          "num_images": 1,
+          "quality": "medium",
+          "output_format": "png"
+        }
+      },
+      "page-1": {
+        "method": "POST",
+        "url": "https://queue.fal.run/openai/gpt-image-2.5/flare/edit",
+        "headers": {
+          "authorization": "Key <FAL_KEY>",
+          "content-type": "application/json"
+        },
+        "body": {
+          "prompt": "IMAGE identity=Ink on paper style=fixture style task=COMIC PAGE reference=USE THE SHEET layout=FOLLOW THE GUIDE content=Strip 1: Two friends meet\nSetting: a quiet yard\nExactly 2 characters, from left to right, each drawn once:\n- Bob, wearing a blue coat; NOT wearing the usual hat, bare head: looking up\n- Ann, wearing a blue coat: looking up\n\nStrip 2: Ann listens\nSetting: a quiet yard\nExactly 1 character, from left to right, each drawn once:\n- Ann, wearing a blue coat: looking up\nOn the right side: a closed door.\n\nStrip 3: An empty yard\nSetting: a quiet yard\nNo characters are visible. textRules=NO TEXT photo= cast=Ann: girl, red hair (finder)\nBob: old man, grey beard speakers=Strip 1: Bob speaks and stands on the left side\nStrip 1: Ann speaks and stands on the right side\nStrip 2: keep the top right clear",
+          "image_urls": [
+            "<reference sheet>",
+            "<image/png sha256:7c94712417e99d49123d81bf9600f01f7f0989ed863b6016ea5451b2dac0c93c>"
+          ],
+          "image_size": {
+            "width": 1024,
+            "height": 1536
+          },
+          "num_images": 1,
+          "quality": "medium",
+          "output_format": "png"
+        }
+      },
+      "page-2": {
+        "method": "POST",
+        "url": "https://queue.fal.run/openai/gpt-image-2.5/flare/edit",
+        "headers": {
+          "authorization": "Key <FAL_KEY>",
+          "content-type": "application/json"
+        },
+        "body": {
+          "prompt": "IMAGE identity=Ink on paper style=fixture style task=COMIC PAGE reference=USE THE SHEET layout=FOLLOW THE GUIDE content=Strip 1: Three in a row\nSetting: a quiet yard\nExactly 3 characters, from left to right, each drawn once:\n- Ann, wearing a blue coat: looking up\n- Bob, wearing a blue coat; NOT wearing the usual hat, bare head: looking up\n- Cat, wearing a blue coat; NOT wearing the usual hat, bare head: looking up\n\nStrip 2: Ann holds a radio\nSetting: a quiet yard\nExactly 1 character, from left to right, each drawn once:\n- Ann, wearing a blue coat: looking up\nOn the left side: the radio in Ann's hand.\n\nStrip 3: Bob waves\nSetting: a quiet yard\nExactly 1 character, from left to right, each drawn once:\n- Bob, wearing a blue coat: looking up textRules=NO TEXT photo= cast=Ann: girl, red hair (finder)\nBob: old man, grey beard\nCat: black cat (friend) speakers=Strip 1: Cat speaks and stands on the right side\nStrip 2: keep the top left clear\nStrip 2: Ann speaks and stands on the right side\nStrip 3: keep the top right clear",
+          "image_urls": [
+            "<reference sheet>",
+            "<image/png sha256:392835ff1aa9ef7c164dfe6313d102d575ebdb91349c15f60a67aed09170f5dc>"
+          ],
+          "image_size": {
+            "width": 1024,
+            "height": 1536
+          },
+          "num_images": 1,
+          "quality": "medium",
+          "output_format": "png"
+        }
+      }
+    },
+    "childrensBook": {
+      "plan": {
+        "method": "POST",
+        "url": "https://queue.fal.run/openrouter/router/openai/v1/chat/completions",
+        "headers": {
+          "authorization": "Key <FAL_KEY>",
+          "content-type": "application/json"
+        },
+        "body": {
+          "model": "anthropic/claude-sonnet-5.6",
+          "max_tokens": 20000,
+          "reasoning": {
+            "effort": "medium"
+          },
+          "messages": [
+            {
+              "role": "user",
+              "content": "DIRECTOR format=childrensBook count=4 style=fixture style rules=fixture childrensBook rules theme= story=Поезд пришёл <раньше> & уехал. schema={\"language\":\"xx\",\"title\":\"localized title\",\"outline\":\"the parts in order\",\"cover\":{\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}]},\"visualIdentity\":\"art direction\",\"cast\":[{\"name\":\"short unique name\",\"look\":\"species or kind, build, colours, clothing, distinctive features\",\"role\":\"role in the story\"}],\"pages\":[{\"number\":1,\"text\":\"localized prose\",\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}]},{\"number\":2,\"text\":\"localized prose\",\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}]},{\"number\":3,\"text\":\"localized prose\",\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}]},{\"number\":4,\"text\":\"localized prose\",\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}]}]}"
+            }
+          ],
+          "response_format": {
+            "type": "json_schema",
+            "json_schema": {
+              "name": "story_plan",
+              "strict": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "language": {
+                    "type": "string",
+                    "description": "Language code of the story"
+                  },
+                  "title": {
+                    "type": "string",
+                    "description": "Localized title, at most 150 characters"
+                  },
+                  "outline": {
+                    "type": "string",
+                    "description": "What each strip, page or shot tells, in story order, one short sentence each"
+                  },
+                  "cover": {
+                    "type": "object",
+                    "properties": {
+                      "moment": {
+                        "type": "string",
+                        "description": "The one instant shown, in English, only what can be seen"
+                      },
+                      "setting": {
+                        "type": "string",
+                        "description": "Place, background and visible props, in English"
+                      },
+                      "figures": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "description": "Exact name of a cast member"
+                            },
+                            "wearing": {
+                              "type": "string",
+                              "description": "Everything this character wears at this instant, or 'nothing' for an unclothed animal"
+                            },
+                            "missing": {
+                              "type": "string",
+                              "description": "Items of this character's look that are taken off, lost or given away at this instant, and what is bare instead, such as 'the usual hat, nothing on the head'; empty when none"
+                            },
+                            "doing": {
+                              "type": "string",
+                              "description": "Pose, expression, gaze and anything held"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "wearing",
+                            "missing",
+                            "doing"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "minItems": 0,
+                        "maxItems": 5
+                      }
+                    },
+                    "required": [
+                      "moment",
+                      "setting",
+                      "figures"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "visualIdentity": {
+                    "type": "string",
+                    "description": "Shared art direction"
+                  },
+                  "cast": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "description": "Short unique name, at most 40 characters"
+                        },
+                        "look": {
+                          "type": "string",
+                          "description": "Species or kind first, then appearance, at most 600 characters"
+                        },
+                        "role": {
+                          "type": "string",
+                          "description": "Role in the story, at most 200 characters"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "look",
+                        "role"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 1,
+                    "maxItems": 8
+                  },
+                  "pages": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "number": {
+                          "type": "integer",
+                          "enum": [
+                            1,
+                            2,
+                            3,
+                            4
+                          ]
+                        },
+                        "text": {
+                          "type": "string",
+                          "description": "Localized prose for the page, at most 400 characters, a line break before each new speaker"
+                        },
+                        "moment": {
+                          "type": "string",
+                          "description": "The one instant shown, in English, only what can be seen"
+                        },
+                        "setting": {
+                          "type": "string",
+                          "description": "Place, background and visible props, in English"
+                        },
+                        "figures": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "description": "Exact name of a cast member"
+                              },
+                              "wearing": {
+                                "type": "string",
+                                "description": "Everything this character wears at this instant, or 'nothing' for an unclothed animal"
+                              },
+                              "missing": {
+                                "type": "string",
+                                "description": "Items of this character's look that are taken off, lost or given away at this instant, and what is bare instead, such as 'the usual hat, nothing on the head'; empty when none"
+                              },
+                              "doing": {
+                                "type": "string",
+                                "description": "Pose, expression, gaze and anything held"
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "wearing",
+                              "missing",
+                              "doing"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "minItems": 0,
+                          "maxItems": 5
+                        }
+                      },
+                      "required": [
+                        "number",
+                        "text",
+                        "moment",
+                        "setting",
+                        "figures"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 4,
+                    "maxItems": 4
+                  }
+                },
+                "required": [
+                  "language",
+                  "title",
+                  "outline",
+                  "cover",
+                  "visualIdentity",
+                  "cast",
+                  "pages"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "provider": {
+            "require_parameters": true
+          }
+        }
+      },
+      "reference": {
+        "method": "POST",
+        "url": "https://queue.fal.run/openai/gpt-image-2.5/flare/text-to-image",
+        "headers": {
+          "authorization": "Key <FAL_KEY>",
+          "content-type": "application/json"
+        },
+        "body": {
+          "prompt": "REFERENCE identity=Ink on paper style=fixture style photo= cast=Ann: girl, red hair (finder)\nBob: old man, grey beard\nCat: black cat (friend)",
+          "image_size": {
+            "width": 1536,
+            "height": 1536
+          },
+          "num_images": 1,
+          "quality": "medium",
+          "output_format": "png"
+        }
+      },
+      "cover": {
+        "method": "POST",
+        "url": "https://queue.fal.run/openai/gpt-image-2.5/flare/edit",
+        "headers": {
+          "authorization": "Key <FAL_KEY>",
+          "content-type": "application/json"
+        },
+        "body": {
+          "prompt": "IMAGE identity=Ink on paper style=fixture style task=COVER reference=USE THE SHEET layout= content=Ann finds a clock\nSetting: a quiet yard\nExactly 1 character, from left to right, each drawn once:\n- Ann, wearing a blue coat: looking up textRules=NO TEXT photo= cast=Ann: girl, red hair (finder) speakers=",
+          "image_urls": [
+            "<reference sheet>"
+          ],
+          "image_size": {
+            "width": 1024,
+            "height": 1536
+          },
+          "num_images": 1,
+          "quality": "medium",
+          "output_format": "png"
+        }
+      },
+      "storyboard": {
+        "method": "POST",
+        "url": "https://queue.fal.run/openai/gpt-image-2.5/flare/edit",
+        "headers": {
+          "authorization": "Key <FAL_KEY>",
+          "content-type": "application/json"
+        },
+        "body": {
+          "prompt": "IMAGE identity=Ink on paper style=fixture style task=FOUR CELLS reference=USE THE SHEET layout= content=Top left: Page one\nSetting: a quiet yard\nExactly 2 characters, from left to right, each drawn once:\n- Ann, wearing a blue coat: looking up\n- Cat, wearing a blue coat; NOT wearing the usual hat, bare head: looking up\nTop right: Page two\nSetting: a quiet yard\nExactly 2 characters, from left to right, each drawn once:\n- Ann, wearing a blue coat: looking up\n- Cat, wearing a blue coat; NOT wearing the usual hat, bare head: looking up\nBottom left: Page three\nSetting: a quiet yard\nExactly 2 characters, from left to right, each drawn once:\n- Ann, wearing a blue coat: looking up\n- Cat, wearing a blue coat; NOT wearing the usual hat, bare head: looking up\nBottom right: Page four\nSetting: a quiet yard\nExactly 2 characters, from left to right, each drawn once:\n- Ann, wearing a blue coat: looking up\n- Cat, wearing a blue coat; NOT wearing the usual hat, bare head: looking up textRules=NO TEXT photo= cast=Ann: girl, red hair (finder)\nBob: old man, grey beard\nCat: black cat (friend) speakers=",
+          "image_urls": [
+            "<reference sheet>"
+          ],
+          "image_size": {
+            "width": 1536,
+            "height": 1536
+          },
+          "num_images": 1,
+          "quality": "medium",
+          "output_format": "png"
+        }
+      }
+    },
+    "motionStory with four shots": {
+      "plan": {
+        "method": "POST",
+        "url": "https://queue.fal.run/openrouter/router/openai/v1/chat/completions",
+        "headers": {
+          "authorization": "Key <FAL_KEY>",
+          "content-type": "application/json"
+        },
+        "body": {
+          "model": "anthropic/claude-sonnet-5.6",
+          "max_tokens": 20000,
+          "reasoning": {
+            "effort": "medium"
+          },
+          "messages": [
+            {
+              "role": "user",
+              "content": "DIRECTOR format=motionStory count=4 style=fixture style rules=fixture motionStory rules theme= story=Поезд пришёл <раньше> & уехал. schema={\"language\":\"xx\",\"title\":\"localized title\",\"outline\":\"the parts in order\",\"music\":\"music direction\",\"visualIdentity\":\"art direction\",\"cast\":[{\"name\":\"short unique name\",\"look\":\"species or kind, build, colours, clothing, distinctive features\",\"role\":\"role in the story\"}],\"shots\":[{\"number\":1,\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}]},{\"number\":2,\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}]},{\"number\":3,\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}]},{\"number\":4,\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}]}]}"
+            }
+          ],
+          "response_format": {
+            "type": "json_schema",
+            "json_schema": {
+              "name": "story_plan",
+              "strict": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "language": {
+                    "type": "string",
+                    "description": "Language code of the story"
+                  },
+                  "title": {
+                    "type": "string",
+                    "description": "Localized title, at most 150 characters"
+                  },
+                  "outline": {
+                    "type": "string",
+                    "description": "What each strip, page or shot tells, in story order, one short sentence each"
+                  },
+                  "music": {
+                    "type": "string",
+                    "description": "Music direction"
+                  },
+                  "visualIdentity": {
+                    "type": "string",
+                    "description": "Shared art direction"
+                  },
+                  "cast": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "description": "Short unique name, at most 40 characters"
+                        },
+                        "look": {
+                          "type": "string",
+                          "description": "Species or kind first, then appearance, at most 600 characters"
+                        },
+                        "role": {
+                          "type": "string",
+                          "description": "Role in the story, at most 200 characters"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "look",
+                        "role"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 1,
+                    "maxItems": 8
+                  },
+                  "shots": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "number": {
+                          "type": "integer",
+                          "enum": [
+                            1,
+                            2,
+                            3,
+                            4
+                          ]
+                        },
+                        "moment": {
+                          "type": "string",
+                          "description": "The one instant shown, in English, only what can be seen"
+                        },
+                        "setting": {
+                          "type": "string",
+                          "description": "Place, background and visible props, in English"
+                        },
+                        "figures": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "description": "Exact name of a cast member"
+                              },
+                              "wearing": {
+                                "type": "string",
+                                "description": "Everything this character wears at this instant, or 'nothing' for an unclothed animal"
+                              },
+                              "missing": {
+                                "type": "string",
+                                "description": "Items of this character's look that are taken off, lost or given away at this instant, and what is bare instead, such as 'the usual hat, nothing on the head'; empty when none"
+                              },
+                              "doing": {
+                                "type": "string",
+                                "description": "Pose, expression, gaze and anything held"
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "wearing",
+                              "missing",
+                              "doing"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "minItems": 0,
+                          "maxItems": 5
+                        }
+                      },
+                      "required": [
+                        "number",
+                        "moment",
+                        "setting",
+                        "figures"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 4,
+                    "maxItems": 4
+                  }
+                },
+                "required": [
+                  "language",
+                  "title",
+                  "outline",
+                  "music",
+                  "visualIdentity",
+                  "cast",
+                  "shots"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "provider": {
+            "require_parameters": true
+          }
+        }
+      },
+      "reference": {
+        "method": "POST",
+        "url": "https://queue.fal.run/openai/gpt-image-2.5/flare/text-to-image",
+        "headers": {
+          "authorization": "Key <FAL_KEY>",
+          "content-type": "application/json"
+        },
+        "body": {
+          "prompt": "REFERENCE identity=Ink on paper style=fixture style photo= cast=Ann: girl, red hair (finder)\nBob: old man, grey beard\nCat: black cat (friend)",
+          "image_size": {
+            "width": 1536,
+            "height": 1536
+          },
+          "num_images": 1,
+          "quality": "medium",
+          "output_format": "png"
+        }
+      },
+      "storyboard": {
+        "method": "POST",
+        "url": "https://queue.fal.run/openai/gpt-image-2.5/flare/edit",
+        "headers": {
+          "authorization": "Key <FAL_KEY>",
+          "content-type": "application/json"
+        },
+        "body": {
+          "prompt": "IMAGE identity=Ink on paper style=fixture style task=FOUR CELLS reference=USE THE SHEET layout= content=Top left: Shot 1\nSetting: a quiet yard\nExactly 1 character, from left to right, each drawn once:\n- Ann, wearing a blue coat: looking up\nTop right: Shot 2\nSetting: a quiet yard\nExactly 1 character, from left to right, each drawn once:\n- Ann, wearing a blue coat: looking up\nBottom left: Shot 3\nSetting: a quiet yard\nExactly 1 character, from left to right, each drawn once:\n- Ann, wearing a blue coat: looking up\nBottom right: Shot 4\nSetting: a quiet yard\nExactly 1 character, from left to right, each drawn once:\n- Ann, wearing a blue coat: looking up textRules=NO TEXT photo= cast=Ann: girl, red hair (finder)\nBob: old man, grey beard\nCat: black cat (friend) speakers=",
+          "image_urls": [
+            "<reference sheet>"
+          ],
+          "image_size": {
+            "width": 2560,
+            "height": 1440
+          },
+          "num_images": 1,
+          "quality": "medium",
+          "output_format": "png"
+        }
+      },
+      "music": {
+        "method": "POST",
+        "url": "https://queue.fal.run/fal-ai/ace-step/prompt-to-audio",
+        "headers": {
+          "authorization": "Key <FAL_KEY>",
+          "content-type": "application/json"
+        },
+        "body": {
+          "prompt": "MUSIC direction=Slow piano, then strings seconds=16 style=fixture style",
+          "duration": 16,
+          "instrumental": true
+        }
+      }
+    },
+    "motionStory with six shots": {
+      "plan": {
+        "method": "POST",
+        "url": "https://queue.fal.run/openrouter/router/openai/v1/chat/completions",
+        "headers": {
+          "authorization": "Key <FAL_KEY>",
+          "content-type": "application/json"
+        },
+        "body": {
+          "model": "anthropic/claude-sonnet-5.6",
+          "max_tokens": 20000,
+          "reasoning": {
+            "effort": "medium"
+          },
+          "messages": [
+            {
+              "role": "user",
+              "content": "DIRECTOR format=motionStory count=6 style=fixture style rules=fixture motionStory rules theme= story=Поезд пришёл <раньше> & уехал. schema={\"language\":\"xx\",\"title\":\"localized title\",\"outline\":\"the parts in order\",\"music\":\"music direction\",\"visualIdentity\":\"art direction\",\"cast\":[{\"name\":\"short unique name\",\"look\":\"species or kind, build, colours, clothing, distinctive features\",\"role\":\"role in the story\"}],\"shots\":[{\"number\":1,\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}]},{\"number\":2,\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}]},{\"number\":3,\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}]},{\"number\":4,\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}]},{\"number\":5,\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}]},{\"number\":6,\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}]}]}"
+            }
+          ],
+          "response_format": {
+            "type": "json_schema",
+            "json_schema": {
+              "name": "story_plan",
+              "strict": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "language": {
+                    "type": "string",
+                    "description": "Language code of the story"
+                  },
+                  "title": {
+                    "type": "string",
+                    "description": "Localized title, at most 150 characters"
+                  },
+                  "outline": {
+                    "type": "string",
+                    "description": "What each strip, page or shot tells, in story order, one short sentence each"
+                  },
+                  "music": {
+                    "type": "string",
+                    "description": "Music direction"
+                  },
+                  "visualIdentity": {
+                    "type": "string",
+                    "description": "Shared art direction"
+                  },
+                  "cast": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "description": "Short unique name, at most 40 characters"
+                        },
+                        "look": {
+                          "type": "string",
+                          "description": "Species or kind first, then appearance, at most 600 characters"
+                        },
+                        "role": {
+                          "type": "string",
+                          "description": "Role in the story, at most 200 characters"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "look",
+                        "role"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 1,
+                    "maxItems": 8
+                  },
+                  "shots": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "number": {
+                          "type": "integer",
+                          "enum": [
+                            1,
+                            2,
+                            3,
+                            4,
+                            5,
+                            6
+                          ]
+                        },
+                        "moment": {
+                          "type": "string",
+                          "description": "The one instant shown, in English, only what can be seen"
+                        },
+                        "setting": {
+                          "type": "string",
+                          "description": "Place, background and visible props, in English"
+                        },
+                        "figures": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "description": "Exact name of a cast member"
+                              },
+                              "wearing": {
+                                "type": "string",
+                                "description": "Everything this character wears at this instant, or 'nothing' for an unclothed animal"
+                              },
+                              "missing": {
+                                "type": "string",
+                                "description": "Items of this character's look that are taken off, lost or given away at this instant, and what is bare instead, such as 'the usual hat, nothing on the head'; empty when none"
+                              },
+                              "doing": {
+                                "type": "string",
+                                "description": "Pose, expression, gaze and anything held"
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "wearing",
+                              "missing",
+                              "doing"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "minItems": 0,
+                          "maxItems": 5
+                        }
+                      },
+                      "required": [
+                        "number",
+                        "moment",
+                        "setting",
+                        "figures"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 6,
+                    "maxItems": 6
+                  }
+                },
+                "required": [
+                  "language",
+                  "title",
+                  "outline",
+                  "music",
+                  "visualIdentity",
+                  "cast",
+                  "shots"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "provider": {
+            "require_parameters": true
+          }
+        }
+      },
+      "reference": {
+        "method": "POST",
+        "url": "https://queue.fal.run/openai/gpt-image-2.5/flare/text-to-image",
+        "headers": {
+          "authorization": "Key <FAL_KEY>",
+          "content-type": "application/json"
+        },
+        "body": {
+          "prompt": "REFERENCE identity=Ink on paper style=fixture style photo= cast=Ann: girl, red hair (finder)\nBob: old man, grey beard\nCat: black cat (friend)",
+          "image_size": {
+            "width": 1536,
+            "height": 1536
+          },
+          "num_images": 1,
+          "quality": "medium",
+          "output_format": "png"
+        }
+      },
+      "storyboard": {
+        "method": "POST",
+        "url": "https://queue.fal.run/openai/gpt-image-2.5/flare/edit",
+        "headers": {
+          "authorization": "Key <FAL_KEY>",
+          "content-type": "application/json"
+        },
+        "body": {
+          "prompt": "IMAGE identity=Ink on paper style=fixture style task=SIX CELLS reference=USE THE SHEET layout= content=Top left: Shot 1\nSetting: a quiet yard\nExactly 1 character, from left to right, each drawn once:\n- Ann, wearing a blue coat: looking up\nTop right: Shot 2\nSetting: a quiet yard\nExactly 1 character, from left to right, each drawn once:\n- Ann, wearing a blue coat: looking up\nMiddle left: Shot 3\nSetting: a quiet yard\nExactly 1 character, from left to right, each drawn once:\n- Ann, wearing a blue coat: looking up\nMiddle right: Shot 4\nSetting: a quiet yard\nExactly 1 character, from left to right, each drawn once:\n- Ann, wearing a blue coat: looking up\nBottom left: Shot 5\nSetting: a quiet yard\nExactly 1 character, from left to right, each drawn once:\n- Ann, wearing a blue coat: looking up\nBottom right: Shot 6\nSetting: a quiet yard\nExactly 1 character, from left to right, each drawn once:\n- Ann, wearing a blue coat: looking up textRules=NO TEXT photo= cast=Ann: girl, red hair (finder)\nBob: old man, grey beard\nCat: black cat (friend) speakers=",
+          "image_urls": [
+            "<reference sheet>"
+          ],
+          "image_size": {
+            "width": 2048,
+            "height": 1728
+          },
+          "num_images": 1,
+          "quality": "medium",
+          "output_format": "png"
+        }
+      },
+      "music": {
+        "method": "POST",
+        "url": "https://queue.fal.run/fal-ai/ace-step/prompt-to-audio",
+        "headers": {
+          "authorization": "Key <FAL_KEY>",
+          "content-type": "application/json"
+        },
+        "body": {
+          "prompt": "MUSIC direction=Slow piano, then strings seconds=12 style=fixture style",
+          "duration": 12,
+          "instrumental": true
+        }
+      }
+    },
+    "reference with a photo": {
+      "reference": {
+        "method": "POST",
+        "url": "https://queue.fal.run/openai/gpt-image-2.5/flare/edit",
+        "headers": {
+          "authorization": "Key <FAL_KEY>",
+          "content-type": "application/json"
+        },
+        "body": {
+          "prompt": "REFERENCE identity=Ink on paper style=fixture style photo=USE THE PHOTO cast=Ann: girl, red hair",
+          "image_urls": [
+            "<story photo>"
+          ],
+          "image_size": {
+            "width": 1536,
+            "height": 1536
+          },
+          "num_images": 1,
+          "quality": "medium",
+          "output_format": "png"
+        }
+      }
+    },
+    "regenerated plan": {
+      "plan-2": {
+        "method": "POST",
+        "url": "https://queue.fal.run/openrouter/router/openai/v1/chat/completions",
+        "headers": {
+          "authorization": "Key <FAL_KEY>",
+          "content-type": "application/json"
+        },
+        "body": {
+          "model": "anthropic/claude-sonnet-5.6",
+          "max_tokens": 20000,
+          "reasoning": {
+            "effort": "medium"
+          },
+          "messages": [
+            {
+              "role": "user",
+              "content": "DIRECTOR format=comicBook count=6 style=fixture style rules=fixture comicBook rules theme= story=A story. schema={\"language\":\"xx\",\"title\":\"localized title\",\"outline\":\"the parts in order\",\"cover\":{\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}]},\"visualIdentity\":\"art direction\",\"cast\":[{\"name\":\"short unique name\",\"look\":\"species or kind, build, colours, clothing, distinctive features\",\"role\":\"role in the story\"}],\"strips\":[{\"number\":1,\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}],\"dialogue\":[{\"speaker\":\"cast name\",\"text\":\"words said aloud, at most 90 characters, never narration\",\"heardFrom\":\"\"}]},{\"number\":2,\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}],\"dialogue\":[{\"speaker\":\"cast name\",\"text\":\"words said aloud, at most 90 characters, never narration\",\"heardFrom\":\"\"}]},{\"number\":3,\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}],\"dialogue\":[{\"speaker\":\"cast name\",\"text\":\"words said aloud, at most 90 characters, never narration\",\"heardFrom\":\"\"}]},{\"number\":4,\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}],\"dialogue\":[{\"speaker\":\"cast name\",\"text\":\"words said aloud, at most 90 characters, never narration\",\"heardFrom\":\"\"}]},{\"number\":5,\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}],\"dialogue\":[{\"speaker\":\"cast name\",\"text\":\"words said aloud, at most 90 characters, never narration\",\"heardFrom\":\"\"}]},{\"number\":6,\"moment\":\"the one instant shown\",\"setting\":\"place, background and visible props\",\"figures\":[{\"name\":\"cast name\",\"wearing\":\"everything worn at this instant\",\"missing\":\"\",\"doing\":\"pose, expression, gaze, anything held\"}],\"dialogue\":[{\"speaker\":\"cast name\",\"text\":\"words said aloud, at most 90 characters, never narration\",\"heardFrom\":\"\"}]}]}"
+            }
+          ],
+          "response_format": {
+            "type": "json_schema",
+            "json_schema": {
+              "name": "story_plan",
+              "strict": true,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "language": {
+                    "type": "string",
+                    "description": "Language code of the story"
+                  },
+                  "title": {
+                    "type": "string",
+                    "description": "Localized title, at most 150 characters"
+                  },
+                  "outline": {
+                    "type": "string",
+                    "description": "What each strip, page or shot tells, in story order, one short sentence each"
+                  },
+                  "cover": {
+                    "type": "object",
+                    "properties": {
+                      "moment": {
+                        "type": "string",
+                        "description": "The one instant shown, in English, only what can be seen"
+                      },
+                      "setting": {
+                        "type": "string",
+                        "description": "Place, background and visible props, in English"
+                      },
+                      "figures": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "description": "Exact name of a cast member"
+                            },
+                            "wearing": {
+                              "type": "string",
+                              "description": "Everything this character wears at this instant, or 'nothing' for an unclothed animal"
+                            },
+                            "missing": {
+                              "type": "string",
+                              "description": "Items of this character's look that are taken off, lost or given away at this instant, and what is bare instead, such as 'the usual hat, nothing on the head'; empty when none"
+                            },
+                            "doing": {
+                              "type": "string",
+                              "description": "Pose, expression, gaze and anything held"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "wearing",
+                            "missing",
+                            "doing"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "minItems": 0,
+                        "maxItems": 5
+                      }
+                    },
+                    "required": [
+                      "moment",
+                      "setting",
+                      "figures"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "visualIdentity": {
+                    "type": "string",
+                    "description": "Shared art direction"
+                  },
+                  "cast": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "description": "Short unique name, at most 40 characters"
+                        },
+                        "look": {
+                          "type": "string",
+                          "description": "Species or kind first, then appearance, at most 600 characters"
+                        },
+                        "role": {
+                          "type": "string",
+                          "description": "Role in the story, at most 200 characters"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "look",
+                        "role"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 1,
+                    "maxItems": 8
+                  },
+                  "strips": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "number": {
+                          "type": "integer",
+                          "enum": [
+                            1,
+                            2,
+                            3,
+                            4,
+                            5,
+                            6
+                          ]
+                        },
+                        "moment": {
+                          "type": "string",
+                          "description": "The one instant shown, in English, only what can be seen"
+                        },
+                        "setting": {
+                          "type": "string",
+                          "description": "Place, background and visible props, in English"
+                        },
+                        "figures": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "description": "Exact name of a cast member"
+                              },
+                              "wearing": {
+                                "type": "string",
+                                "description": "Everything this character wears at this instant, or 'nothing' for an unclothed animal"
+                              },
+                              "missing": {
+                                "type": "string",
+                                "description": "Items of this character's look that are taken off, lost or given away at this instant, and what is bare instead, such as 'the usual hat, nothing on the head'; empty when none"
+                              },
+                              "doing": {
+                                "type": "string",
+                                "description": "Pose, expression, gaze and anything held"
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "wearing",
+                              "missing",
+                              "doing"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "minItems": 0,
+                          "maxItems": 5
+                        },
+                        "dialogue": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "speaker": {
+                                "type": "string",
+                                "description": "Exact name of a cast member"
+                              },
+                              "text": {
+                                "type": "string",
+                                "description": "Words said aloud, at most 90 characters"
+                              },
+                              "heardFrom": {
+                                "type": "string",
+                                "description": "Empty when the speaker is visible or outside the picture; otherwise the visible thing the voice comes from"
+                              }
+                            },
+                            "required": [
+                              "speaker",
+                              "text",
+                              "heardFrom"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "minItems": 0,
+                          "maxItems": 2
+                        }
+                      },
+                      "required": [
+                        "number",
+                        "moment",
+                        "setting",
+                        "figures",
+                        "dialogue"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 6,
+                    "maxItems": 6
+                  }
+                },
+                "required": [
+                  "language",
+                  "title",
+                  "outline",
+                  "cover",
+                  "visualIdentity",
+                  "cast",
+                  "strips"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "provider": {
+            "require_parameters": true
+          }
+        }
+      }
+    },
+    "comic pages without a layout guide": {
+      "cover": {
+        "method": "POST",
+        "url": "https://queue.fal.run/openai/gpt-image-2.5/flare/edit",
+        "headers": {
+          "authorization": "Key <FAL_KEY>",
+          "content-type": "application/json"
+        },
+        "body": {
+          "prompt": "IMAGE identity=Ink on paper style=fixture style task=COVER reference=USE THE SHEET layout= content=A saved cover textRules=NO TEXT photo= cast=Ann: girl, red hair speakers=",
+          "image_urls": [
+            "<reference sheet>"
+          ],
+          "image_size": {
+            "width": 1024,
+            "height": 1536
+          },
+          "num_images": 1,
+          "quality": "medium",
+          "output_format": "png"
+        }
+      },
+      "page-1": {
+        "method": "POST",
+        "url": "https://queue.fal.run/openai/gpt-image-2.5/flare/edit",
+        "headers": {
+          "authorization": "Key <FAL_KEY>",
+          "content-type": "application/json"
+        },
+        "body": {
+          "prompt": "IMAGE identity=Ink on paper style=fixture style task=COMIC PAGE reference=USE THE SHEET layout= content=Saved page 1 textRules=NO TEXT photo= cast=Ann: girl, red hair speakers=Strip 1: Ann speaks and stands on the left side",
+          "image_urls": [
+            "<reference sheet>"
+          ],
+          "image_size": {
+            "width": 1024,
+            "height": 1536
+          },
+          "num_images": 1,
+          "quality": "medium",
+          "output_format": "png"
+        }
+      },
+      "page-2": {
+        "method": "POST",
+        "url": "https://queue.fal.run/openai/gpt-image-2.5/flare/edit",
+        "headers": {
+          "authorization": "Key <FAL_KEY>",
+          "content-type": "application/json"
+        },
+        "body": {
+          "prompt": "IMAGE identity=Ink on paper style=fixture style task=COMIC PAGE reference=USE THE SHEET layout= content=Saved page 2 textRules=NO TEXT photo= cast=Ann: girl, red hair speakers=Strip 1: Ann speaks and stands on the left side",
+          "image_urls": [
+            "<reference sheet>"
+          ],
+          "image_size": {
+            "width": 1024,
+            "height": 1536
+          },
+          "num_images": 1,
+          "quality": "medium",
+          "output_format": "png"
+        }
+      }
+    },
+    "portrait": {
+      "portrait": {
+        "method": "POST",
+        "url": "https://queue.fal.run/openai/gpt-image-2.5/flare/edit",
+        "headers": {
+          "authorization": "Key <FAL_KEY>",
+          "content-type": "application/json"
+        },
+        "body": {
+          "prompt": "Fixture portrait: café & 星",
+          "image_urls": [
+            "<portrait photo>"
+          ],
+          "quality": "low",
+          "image_size": {
+            "width": 960,
+            "height": 1280
+          },
+          "num_images": 1,
+          "output_format": "webp"
+        }
+      }
+    }
+  },
+  "polls": {
+    "stories": {
+      "text": [
+        "https://queue.fal.run/openrouter/router/requests/request-plan/status",
+        "https://queue.fal.run/openrouter/router/requests/request-plan"
+      ],
+      "image": [
+        "https://queue.fal.run/openai/gpt-image-2.5/requests/request-storyboard/status",
+        "https://queue.fal.run/openai/gpt-image-2.5/requests/request-storyboard"
+      ],
+      "audio": [
+        "https://queue.fal.run/fal-ai/ace-step/requests/request-music/status",
+        "https://queue.fal.run/fal-ai/ace-step/requests/request-music"
+      ]
+    },
+    "portrait": [
+      "https://queue.fal.run/openai/gpt-image-2.5/requests/request-portrait/status",
+      "https://queue.fal.run/openai/gpt-image-2.5/requests/request-portrait"
+    ]
+  }
+}

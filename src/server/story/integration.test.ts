@@ -3,9 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { inflateSync } from "node:zlib";
 import { Hono } from "hono";
 import { testImagesBinding } from "../../../test/images";
+import { interceptD1 } from "../../../test/intercept-d1";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { migrate } from "drizzle-orm/d1/migrator";
+import { eq } from "drizzle-orm";
 import { getDb } from "../db/db";
+import { falDailyUsage } from "../db/schema";
 import worker, { app } from "../index";
 import type { AppEnv } from "../middlewares/auth";
 import { storyFormats, storyLength, type StoryFormat } from "../../shared/story";
@@ -178,27 +181,15 @@ describe("story pipeline", () => {
     const { createStory } = await import("./service");
     try {
       let inserted = false;
-      const db = new Proxy(env.DB, {
-        get(target, prop) {
-          if (prop !== "prepare") return Reflect.get(target, prop, target);
-          return (sql: string) => {
-            const statement = target.prepare(sql);
-            if (inserted || !sql.startsWith("SELECT id,status,format,mood")) return statement;
-            return {
-              bind(...values: unknown[]) {
-                const bound = statement.bind(...values);
-                return { async first() {
-                  const before = await bound.first();
-                  inserted = true;
-                  expect((await createStory(env, "owner", input)).status).toBe(202);
-                  return before;
-                } };
-              },
-            };
-          };
-        },
+      const isLookup = (sql: string, values: unknown[]) => /^select [^()]*\bmood\b[^()]* from story_jobs\b/.test(sql) && values.includes(input.id);
+      const db = interceptD1(env.DB, (sql, values) => !inserted && isLookup(sql, values), async run => {
+        const before = await run();
+        inserted = true;
+        expect((await createStory(env, "owner", input)).status).toBe(202);
+        return before;
       });
       expect(await createStory({ ...env, DB: db }, "owner", input)).toEqual({ status: 202, body: { id: input.id } });
+      expect(inserted).toBe(true);
       expect(await status(input.id)).toMatchObject({ status: "pending" });
       expect(await credits(env.DB).balance("owner")).toMatchObject({ reserved: 5, spent: 0 });
     } finally { await mf.dispose(); }
@@ -533,9 +524,14 @@ describe("planned pictures", () => {
   it("tells the viewer where a balloon points and how the voice is heard, but not who speaks", async () => {
     const { getStoryPages } = await import("./pages");
     const plan = parsePlan(comic([strip([figure("Ann")], [line("Bob", "Help!", "a closed door")]), strip([figure("Ann")], [line("Bob", "Hey!")]), strip([figure("Ann")], [line("Ann", "Hm.")])]), "comicBook");
-    const env = { DB: { prepare: () => ({ bind: () => ({ first: async () => ({ format: "comicBook" }) }) }) }, STORIES: { get: async () => ({ text: async () => JSON.stringify(plan) }) } };
-    expect((await getStoryPages(env as unknown as StoryBindings, "owner", "id"))!.pages[1]).toEqual({ kind: "comic", balloons: [
-      { panel: 1, side: "right", text: "Help!", at: 0.9, hidden: true }, { panel: 2, side: "right", text: "Hey!", outside: true }, { panel: 3, side: "left", text: "Hm.", at: 0.33 }] });
+    const { mf, env } = await setup();
+    try {
+      await env.DB.prepare(`INSERT INTO story_jobs (id,user_id,format,mood,status,stage,attempts,due_at,created_at)
+        VALUES ('viewer-story','owner','comicBook','newsprint-pop','ready',4,0,0,0)`).run();
+      await env.STORIES.put(storyKey("viewer-story", "plan"), JSON.stringify(plan));
+      expect((await getStoryPages(env, "owner", "viewer-story"))!.pages[1]).toEqual({ kind: "comic", balloons: [
+        { panel: 1, side: "right", text: "Help!", at: 0.9, hidden: true }, { panel: 2, side: "right", text: "Hey!", outside: true }, { panel: 3, side: "left", text: "Hm.", at: 0.33 }] });
+    } finally { await mf.dispose(); }
   });
 
   it("draws a repeated character once, with the clothes of that picture", () => {
@@ -859,19 +855,20 @@ describe("plan regeneration", () => {
     results = [good()];
     const paused = Promise.withResolvers<void>();
     const resume = Promise.withResolvers<void>();
-    const db = new Proxy(test.env.DB, {
-      get(target, prop) {
-        if (prop !== "prepare") { const value = Reflect.get(target, prop); return typeof value === "function" ? value.bind(target) : value; }
-        return (sql: string) => {
-          const statement = target.prepare(sql);
-          if (!sql.startsWith("UPDATE story_jobs SET status='submitting'")) return statement;
-          return { bind: (...values: unknown[]) => ({ run: async () => { paused.resolve(); await resume.promise; return statement.bind(...values).run(); } }) };
-        };
-      },
+    let intercepted = false;
+    // The write that marks the task before its POST, whether its status is inline or bound.
+    const marksSubmitting = (sql: string, values: unknown[]) => /^update story_jobs set (?:(?! where ).)*\bstatus\b/.test(sql)
+      && (sql.split(" where ")[0].includes("submitting") || values.includes("submitting"));
+    const db = interceptD1(test.env.DB, marksSubmitting, async run => {
+      intercepted = true;
+      paused.resolve();
+      await resume.promise;
+      return run();
     });
     await test.expedite(id);
     const stale = processStory({ ...test.env, DB: db }, id);
-    await paused.promise;
+    await Promise.race([paused.promise, stale]);
+    expect(intercepted).toBe(true);
     expect(posts).toHaveLength(0);
     await test.expedite(id); // the lease expires
     if (takenOver) await processStory(test.env, id);
@@ -1003,6 +1000,46 @@ describe("plan regeneration", () => {
     expect((await test.routes.request(`/api/stories/${id}`, { method: "DELETE" }, test.env)).status).toBe(204);
     expect(await keys()).toEqual([]);
   }, 20_000);
+});
+
+describe("interceptD1", () => {
+  it("wraps a raw query and the same Drizzle query in every way of running them, and leaves the rest real", async () => {
+    const { mf, env } = await setup();
+    try {
+      await env.DB.prepare("INSERT INTO fal_daily_usage (day, submissions) VALUES ('2026-01-01', 7), ('2026-01-02', 8)").run();
+      const seen: [string, unknown[]][] = [];
+      const calls: string[] = [];
+      const db = interceptD1(env.DB, (sql, values) => { seen.push([sql, values]); return values.includes("2026-01-01"); }, async run => {
+        calls.push("before");
+        const result = await run();
+        calls.push("after");
+        return result;
+      });
+      /** Each query is wrapped exactly once. */
+      const intercepted = async <T>(query: PromiseLike<T>) => { const result = await query; expect(calls.splice(0)).toEqual(["before", "after"]); return result; };
+      const raw = (day: string) => db.prepare(`SELECT "submissions"
+        FROM \`fal_daily_usage\`   WHERE day = ? AND 'x' = 'x'`).bind(day);
+      expect(await intercepted(raw("2026-01-01").first<unknown>())).toEqual({ submissions: 7 });
+      expect((await intercepted(raw("2026-01-01").all())).results).toEqual([{ submissions: 7 }]);
+      expect(await intercepted(raw("2026-01-01").raw())).toEqual([[7]]);
+      expect((await intercepted(raw("2026-01-01").run())).success).toBe(true);
+      expect(seen[0]).toEqual(["select submissions from fal_daily_usage where day = ? and x = x", ["2026-01-01"]]);
+
+      const built = (day: string) => getDb(db).select({ submissions: falDailyUsage.submissions }).from(falDailyUsage).where(eq(falDailyUsage.day, day));
+      seen.length = 0;
+      expect(await intercepted(built("2026-01-01").get())).toEqual({ submissions: 7 });
+      expect(seen[0]).toEqual(["select submissions from fal_daily_usage where fal_daily_usage.day = ?", ["2026-01-01"]]);
+      expect(await intercepted(built("2026-01-01").all())).toEqual([{ submissions: 7 }]);
+      expect(await intercepted(getDb(db).update(falDailyUsage).set({ submissions: 9 }).where(eq(falDailyUsage.day, "2026-01-01")).run())).toMatchObject({ success: true });
+
+      expect(await raw("2026-01-02").first<unknown>()).toEqual({ submissions: 8 });
+      expect(await built("2026-01-02").get()).toEqual({ submissions: 8 });
+      const batch = await db.batch([raw("2026-01-01"), raw("2026-01-02")]);
+      expect(batch.map(({ results }) => results)).toEqual([[{ submissions: 9 }], [{ submissions: 8 }]]);
+      expect(await getDb(db).batch([built("2026-01-01"), built("2026-01-02")])).toEqual([[{ submissions: 9 }], [{ submissions: 8 }]]);
+      expect(calls).toEqual([]);
+    } finally { await mf.dispose(); }
+  });
 });
 
 describe("story list summary", () => {
