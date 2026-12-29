@@ -1,12 +1,19 @@
 import { falModels, type FalModelId } from "./fal/models";
 import { FalProvider } from "./fal/provider";
-import type { PortraitProvider } from "./types";
+import { falAdapter } from "./fal/adapter";
+import type { PortraitProvider, ProviderEnv, ProviderOptions, Providers } from "./types";
 
-export { ProviderRejectedError } from "./types";
-export type { PortraitProvider } from "./types";
+export { ProviderError, ProviderRejectedError } from "./types";
+export type {
+  AudioInput, Channel, ImageInput, MediaOutput, PortraitProvider, ProviderEnv, ProviderOptions, Providers, Result, Submission, TextInput, TextOutput,
+} from "./types";
+export type { AudioModel, ImageModel, TextModel } from "./models";
 
-/** Bindings used only by the provider registry and its adapters. */
-export type ProviderEnv = { FAL_KEY?: string; FAL_API_KEY?: string };
+/** Every model in the catalog is served by fal today. */
+export function createProviders(env: ProviderEnv, options?: ProviderOptions): Providers {
+  return falAdapter(env, options);
+}
+
 export type PortraitModelId = FalModelId;
 
 export function getPortraitModel(id: string) {
