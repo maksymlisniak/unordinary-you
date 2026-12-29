@@ -195,6 +195,43 @@ describe("story pipeline", () => {
     } finally { await mf.dispose(); }
   });
 
+  it("refuses a request ID that belongs to another user's story", async () => {
+    const { mf, env, post } = await setup();
+    const { createStory } = await import("./service");
+    try {
+      const input = fixture("comicBook");
+      expect((await post(input)).status).toBe(202);
+      expect((await createStory(env, "stranger", input)).status).toBe(409);
+      expect(await credits(env.DB).balance("stranger")).toMatchObject({ reserved: 0, spent: 0 });
+    } finally { await mf.dispose(); }
+  });
+
+  it("refuses the request ID of a deleted story that was paid for", async () => {
+    const { mf, env, routes, post } = await setup();
+    try {
+      const input = fixture("comicBook");
+      expect((await post(input)).status).toBe(202);
+      // As when the story finishes.
+      await env.DB.prepare("UPDATE story_jobs SET status='ready'").run();
+      await env.DB.prepare("UPDATE credit_reservations SET status='committed'").run();
+      expect((await routes.request(`/api/stories/${input.id}`, { method: "DELETE" }, env)).status).toBe(204);
+      expect((await post(input)).status).toBe(409);
+      expect(await credits(env.DB).balance("owner")).toMatchObject({ available: 5, reserved: 0, spent: 5 });
+    } finally { await mf.dispose(); }
+  });
+
+  it("refuses a second story while the first is being made, whatever step it is at", async () => {
+    const { mf, env, post } = await setup();
+    try {
+      expect((await post(fixture("comicBook"))).status).toBe(202);
+      for (const status of ["uploading", "pending", "submitting", "processing"]) {
+        await env.DB.prepare("UPDATE story_jobs SET status=?").bind(status).run();
+        expect([status, (await post(fixture("comicBook"))).status]).toEqual([status, 409]);
+      }
+      expect(await credits(env.DB).balance("owner")).toMatchObject({ available: 5, reserved: 5, spent: 0 });
+    } finally { await mf.dispose(); }
+  });
+
   it("leaves no story or partial reservation when its cost exceeds the balance", async () => {
     const { mf, env, post, list } = await setup();
     try {
@@ -1206,6 +1243,142 @@ describe("provider answers and worker leases", () => {
     expect(calls.map(call => [call.method, new URL(call.url).hostname])).toEqual([["POST", "queue.fal.run"], ["GET", "queue.fal.run"], ["GET", "queue.fal.run"], ["GET", "v3.fal.media"]]);
     for (const call of calls) expect(call).toMatchObject({ redirect: "error", signal: expect.any(AbortSignal) });
   }, 20_000);
+
+  describe("schedule and recovery", () => {
+    let time: number;
+    let clock: { mockRestore(): void };
+    let sent: { body: unknown; delaySeconds?: number }[];
+
+    beforeEach(() => {
+      time = Date.now();
+      clock = spyOn(Date, "now").mockImplementation(() => time);
+      sent = [];
+      test.env.GENERATION_QUEUE = { async send(body: unknown, options?: { delaySeconds?: number }) {
+        sent.push({ body, delaySeconds: options?.delaySeconds });
+      } } as unknown as StoryBindings["GENERATION_QUEUE"];
+    });
+    afterEach(() => clock.mockRestore());
+
+    const unavailable = () => new Response(null, { status: 503 });
+    const followUp = (delaySeconds: number) => ({ body: { id, kind: "story" }, delaySeconds });
+    /** One delivery, and what it plans next. */
+    const plannedBy = async () => {
+      sent = [];
+      await run();
+      const job = (await test.status(id))!;
+      return { status: job.status, dueIn: job.due_at - time, sent };
+    };
+    /** Saves the results of every earlier stage and moves the story to this one. */
+    async function skipTo(stage: number) {
+      for (const task of stages.comicBook.slice(0, stage).flat()) {
+        await test.env.STORIES.put(storyKey(id, task), task === "plan" ? JSON.stringify(direction("comicBook")) : "artifact");
+      }
+      await test.env.DB.prepare("UPDATE story_jobs SET stage=? WHERE id=?").bind(stage, id).run();
+    }
+    const addStory = (name: string, status: string, dueAt: number) => test.env.DB.prepare(`INSERT INTO story_jobs
+      (id,user_id,format,mood,status,stage,attempts,due_at,created_at) VALUES (?,?,'comicBook','newsprint-pop',?,0,0,?,0)`).bind(name, name, status, dueAt).run();
+    const recovered = async () => {
+      sent = [];
+      await maintainStories(test.env);
+      return sent.map(({ body }) => body as { id: string; kind: string }).toSorted((a, b) => a.id.localeCompare(b.id));
+    };
+
+    it("checks a request ten seconds after submitting it and after every check", async () => {
+      const inTenSeconds = { status: "processing", dueIn: 10_000, sent: [followUp(10)] };
+      expect(await plannedBy()).toEqual(inTenSeconds);
+      expect(await plannedBy()).toEqual(inTenSeconds);
+      expect(posts()).toBe(1);
+    });
+
+    it("waits ten seconds longer after each failed attempt", async () => {
+      await run();
+      answer = unavailable;
+      expect(await plannedBy()).toEqual({ status: "pending", dueIn: 10_000, sent: [followUp(10)] });
+      expect(await plannedBy()).toEqual({ status: "pending", dueIn: 20_000, sent: [followUp(20)] });
+    });
+
+    it("leaves a story to its worker for longer than the two minutes one call may take", async () => {
+      const slow = await stopAt("POST", () => Response.json({ request_id: "slow" }));
+      time += 120_000;
+      await processStory(test.env, id); // a second delivery
+      expect((await test.status(id))?.status).toBe("submitting");
+      await slow.finish();
+      expect(await outcome()).toEqual({ status: "processing", posts: 1, reserved: 5, spent: 0 });
+    });
+
+    // A queue message can wait twelve hours at most; the scheduled run picks up a longer deferral.
+    for (const [hour, dueIn, messages] of [[3, 21 * 3_600_000, 0], [21, 3 * 3_600_000, 1]]) it(`defers a story that meets the daily limit at ${hour}:00 until the next UTC midnight`, async () => {
+      time = Date.UTC(2027, 0, 15, hour);
+      test.env.FAL_DAILY_LIMIT = "1";
+      await test.env.DB.prepare("INSERT INTO fal_daily_usage (day, submissions) VALUES ('2027-01-15', 1)").run();
+      expect(await plannedBy()).toEqual({ status: "pending", dueIn, sent: Array(messages).fill(followUp(dueIn / 1000)) });
+      expect(posts()).toBe(0);
+      time = Date.UTC(2027, 0, 16);
+      await processStory(test.env, id); // due without any help
+      expect(posts()).toBe(1);
+    });
+
+    it("keeps checking a running request when the daily limit stops the other tasks of its stage", async () => {
+      await skipTo(2);
+      test.env.FAL_DAILY_LIMIT = "1";
+      expect(await plannedBy()).toEqual({ status: "processing", dueIn: 10_000, sent: [followUp(10)] });
+      expect(await outcome()).toEqual({ status: "processing", posts: 1, reserved: 5, spent: 0 });
+    });
+
+    it("counts an uncertain submission towards the daily limit", async () => {
+      const { createStory } = await import("./service");
+      test.env.FAL_DAILY_LIMIT = "1";
+      answer = call => { if (call.method === "POST") throw new TypeError("connection lost"); return undefined; };
+      await run();
+      expect(await outcome()).toEqual({ status: "unknown", posts: 1, reserved: 0, spent: 0 });
+      answer = undefined;
+      const next = fixture("comicBook");
+      expect((await createStory(test.env, "another", next)).status).toBe(202);
+      await processStory(test.env, next.id);
+      expect(posts()).toBe(1);
+      expect((await test.status(next.id))?.status).toBe("pending");
+    });
+
+    it("forgets failed attempts after a successful check", async () => {
+      await run();
+      for (let round = 0; round < 2; round++) {
+        answer = unavailable;
+        for (let attempt = 1; attempt <= 4; attempt++) await run();
+        expect((await test.status(id))?.status).toBe("pending");
+        answer = undefined;
+        await run();
+        expect(await outcome()).toEqual({ status: "processing", posts: 1, reserved: 5, spent: 0 });
+      }
+    });
+
+    it("forgets failed attempts when a stage is finished", async () => {
+      const last = stages.comicBook.length - 1;
+      await skipTo(last);
+      // The stage before the last one has its results after four failed attempts.
+      await test.env.DB.prepare("UPDATE story_jobs SET stage=?,attempts=4 WHERE id=?").bind(last - 1, id).run();
+      await run();
+      expect(await test.status(id)).toMatchObject({ stage: last, status: "pending" });
+      answer = unavailable; // the renderer
+      for (let attempt = 1; attempt <= 4; attempt++) await run();
+      expect((await test.status(id))?.status).toBe("pending");
+      await run();
+      expect((await test.status(id))?.status).toBe("failed");
+    });
+
+    it("queues a due story again, also one that stopped while submitting, but none that is not due or has ended", async () => {
+      await test.env.DB.prepare("UPDATE story_jobs SET status='submitting',due_at=? WHERE id=?").bind(time, id).run();
+      await addStory("not-due", "pending", time + 1);
+      for (const status of ["ready", "failed", "unknown"]) await addStory(status, status, 0);
+      expect(await recovered()).toEqual([{ id, kind: "story" }]);
+    });
+
+    it("queues the thirty stories that have waited longest", async () => {
+      const name = (index: number) => `waiting-${String(index).padStart(2, "0")}`;
+      // The longest wait is stored last and has the last name.
+      for (let index = 0; index < 32; index++) await addStory(name(index), "processing", 1000 - index);
+      expect((await recovered()).map(story => story.id)).toEqual(Array.from({ length: 30 }, (_, index) => name(index + 2)));
+    });
+  });
 });
 
 describe("interceptD1", () => {

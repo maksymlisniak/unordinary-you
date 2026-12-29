@@ -63,4 +63,17 @@ describe("monthly credits", () => {
     expect(await service.balance("alice", january)).toMatchObject({ available: 10, spent: 0 });
     expect(await service.reserve("alice", "december-job", january)).toBe("reserved");
   });
+  it("starts a month with the full allowance after everything was spent the month before", async () => {
+    const service = credits(testDb.database);
+    expect(await service.reserve("alice", "december-job", december, 10)).toBe("reserved");
+    await service.commit("december-job", december);
+    expect(await service.reserve("alice", "too-much", december)).toBe("insufficient");
+    expect(await service.reserve("alice", "january-job", january, 10)).toBe("reserved");
+  });
+  it("lets released credits be reserved again", async () => {
+    const service = credits(testDb.database);
+    expect(await service.reserve("alice", "failed-job", december, 10)).toBe("reserved");
+    await service.release("failed-job", december);
+    expect(await service.reserve("alice", "next-job", december, 10)).toBe("reserved");
+  });
 });

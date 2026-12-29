@@ -232,6 +232,20 @@ describe("Clerk account deletion webhook", () => {
     } finally { await mf.dispose(); }
   });
 
+  it("sweeps every item again that was in progress when its account was purged, whatever step it was at", async () => {
+    const { mf, env, sent, portrait, story } = await setup();
+    try {
+      const portraits = ["uploading", "queued", "submitting", "processing", "completed", "failed", "unknown", "expired"];
+      for (const [index, status] of portraits.entries()) await portrait(uuid(index), "owner", status);
+      for (const status of ["uploading", "pending", "submitting", "processing", "ready", "failed", "unknown"]) await story(status, "owner", status);
+      await handlePurgeMessage(env, { id: "owner", kind: "purge" });
+      expect(sent).toEqual([{ body: { id: "owner", kind: "purge", sweep: { portraits: expect.any(Array), stories: expect.any(Array) } }, delaySeconds: 900 }]);
+      const { sweep } = sent[0]!.body;
+      expect(sweep!.portraits.toSorted()).toEqual([0, 1, 2, 3].map(uuid));
+      expect(sweep!.stories.toSorted()).toEqual(["pending", "processing", "submitting", "uploading"]);
+    } finally { await mf.dispose(); }
+  });
+
   it("continues a large purge through the queue", async () => {
     const { mf, env, sent, story } = await setup();
     try {

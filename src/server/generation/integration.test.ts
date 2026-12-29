@@ -6,7 +6,7 @@ import { app } from "../index";
 import type { AppEnv } from "../middlewares/auth";
 import { credits } from "../credits";
 import { testImagesBinding } from "../../../test/images";
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import { eq } from "drizzle-orm";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { migrate } from "drizzle-orm/d1/migrator";
@@ -492,6 +492,22 @@ describe("generation integration", () => {
       expect(messages).toContainEqual({ id: rows[0].id });
     } finally { await mf.dispose(); }
   });
+  it("queues a portrait that stopped while submitting through maintenance, but not one whose submission may still be running", async () => {
+    const { mf, db, env, messages } = await setup();
+    try {
+      const lifecycle = generationLifecycle(env);
+      const submitting = async (idempotencyKey: string, leaseUntil: number) => {
+        const id = await lifecycle.create({ userId: "user", idempotencyKey, styleId: 1, image: testImage, contentType: "image/jpeg" });
+        await getDb(db).update(portraitGenerations).set({ status: "submitting", leaseUntil }).where(eq(portraitGenerations.id, id));
+        return id;
+      };
+      const stopped = await submitting("stopped", Date.now() - 1);
+      await submitting("running", Date.now() + 120_000);
+      messages.length = 0;
+      await lifecycle.maintain();
+      expect(messages).toEqual([{ id: stopped }]);
+    } finally { await mf.dispose(); }
+  });
   it("retries input deletion after R2 fails during cleanup", async () => {
     const { mf, db, bucket, env } = await setup();
     try {
@@ -556,6 +572,29 @@ describe("generation integration", () => {
       await worker.queue({ messages } as unknown as MessageBatch<{ id: string }>, env);
       expect(calls).toEqual(["ack", "retry:60"]);
     } finally { await mf.dispose(); }
+  });
+
+  it("keeps a portrait queued while no provider key is set, and submits it once when the key is back", async () => {
+    const { mf, env } = await setup();
+    let submissions = 0;
+    const fetchMock = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async (_url, init) => {
+      if (init?.method !== "POST") return Response.json({ status: "IN_PROGRESS" });
+      return Response.json({ request_id: `request-${++submissions}` });
+    });
+    try {
+      const lifecycle = generationLifecycle(env);
+      const id = await lifecycle.create({ userId: "user", idempotencyKey: "missing-key", styleId: 1, image: testImage, contentType: "image/jpeg" });
+      const deliver = async () => {
+        const outcomes: string[] = [];
+        const message = { body: { id }, ack() { outcomes.push("ack"); }, retry() { outcomes.push("retry"); } };
+        await worker.queue({ messages: [message] } as unknown as MessageBatch<{ id: string }>, env);
+        return { outcomes, status: (await lifecycle.getForUser(id, "user"))?.status, submissions };
+      };
+      env.FAL_KEY = undefined; env.FAL_API_KEY = undefined;
+      for (let delivery = 0; delivery < 2; delivery++) expect(await deliver()).toEqual({ outcomes: ["retry"], status: "queued", submissions: 0 });
+      env.FAL_KEY = "test";
+      for (let delivery = 0; delivery < 2; delivery++) expect(await deliver()).toEqual({ outcomes: ["ack"], status: "processing", submissions: 1 });
+    } finally { fetchMock.mockRestore(); await mf.dispose(); }
   });
 
   it("checks pending results through delayed queue messages without resubmitting to fal", async () => {
