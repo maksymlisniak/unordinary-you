@@ -180,6 +180,8 @@ export function CreationsWorkspace({ getToken, isSignedIn, authLoading = false, 
   const view = viewOf(sources, kinds, shown, entry => removed.has(itemKey(entry as Creation)));
   const items = view.visible as Creation[];
   const loaded = sources.story.started || sources.portrait.started;
+  // Nothing is certain to be newest until the other source answers too: that is still loading, not an empty library.
+  const waiting = !failed && !items.length && Boolean(view.need);
 
   useEffect(() => { writeLocation(filter, pages); }, [filter, pages]);
 
@@ -314,7 +316,7 @@ export function CreationsWorkspace({ getToken, isSignedIn, authLoading = false, 
               {([["all", "All"], ["story", "Stories"], ["portrait", "Portraits"]] as const).map(([value, label]) =>
                 <button key={value} type="button" aria-pressed={filter === value} onClick={() => chooseFilter(value)}>{label}</button>)}
             </div>
-            {!loaded ? <p>{failed ? "Your creations could not load. Try again in a moment." : "Loading…"}</p> : !items.length ? <p className="studio-library-empty">{empty[filter]}</p> :
+            {!loaded || waiting ? <p>{failed ? "Your creations could not load. Try again in a moment." : "Loading…"}</p> : !items.length ? <p className="studio-library-empty">{empty[filter]}</p> :
               <ul ref={list} className="studio-library">
                 {items.map(item => <li key={itemKey(item)} tabIndex={-1}>
                   <Thumb {...thumbnail(item)} getToken={getToken} />

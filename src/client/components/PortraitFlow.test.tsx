@@ -74,6 +74,29 @@ describe("portrait flow", () => {
     } finally { fetchMock.mockRestore(); }
   });
 
+  it("shows the Result step while the photo is still being sent, and returns to Photo if sending fails", async () => {
+    window.history.replaceState(null, "", "/portrait?style=crayon&step=photo");
+    let respond!: (response: Response) => void;
+    const fetchMock = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async (_input, init) => {
+      if (init?.method === "POST") return new Promise<Response>(resolve => { respond = resolve; });
+      return Response.json({ available: 3, allowance: 10, reserved: 0, resetsAt: Date.UTC(2027, 0, 1), costs: { portrait: 1, comicBook: 5, childrensBook: 4, motionStory: 6 } });
+    });
+    try {
+      const view = dom.render(<PortraitWorkspace getToken={getToken} userId="user" isSignedIn initialStyles={styles} restoreDraft={false} requestSignIn={signIn} />);
+      await view.findByText(/3 of 10 credits available/);
+      dom.fireEvent.change(view.getByLabelText("Upload reference portrait"), { target: { files: [new File(["photo"], "me.png", { type: "image/png" })] } });
+      dom.fireEvent.click(view.getByRole("button", { name: /Create my portrait/ }));
+      await dom.waitFor(() => expect(respond).toBeDefined());
+      expect(view.getByRole("heading", { name: "Your portrait is being drawn" })).toBeDefined();
+      expect(currentStep(view)).toBe("Result");
+      expect(url()).toBe("/portrait?style=crayon&step=photo");
+      await dom.act(async () => { respond(new Response(null, { status: 503 })); });
+      expect((await view.findByRole("alert")).textContent).toContain("We couldn't start your portrait");
+      await dom.waitFor(() => expect(currentStep(view)).toBe("Photo"));
+      expect(url()).toBe("/portrait?style=crayon&step=photo");
+    } finally { fetchMock.mockRestore(); }
+  });
+
   it("opens a result addressed by a deep link", async () => {
     window.history.replaceState(null, "", "/portrait?style=crayon&step=result&result=job-7");
     const requests: string[] = [];
