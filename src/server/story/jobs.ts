@@ -1,5 +1,5 @@
 import type { D1Database, R2Bucket, Queue, ImagesBinding } from "@cloudflare/workers-types";
-import { falDailyLimit, reserveFalSubmission } from "../portrait/quota";
+import { limits, type LimitsEnv } from "../limits";
 import type { StoryFormat } from "../../shared/story";
 import type { GenerationCostEnv } from "../credits/config";
 import { errorFields, logFailure, logMilestone } from "../log";
@@ -7,10 +7,10 @@ import { StoryError } from "./log";
 import { parsePlan, pictureCount, planOutcome, planOutput, stages, submission, usesReference, type StoryInput } from "./pipeline";
 
 export type StoryMessage = { id: string; kind: "story" };
-export type StoryBindings = GenerationCostEnv & {
+export type StoryBindings = GenerationCostEnv & LimitsEnv & {
   DB: D1Database; STORIES: R2Bucket; GENERATION_QUEUE: Queue<{ id: string; kind?: "story" }>;
   IMAGES?: ImagesBinding;
-  FAL_KEY?: string; FAL_API_KEY?: string; FAL_DAILY_LIMIT?: string; MONTHLY_CREDITS?: string;
+  FAL_KEY?: string; FAL_API_KEY?: string; MONTHLY_CREDITS?: string;
   STORY_RENDERER_URL?: string; STORY_RENDERER_TOKEN?: string;
 };
 type Job = { id: string; format: StoryFormat; stage: number; status: string; provider_id: string | null; attempts: number };
@@ -160,13 +160,14 @@ export async function processStory(env: StoryBindings, id: string) {
       }
       const receipt = await env.STORIES.get(key(`${task}-request`));
       if (!receipt) {
-        const limit = falDailyLimit(env.FAL_DAILY_LIMIT);
-        if (limit === 0) return await end("failed", "paid_generation_disabled");
-        if (!(await reserveFalSubmission(env.DB, limit, started))) {
+        const limit = limits(env);
+        const reservation = await limit.reserve(started);
+        if (reservation === "disabled") return await end("failed", "paid_generation_disabled");
+        if (reservation === "exhausted") {
           if (waiting) break; // repeats on every poll, so only the deferral below is logged
           const utcDaySeconds = 86_400;
           const delay = utcDaySeconds - Math.floor(started / 1000) % utcDaySeconds;
-          if (await save("pending", delay)) logFailure("story_daily_limit_deferred", { ...context, task, limit, delaySeconds: delay });
+          if (await save("pending", delay)) logFailure("story_daily_limit_deferred", { ...context, task, limit: limit.daily, delaySeconds: delay });
           return;
         }
         const marked = await env.DB.prepare("UPDATE story_jobs SET status='submitting',provider_id=? WHERE id=? AND lease_id=? AND due_at>?")
