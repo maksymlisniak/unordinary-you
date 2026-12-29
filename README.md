@@ -16,7 +16,7 @@ Built with Astro, React, TypeScript, Tailwind CSS, daisyUI, Hono, Clerk, Cloudfl
 
 ## Local development
 
-Requires Bun and Node.js 22.23.4 or newer. Copy `.env.example` to `.env` and `.dev.vars.example` to `.dev.vars`. Set the Clerk publishable and secret keys from the same Clerk environment to enable sign-in; keep secret keys out of Git. For generation tests, set `FAL_KEY` or `FAL_API_KEY` in `.dev.vars`.
+Requires Bun and Node.js 22.23.4 or newer. Copy `.env.example` to `.env` and `.dev.vars.example` to `.dev.vars`. Set the Clerk publishable and secret keys from the same Clerk environment to enable sign-in; keep secret keys out of Git. For generation tests, set `FAL_KEY` or `FAL_API_KEY` in `.dev.vars`; story creation also needs the renderer settings `STORY_RENDERER_URL` and `STORY_RENDERER_TOKEN`.
 
 ```sh
 bun install
@@ -55,7 +55,7 @@ A reservation records the original cost and month. Completed creations spend it.
 
 | Area | Limit |
 | --- | --- |
-| User credits | 10 per UTC calendar month by default; 1 portrait / 5 comic / 4 children’s book / 6 video |
+| User credits | 10 per UTC calendar month by default; 1 portrait / 5 comic / 4 children’s book / 4 motion story |
 | fal submissions | 20 attempts per UTC day across all users per D1 database; set `FAL_DAILY_LIMIT` to change it or `0` to disable new paid generation |
 | Reference photo | PNG, JPEG, or WebP; up to 15 MiB |
 | Generated portraits | Original and watermarked version kept until the user deletes the portrait or their account |
@@ -77,6 +77,7 @@ Both creation flows use the same scheme: the format or style is chosen on the la
 | `/portrait?style=<slug>&step=photo` | Portrait photo step; `/portrait?style=<slug>` (older links) opens the same step |
 | `/portrait?style=<slug>&step=result&result=<id>` | A portrait's progress or finished result |
 | `/about`, `/privacy` | Static pages |
+| `/v1`, `/v2`, `/zine`, `/gallery`, `/darkroom` | Experimental landing pages; they redirect to `/` unless the client is built with `PUBLIC_SHOW_PORTRAIT_EXPERIMENTS` set |
 
 Steps that need earlier input (for example, the story photo step without a story) open the earliest incomplete step. Starting a story or portrait replaces the photo step's history entry with the result, so Back does not return to a submitted form.
 
