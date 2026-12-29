@@ -1,8 +1,9 @@
 import type { D1Database, R2Bucket, Queue, ImagesBinding } from "@cloudflare/workers-types";
-import { falDailyLimit, reserveFalSubmission } from "../generation/quota";
+import { falDailyLimit, reserveFalSubmission } from "../portrait/quota";
 import type { StoryFormat } from "../../shared/story";
 import type { GenerationCostEnv } from "../credits/config";
-import { errorFields, logFailure, logMilestone, StoryError } from "./log";
+import { errorFields, logFailure, logMilestone } from "../log";
+import { StoryError } from "./log";
 import { parsePlan, pictureCount, planOutcome, planOutput, stages, submission, usesReference, type StoryInput } from "./pipeline";
 
 export type StoryMessage = { id: string; kind: "story" };

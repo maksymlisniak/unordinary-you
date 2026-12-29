@@ -7,7 +7,7 @@ import { getDb } from "./db/db";
 import { seedPortraitStyles } from "./db/seed";
 import { portraitGenerations } from "./db/schema";
 import type { AppEnv } from "./middlewares/auth";
-import { createGenerationRoutes } from "./generation/routes";
+import { createPortraitRoutes } from "./portrait/routes";
 import { storyRoutes } from "./story/routes";
 import { decodeCursor, encodeCursor, parsePageQuery } from "./pagination";
 
@@ -33,7 +33,7 @@ async function setup() {
   await seedPortraitStyles(getDb(db));
   const routes = new Hono<AppEnv>();
   routes.use("*", async (c, next) => { c.set("userId", c.req.header("X-Test-User") ?? "owner"); await next(); });
-  routes.route("/api/generations", createGenerationRoutes());
+  routes.route("/api/generations", createPortraitRoutes());
   routes.route("/api/stories", storyRoutes);
   const get = async (path: string, user = "owner") => {
     const response = await routes.request(path, { headers: { "X-Test-User": user } }, { DB: db });

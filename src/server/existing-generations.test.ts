@@ -5,8 +5,8 @@ import { Hono } from "hono";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import type { StoryFormat } from "../shared/story";
 import { getDb } from "./db/db";
-import { createGenerationRoutes } from "./generation/routes";
-import type { GenerationEnv } from "./generation/service";
+import { createPortraitRoutes } from "./portrait/routes";
+import type { PortraitEnv } from "./portrait/service";
 import worker from "./index";
 import type { AppEnv } from "./middlewares/auth";
 import type { StoryBindings } from "./story/jobs";
@@ -19,7 +19,7 @@ import { storyRoutes } from "./story/routes";
  */
 setDefaultTimeout(20_000);
 
-type Env = StoryBindings & GenerationEnv;
+type Env = StoryBindings & PortraitEnv;
 type Post = { path: string; id: string; body: { prompt?: string; image_urls?: string[]; duration?: number } };
 type Files = Record<string, string | Uint8Array>;
 
@@ -137,7 +137,7 @@ beforeEach(async () => {
   await sql("INSERT INTO portrait_styles (id, slug, name, description, prompt, sort_order, is_active) VALUES (1, 'old-style', 'Old Style', 'Retired', 'Prompt kept in D1', 1, 0)");
   routes = new Hono<AppEnv>();
   routes.use("*", async (c, next) => { c.set("userId", c.req.header("X-Test-User") ?? "owner"); await next(); });
-  routes.route("/api/generations", createGenerationRoutes());
+  routes.route("/api/generations", createPortraitRoutes());
   routes.route("/api/stories", storyRoutes);
   const original = globalThis.fetch;
   spies = [

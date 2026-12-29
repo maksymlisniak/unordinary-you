@@ -1,6 +1,6 @@
-import { generationRepository } from "./generation/repository";
+import { portraitRepository } from "./portrait/repository";
 import type { D1Database, Queue, R2Bucket } from "@cloudflare/workers-types";
-import { portraitInputKey } from "./generation/storage";
+import { portraitInputKey } from "./portrait/storage";
 
 /**
  * Deleting creations: one item at a time by its owner, or everything after the account is deleted.
@@ -46,7 +46,7 @@ export async function deletePortrait(env: DeletionEnv, userId: string, id: strin
   const row = await env.DB.prepare(`SELECT ${portraitColumns} FROM portrait_generations WHERE id = ?`).bind(id).first<PortraitRow>();
   if (!row || row.userId !== userId) return "not_found";
   if (PORTRAIT_ACTIVE.includes(row.status)) return "in_progress";
-  await generationRepository(env.DB).reconcileCredits(id, row.status);
+  await portraitRepository(env.DB).reconcileCredits(id, row.status);
   await removePortraitObjects(env.PORTRAITS, row);
   await env.DB.prepare("DELETE FROM portrait_generations WHERE id = ? AND user_id = ?").bind(id, userId).run();
   return "deleted";

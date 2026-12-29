@@ -237,7 +237,7 @@ There is no cover; the plan's `music` field replaces it.
 
 ### Logs
 
-`src/server/story/log.ts` writes structured events with the job ID, format, stage
+`src/server/log.ts` writes structured events with the job ID, format, stage
 and task. Start with `story_failed` or `story_unknown` and its `reason`, then
 follow the job ID back. `story_plan_rejected` with `finishReason: length` means a
 truncated answer. `story_unknown` means the submission's outcome is uncertain, so

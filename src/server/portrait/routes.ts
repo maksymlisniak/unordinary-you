@@ -1,15 +1,15 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { AppEnv } from "../middlewares/auth";
-import { generationLifecycle, type GenerationEnv } from "./service";
-import { listGenerations } from "./library";
+import { portraitLifecycle, type PortraitEnv } from "./service";
+import { listPortraits } from "./library";
 import { parsePageQuery } from "../pagination";
 import { deletePortrait, type DeletionEnv } from "../deletion";
 
 const MAX_BODY_BYTES = 15 * 1024 * 1024 + 64 * 1024;
 const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function createGenerationRoutes() {
+export function createPortraitRoutes() {
   const routes = new Hono<AppEnv>();
   routes.use("*", async (c, next) => { c.header("Cache-Control", "private, no-store"); await next(); });
   routes.post("/", bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ error: "file_too_large" }, 413) }), async (c) => {
@@ -21,7 +21,7 @@ export function createGenerationRoutes() {
     const image = form.get("image"); const rawStyle = form.get("styleId");
     if (!(image instanceof File) || typeof rawStyle !== "string" || !/^[1-9]\d*$/.test(rawStyle) || !Number.isSafeInteger(Number(rawStyle)) || !["image/png", "image/jpeg", "image/webp"].includes(image.type) || image.size === 0 || image.size > 15 * 1024 * 1024) return c.json({ error: "invalid_image_or_style" }, 400);
     try {
-      const id = await generationLifecycle(c.env as GenerationEnv).create({ userId: c.get("userId"), idempotencyKey: key, styleId: Number(rawStyle), image: await image.arrayBuffer(), contentType: image.type });
+      const id = await portraitLifecycle(c.env as PortraitEnv).create({ userId: c.get("userId"), idempotencyKey: key, styleId: Number(rawStyle), image: await image.arrayBuffer(), contentType: image.type });
       return c.json({ id }, 202);
     } catch (error) {
       if (error instanceof Error && error.message === "insufficient_credits") return c.json({ error: "insufficient_credits" }, 402);
@@ -34,14 +34,14 @@ export function createGenerationRoutes() {
     if (!c.env.DB) return c.json({ error: "generation_unavailable" }, 503);
     const page = parsePageQuery(c.req.query("limit"), c.req.query("cursor"));
     if (!page) return c.json({ error: "invalid_page" }, 400);
-    const { items, nextCursor } = await listGenerations(c.env.DB, c.get("userId"), page);
+    const { items, nextCursor } = await listPortraits(c.env.DB, c.get("userId"), page);
     return c.json({ generations: items, nextCursor });
   });
   routes.get("/:id", async (c) => {
     if (!c.env.DB || !c.env.PORTRAITS) return c.json({ error: "generation_unavailable" }, 503);
     const id = c.req.param("id");
     if (!ID_PATTERN.test(id)) return c.json({ error: "not_found" }, 404);
-    const result = await generationLifecycle(c.env as GenerationEnv).getForUser(id, c.get("userId"));
+    const result = await portraitLifecycle(c.env as PortraitEnv).getForUser(id, c.get("userId"));
     if (!result) return c.json({ error: "not_found" }, 404);
     return c.json(result);
   });
@@ -61,7 +61,7 @@ export function createGenerationRoutes() {
     if (!c.env.DB || !c.env.PORTRAITS) return c.json({ error: "generation_unavailable" }, 503);
     const id = c.req.param("id");
     if (!ID_PATTERN.test(id)) return c.json({ error: "not_found" }, 404);
-    const image = await generationLifecycle(c.env as GenerationEnv).getPreviewForUser(id, c.get("userId"));
+    const image = await portraitLifecycle(c.env as PortraitEnv).getPreviewForUser(id, c.get("userId"));
     if (!image) return c.json({ error: "not_found" }, 404);
     return new Response(await image.arrayBuffer(), { headers: { "Content-Type": "image/webp", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
   });

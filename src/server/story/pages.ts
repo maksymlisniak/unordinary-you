@@ -1,6 +1,6 @@
 import type { StoryFormat } from "../../shared/story";
 import { storyKey, type StoryBindings } from "./jobs";
-import { errorFields, logFailure } from "./log";
+import { errorFields, logFailure } from "../log";
 import type { Plan } from "./pipeline";
 
 export type StoryPage = { kind: "cover" } | { kind: "comic"; balloons: { panel: number; side: "left" | "right"; text: string; at?: number; hidden?: true; outside?: true }[] } | { kind: "book"; text: string };

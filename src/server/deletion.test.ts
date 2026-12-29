@@ -1,4 +1,4 @@
-import { portraitInputKey } from "./generation/storage";
+import { portraitInputKey } from "./portrait/storage";
 import { describe, expect, it } from "bun:test";
 import { Hono } from "hono";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
@@ -8,7 +8,7 @@ import { getDb } from "./db/db";
 import { seedPortraitStyles } from "./db/seed";
 import type { AppEnv } from "./middlewares/auth";
 import { app } from "./index";
-import { createGenerationRoutes } from "./generation/routes";
+import { createPortraitRoutes } from "./portrait/routes";
 import { storyRoutes } from "./story/routes";
 import { credits } from "./credits";
 import { handlePurgeMessage, PURGE_BATCH, type DeletionEnv, type PurgeMessage } from "./deletion";
@@ -42,7 +42,7 @@ async function setup() {
   const env = { DB, PORTRAITS, STORIES, GENERATION_QUEUE, CLERK_WEBHOOK_SIGNING_SECRET: SECRET };
   const routes = new Hono<AppEnv>();
   routes.use("*", async (c, next) => { c.set("userId", c.req.header("X-Test-User") ?? "owner"); await next(); });
-  routes.route("/api/generations", createGenerationRoutes());
+  routes.route("/api/generations", createPortraitRoutes());
   routes.route("/api/stories", storyRoutes);
   const portrait = async (id: string, userId: string, status = "completed") => {
     const keys = { inputKey: `input/${id}`, outputKey: `output/${id}/t/original`, watermarkedKey: `output/${id}/t/watermarked` };

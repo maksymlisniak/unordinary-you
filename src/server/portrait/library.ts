@@ -10,7 +10,7 @@ export type PortraitLibraryItem = { id: string; style: { slug: string; name: str
 const IN_PROGRESS = new Set(["uploading", "queued", "submitting", "processing"]);
 
 /** A page of the owner's portrait generations for My creations, newest first: public fields only (no prompts, storage keys or provider ids). */
-export async function listGenerations(database: D1Database, userId: string, page: PageQuery = { limit: DEFAULT_PAGE_SIZE }): Promise<{ items: PortraitLibraryItem[]; nextCursor: string | null }> {
+export async function listPortraits(database: D1Database, userId: string, page: PageQuery = { limit: DEFAULT_PAGE_SIZE }): Promise<{ items: PortraitLibraryItem[]; nextCursor: string | null }> {
   const { cursor } = page;
   const rows = await getDb(database).select({
     id: portraitGenerations.id, status: portraitGenerations.status, createdAt: portraitGenerations.createdAt,

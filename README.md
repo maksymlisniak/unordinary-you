@@ -159,7 +159,7 @@ bun run db:seed:generate         # regenerate the portrait style seed from the p
 The optional command below sends **one billable request** to fal. It checks generation and local storage with a substituted watermark transformation; it does not test the remote Cloudflare Images binding.
 
 ```sh
-RUN_PAID_FAL_TEST=1 bun --env-file=.dev.vars test src/server/generation/integration.test.ts
+RUN_PAID_FAL_TEST=1 bun --env-file=.dev.vars test src/server/portrait/integration.test.ts
 ```
 
 The Worker and the renderer deploy separately. For production setup and dependency order, see the [renderer runbook](./containers/story-renderer/README.md#deploy-the-renderer-to-cloud-run). The Wrangler `production` environment uses its own D1 database, queue and private `PORTRAITS` and `STORIES` R2 buckets. The Worker is named `unordinary-you-production`.
