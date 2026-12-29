@@ -100,6 +100,64 @@ describe("deleting creations", () => {
   });
 });
 
+describe("interrupted deletions", () => {
+  /** A bucket that can be read but refuses to delete, as during an R2 outage. */
+  const undeletable = (bucket: R2Bucket) => new Proxy(bucket, { get(target, name) {
+    if (name === "delete") return async () => { throw new Error("R2 unavailable"); };
+    const value = Reflect.get(target, name);
+    return typeof value === "function" ? value.bind(target) : value;
+  } });
+
+  it("refuses to delete work in progress, whatever step it is at", async () => {
+    const { mf, env, routes, portrait, story, keysIn } = await setup();
+    try {
+      for (const [index, status] of ["uploading", "queued", "submitting", "processing"].entries()) {
+        await portrait(uuid(index), "owner", status);
+        expect((await routes.request(`/api/generations/${uuid(index)}`, { method: "DELETE" }, env)).status).toBe(409);
+      }
+      for (const status of ["uploading", "pending", "submitting", "processing"]) {
+        await story(status, "owner", status);
+        expect((await routes.request(`/api/stories/${status}`, { method: "DELETE" }, env)).status).toBe(409);
+      }
+      expect(await keysIn(env.PORTRAITS)).toHaveLength(12);
+      expect(await keysIn(env.STORIES)).toHaveLength(20);
+    } finally { await mf.dispose(); }
+  });
+
+  it("keeps an item whose files could not be deleted, so its owner can delete it again", async () => {
+    const { mf, env, routes, portrait, story, keysIn } = await setup();
+    try {
+      await portrait(uuid(1), "owner"); await story("s1", "owner");
+      const down = { ...env, PORTRAITS: undeletable(env.PORTRAITS), STORIES: undeletable(env.STORIES) };
+      for (const path of [`/api/generations/${uuid(1)}`, "/api/stories/s1"]) {
+        expect((await routes.request(path, { method: "DELETE" }, down)).status).toBe(503);
+        expect((await routes.request(path, { method: "DELETE" }, env)).status).toBe(204);
+      }
+      expect([...await keysIn(env.PORTRAITS), ...await keysIn(env.STORIES)]).toEqual([]);
+    } finally { await mf.dispose(); }
+  });
+
+  it("finishes an account purge that R2 interrupted, and removes credits only with the last batch", async () => {
+    const { mf, env, portrait, story, keysIn } = await setup();
+    try {
+      const count = async (table: string) => (await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE user_id='owner'`).first<number>("n"));
+      await portrait(uuid(1), "owner");
+      for (let index = 0; index < PURGE_BATCH; index++) await story(`many-${index}`, "owner");
+      await env.DB.prepare("INSERT INTO credit_reservations (generation_id,user_id,month,status,created_at,updated_at) VALUES ('spent','owner','2026-12','committed',1,1)").run();
+      const purge: PurgeMessage = { id: "owner", kind: "purge" };
+      await expect(handlePurgeMessage({ ...env, PORTRAITS: undeletable(env.PORTRAITS) }, purge)).rejects.toThrow("R2 unavailable");
+      expect(await count("portrait_generations")).toBe(1);
+      await expect(handlePurgeMessage({ ...env, STORIES: undeletable(env.STORIES) }, purge)).rejects.toThrow("R2 unavailable");
+      expect(await count("story_jobs")).toBe(PURGE_BATCH);
+      await handlePurgeMessage(env, purge); // a full batch: more may be left
+      expect(await count("credit_reservations")).toBe(1);
+      await handlePurgeMessage(env, purge);
+      for (const table of ["portrait_generations", "story_jobs", "credit_reservations"]) expect(await count(table)).toBe(0);
+      expect([...await keysIn(env.PORTRAITS), ...await keysIn(env.STORIES)]).toEqual([]);
+    } finally { await mf.dispose(); }
+  });
+});
+
 describe("story thumbnails", () => {
   it("serves a ready story's cover or first film frame to its owner only", async () => {
     const { mf, env, routes, story } = await setup();
@@ -171,6 +229,20 @@ describe("Clerk account deletion webhook", () => {
       expect(await keysIn(env.PORTRAITS, `input/${uuid(2)}`)).toEqual([]);
       const again = await app.request("/api/webhooks/clerk", { method: "POST", headers: await signed(body), body }, env);
       expect(again.status).toBe(200);
+    } finally { await mf.dispose(); }
+  });
+
+  it("sweeps every item again that was in progress when its account was purged, whatever step it was at", async () => {
+    const { mf, env, sent, portrait, story } = await setup();
+    try {
+      const portraits = ["uploading", "queued", "submitting", "processing", "completed", "failed", "unknown", "expired"];
+      for (const [index, status] of portraits.entries()) await portrait(uuid(index), "owner", status);
+      for (const status of ["uploading", "pending", "submitting", "processing", "ready", "failed", "unknown"]) await story(status, "owner", status);
+      await handlePurgeMessage(env, { id: "owner", kind: "purge" });
+      expect(sent).toEqual([{ body: { id: "owner", kind: "purge", sweep: { portraits: expect.any(Array), stories: expect.any(Array) } }, delaySeconds: 900 }]);
+      const { sweep } = sent[0]!.body;
+      expect(sweep!.portraits.toSorted()).toEqual([0, 1, 2, 3].map(uuid));
+      expect(sweep!.stories.toSorted()).toEqual(["pending", "processing", "submitting", "uploading"]);
     } finally { await mf.dispose(); }
   });
 
