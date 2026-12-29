@@ -9,6 +9,7 @@ import { PreservedSignIn } from "./PreservedSignIn";
 import { StoryViewer } from "./StoryViewer";
 import { SiteHeader } from "./SiteHeader";
 import { FlowProgress } from "./FlowProgress";
+import { LandingCard } from "./LandingCard";
 import { PortraitTeaser } from "./PortraitTeaser";
 import { storyActive, type StoryJob } from "./CreationsLibrary";
 
@@ -17,9 +18,9 @@ type Preview = { id: string; url: string; video: boolean };
 const active = storyActive;
 const steps = ["Theme", "Mood", "Story", "Photo", "Result"] as const;
 const formats = {
-  comicBook: { art: "comic", detail: "A cover and two comic pages" },
-  childrensBook: { art: "book", detail: "A cover and four illustrated pages" },
-  motionStory: { art: "motion", detail: "A 12-second film with music" },
+  comicBook: { art: "comic", crop: "50% 50%", detail: "A cover and two comic pages" },
+  childrensBook: { art: "book", crop: "50% 50%", detail: "A cover and four illustrated pages" },
+  motionStory: { art: "motion", crop: "42% 50%", detail: "A 12-second film with music" },
 };
 const moodArtwork: Record<string, string> = { "newsprint-pop": "comic", "garden-watercolor": "book", "fluid-vector": "motion" };
 const stepIds = [undefined, "theme", "mood", "story", "photo", "result"] as const;
@@ -250,17 +251,10 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
           <h1 tabIndex={-1} ref={heading}>Visualize your story<span>.</span></h1>
           <p>Choose how you’d like to tell it.</p>
         </div>
-        <div className="studio-formats">
-          {(Object.keys(formats) as StoryFormat[]).map(key => <button
-            key={key} type="button" className={`studio-format studio-format--${formats[key].art}`} onClick={() => selectFormat(key)}>
-            <img src={`/images/story/${formats[key].art}.webp`} alt="" />
-            <span className="studio-format-copy">
-              <strong>{storyFormats[key].label}</strong>
-              <span>{formats[key].detail}</span>
-              <span className="studio-format-arrow"><ArrowRight size={20} aria-hidden="true" /></span>
-            </span>
-          </button>)}
-        </div>
+        <ul className="landing-cards">
+          {(Object.keys(formats) as StoryFormat[]).map(key => <li key={key}><LandingCard title={storyFormats[key].label} detail={formats[key].detail} onSelect={() => selectFormat(key)}
+            picture={<img src={`/images/story/${formats[key].art}.webp`} alt="" style={{ objectPosition: formats[key].crop }} />} /></li>)}
+        </ul>
         <PortraitTeaser />
       </section>}
 

@@ -40,13 +40,9 @@
 .studio-intro h1 { font-size: clamp(3rem, 8.3vw, 7rem); }
 .studio-intro h1 span { color: var(--studio-accent); }
 .studio-intro p { margin-top: .9rem; color: var(--studio-muted); font-size: clamp(1rem, 2vw, 1.2rem); }
-.studio-formats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(.75rem, 2vw, 1.4rem); max-width: 64rem; margin-inline: auto; }
 .studio-format { display: flex; flex-direction: column; aspect-ratio: 1; border-radius: 1rem; text-align: left; background: #fffaf0; overflow: hidden; border: 1px solid var(--studio-line); cursor: pointer; transition: box-shadow .22s ease, transform .22s ease; }
 .studio-format:hover { transform: translateY(-4px); box-shadow: 0 11px 26px #47372720; }
 .studio-format img { width: 100%; flex: 1; min-height: 0; object-fit: cover; background: #ddc9a5; }
-.studio-format--comic img { object-position: center 45%; }
-.studio-format--book img { object-position: center 42%; }
-.studio-format--motion img { object-position: center 55%; }
 .studio-format-copy { position: relative; display: grid; gap: .27rem; padding: 1.05rem 3.4rem 1.1rem 1rem; }
 .studio-format-copy strong { font-family: "Bricolage Grotesque", sans-serif; font-size: clamp(1.15rem, 2.5vw, 1.75rem); line-height: 1; letter-spacing: -.04em; }
 .studio-format-copy > span:not(.studio-format-arrow) { color: var(--studio-muted); font-size: .88rem; }
@@ -144,7 +140,6 @@ svg.viewer-tail { width: 3.4cqw; height: 2.83cqw; overflow: visible; fill: #fffc
 @keyframes studio-progress { to { transform: translateX(120%); } }
 @media (max-width: 620px) {
   .studio-steps { font-size: .74rem; }
-  .studio-formats { grid-template-columns: 1fr; }
   .studio-format { display: grid; grid-template-columns: 33% minmax(0, 1fr); min-height: 6.1rem; aspect-ratio: auto; }
   .studio-format img { height: 100%; min-height: 6.1rem; aspect-ratio: auto; }
   .studio-format-copy { align-content: center; }
