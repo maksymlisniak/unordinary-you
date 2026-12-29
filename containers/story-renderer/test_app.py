@@ -3,10 +3,8 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
 import tempfile
 import unittest
-import zipfile
 
 from PIL import Image, ImageDraw
 
@@ -33,7 +31,9 @@ def board_of_six(colors):
     return content.getvalue()
 
 
-class StoryRendererTest(unittest.TestCase):
+class RendererTestCase(unittest.TestCase):
+    """Requests with a token, for the tests of every file."""
+
     def setUp(self):
         os.environ["STORY_RENDERER_TOKEN"] = "fixture-token"
         self.client = app.test_client()
@@ -45,20 +45,14 @@ class StoryRendererTest(unittest.TestCase):
         self.assertEqual(result.status_code, 200)
         return result.data
 
+
+class StoryRendererTest(RendererTestCase):
     def test_health_is_public(self):
         self.assertEqual(self.client.get("/health").status_code, 200)
 
     def test_requires_token(self):
         for endpoint in ("/split", "/render"):
             self.assertEqual(self.client.post(endpoint).status_code, 401)
-
-    def test_splits_quadrants_in_reading_order(self):
-        output = self.post("/split", "motionStory", storyboard=artwork())
-        with zipfile.ZipFile(io.BytesIO(output)) as frames:
-            for i, color in enumerate(((255, 0, 0), (0, 128, 0), (0, 0, 255), (255, 255, 0))):
-                with Image.open(frames.open(f"frame-{i}.png")) as frame:
-                    self.assertEqual(frame.size, (1280, 720))
-                    self.assertEqual(frame.getpixel((640, 360)), color)
 
     def test_comic_and_book_have_cover_and_expected_page_count(self):
         for mode, count in (("comicBook", 2), ("childrensBook", 4)):
@@ -97,30 +91,6 @@ class StoryRendererTest(unittest.TestCase):
         self.assertEqual(prose_px("Short."), 26.5)
         self.assertLess(prose_px("\n".join(["A line."] * 9)), prose_px("A line. " * 9))
 
-    def test_splits_six_shots_in_reading_order(self):
-        colors = ((255, 0, 0), (0, 128, 0), (0, 0, 255), (255, 255, 0), (0, 0, 0), (128, 0, 128))
-        output = self.post("/split", "motionStory", storyboard=board_of_six(colors), shots="6")
-        with zipfile.ZipFile(io.BytesIO(output)) as frames:
-            self.assertEqual(len(frames.namelist()), 6)
-            for i, color in enumerate(colors):
-                with Image.open(frames.open(f"frame-{i}.png")) as frame:
-                    self.assertEqual(frame.size, (1280, 720))
-                    self.assertEqual(frame.getpixel((640, 360)), color)
-
-    def test_cuts_a_gutter_drawn_off_its_division(self):
-        board = Image.new("RGB", (2048, 1728), "white")
-        for i in range(6):
-            left, top = 1024 * (i % 2), (0, 560, 1135)[i // 2]
-            board.paste("navy", (left, top, left + 1024, (545, 1120, 1728)[i // 2]))
-        content = io.BytesIO()
-        board.save(content, format="PNG")
-        output = self.post("/split", "motionStory", storyboard=content.getvalue(), shots="6")
-        with zipfile.ZipFile(io.BytesIO(output)) as frames:
-            for i in range(6):
-                with Image.open(frames.open(f"frame-{i}.png")) as frame:
-                    self.assertEqual(frame.size, (1280, 720))
-                    self.assertLess(max(frame.getpixel((640, y))[0] for y in range(720)), 40)
-
     def test_rejects_other_shot_counts(self):
         for count in ("5", "0", "six"):
             data = {"format": "motionStory", "shots": count, "storyboard": (io.BytesIO(artwork()), "board")}
@@ -149,28 +119,6 @@ class StoryRendererTest(unittest.TestCase):
             self.assertEqual(comic_page(path, lines).count('class="strip"'), 3)
             Image.new("RGB", (1024, 1536), "navy").save(path)  # no gutters: the page stays whole
             self.assertNotIn('class="strip"', comic_page(path, lines))
-
-    def test_motion_export_has_the_length_of_its_shots_and_audio(self):
-        for shots, seconds in ((None, 16), ("4", 16), ("6", 12)):
-            with self.subTest(shots=shots):
-                self.check_film(shots, seconds)
-
-    def check_film(self, shots, seconds):
-        extra = {"shots": shots} if shots else {}
-        board = board_of_six(("red", "green", "blue", "yellow", "black", "purple")) if shots == "6" else artwork()
-        with tempfile.TemporaryDirectory() as tmp:
-            music = Path(tmp) / "music.wav"
-            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"sine=frequency=440:duration={seconds}", str(music)], check=True)
-            data = self.post("/render", "motionStory",
-                             split=self.post("/split", "motionStory", storyboard=board, **extra), music=music.read_bytes(), **extra)
-            clip = Path(tmp) / "story.mp4"
-            clip.write_bytes(data)
-            metadata = json.loads(subprocess.check_output(
-                ["ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", str(clip)]))
-            self.assertAlmostEqual(float(metadata["format"]["duration"]), seconds, places=2)
-            video = next(stream for stream in metadata["streams"] if stream["codec_type"] == "video")
-            self.assertEqual((video["width"], video["height"], int(video["nb_frames"])), (1280, 720, seconds * 30))
-            self.assertTrue(any(stream["codec_type"] == "audio" for stream in metadata["streams"]))
 
 
 if __name__ == "__main__":

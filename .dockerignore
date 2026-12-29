@@ -3,5 +3,8 @@
 !containers/story-renderer/
 !containers/story-renderer/Dockerfile
 !containers/story-renderer/app.py
+!containers/story-renderer/common.py
+!containers/story-renderer/film.py
+!containers/story-renderer/storyboard.py
 !containers/story-renderer/fonts/
 !containers/story-renderer/fonts/**

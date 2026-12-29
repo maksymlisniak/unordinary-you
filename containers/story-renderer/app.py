@@ -4,22 +4,17 @@ import json
 import math
 import os
 from pathlib import Path
-import subprocess
 import tempfile
-import zipfile
 
 from flask import Flask, abort, request, Response
 from PIL import Image
 
+from common import FONT, run
+from film import render_video
+from storyboard import InvalidFrames, pack, split, unpack
+
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 46 * 1024 * 1024
-Image.MAX_IMAGE_PIXELS = 16_000_000
-FONT = Path(__file__).parent / "fonts/BricolageGrotesque-800.ttf"
-
-
-def run(*args, timeout=85):
-    subprocess.run(args, check=True, timeout=timeout, stdout=subprocess.DEVNULL,
-                   stderr=subprocess.DEVNULL)
 
 
 def upload(name, path):
@@ -28,87 +23,6 @@ def upload(name, path):
         abort(400)
     file.save(path)
     return path
-
-
-def trim_paper(frame):
-    """Cuts a white gutter drawn off its division, with any sliver of the next picture: up to 5% from each edge."""
-    gray = frame.convert("L")
-
-    def depth(line, most):
-        for i in reversed(range(most)):
-            low, high = gray.crop(line(i)).getextrema()
-            if low >= 235 and high - low <= 12:
-                return i + 3  # the rows next to a gutter blend paper and picture
-        return 0
-
-    w, h = gray.size
-    return frame.crop((
-        depth(lambda i: (i, 0, i + 1, h), w // 20), depth(lambda i: (0, i, w, i + 1), h // 20),
-        w - depth(lambda i: (w - 1 - i, 0, w - i, h), w // 20), h - depth(lambda i: (0, h - 1 - i, w, h - i), h // 20)))
-
-
-def split(board, folder, wide, count=4):
-    # Cells run left to right, then down, two in a row; a film of six has three rows.
-    from PIL import ImageOps
-    w, h = (1280, 720) if wide else (768, 768)
-    with Image.open(board) as image:
-        normalized = ImageOps.fit(image.convert("RGB"), (w * 2, h * (count // 2)), Image.Resampling.LANCZOS)
-        for index in range(count):
-            x, y = (index % 2) * w, (index // 2) * h
-            # The drawn divisions can carry a thin white gutter; trimming the edges keeps it off the page.
-            inset_x, inset_y = w // 64, h // 64
-            frame = trim_paper(normalized.crop((x + inset_x, y + inset_y, x + w - inset_x, y + h - inset_y)))
-            ImageOps.fit(frame, (w, h), Image.Resampling.LANCZOS).save(folder / f"frame-{index}.png")
-
-
-def unpack(path, folder, count=4):
-    with zipfile.ZipFile(path) as archive:
-        for i in range(count):
-            name = f"frame-{i}.png"
-            if archive.getinfo(name).file_size > 8 * 1024 * 1024:
-                abort(400)
-            (folder / name).write_bytes(archive.read(name))
-
-
-# Films by number of shots, at 30 fps: frames from one shot's start to the next, frames of cross-fade, zoom, and audio fades in seconds.
-FILMS = {
-    4: {"shot": 120, "fade": 27, "zoom": 0.055, "fade_in": 0.75, "fade_out": 2},
-    6: {"shot": 60, "fade": 9, "zoom": 0.03, "fade_in": 0.5, "fade_out": 1.5},
-}
-
-
-def render_video(folder, count=4):
-    film = FILMS[count]
-    shot, fade, zoom = film["shot"], film["fade"], film["zoom"]
-    seconds = shot * count // 30
-    inputs = []
-    filters = []
-    for i in range(count):
-        inputs += ["-i", str(folder / f"frame-{i}.png")]
-        frames = shot if i == count - 1 else shot + fade
-        t = f"(on/{frames - 1})"
-        ease = f"{t}*{t}*(3-2*{t})"
-        scale = f"1.015+{zoom}*({ease})" if i % 2 == 0 else f"{1.015 + zoom:.3f}-{zoom}*({ease})"
-        filters.append(
-            f"[{i}:v]scale=2560:1440,zoompan=z='{scale}':"
-            f"x='(iw-iw/zoom)*{0.46 if i % 2 == 0 else 0.54}':y='(ih-ih/zoom)/2':"
-            f"d={frames}:s=2560x1440:fps=30,scale=1280:720:flags=lanczos,setsar=1[v{i}]")
-    previous = "v0"
-    for i in range(1, count):
-        mix = "P*P*(3-2*P)"
-        filters.append(f"[{previous}][v{i}]xfade=transition=custom:duration={fade / 30}:offset={shot * i // 30}:"
-                       f"expr='A*({mix})+B*(1-({mix}))'[x{i}]")
-        previous = f"x{i}"
-    filters.append(f"[{previous}]drawtext=fontfile='{FONT}':text='Unordinary You':fontcolor=0xfff3e0:"
-                   "fontsize=24:borderw=1:bordercolor=0x251d1a@0.7:x=w-tw-36:y=h-th-30,format=yuv420p[out]")
-    result = folder / "story.mp4"
-    run("ffmpeg", "-v", "error", "-filter_complex_threads", "1", *inputs,
-        "-i", str(folder / "music.wav"), "-filter_complex", ";".join(filters),
-        "-map", "[out]", "-map", f"{count}:a", "-af",
-        f"highpass=f=40,lowpass=f=12500,apad,afade=t=in:st=0:d={film['fade_in']},afade=t=out:st={seconds - film['fade_out']}:d={film['fade_out']}",
-        "-t", str(seconds), "-c:v", "libx264", "-threads", "2", "-preset", "veryfast",
-        "-c:a", "aac", "-movflags", "+faststart", str(result))
-    return result
 
 
 def prose_px(text):
@@ -309,12 +223,7 @@ def split_route():
     with tempfile.TemporaryDirectory() as path:
         folder = Path(path)
         split(upload("storyboard", folder / "board.png"), folder, mode == "motionStory", count)
-        result = folder / "frames.zip"
-        with zipfile.ZipFile(result, "w") as archive:
-            for i in range(count):
-                name = f"frame-{i}.png"
-                archive.write(folder / name, name)
-        return Response(result.read_bytes(), mimetype="application/zip")
+        return Response(pack(folder, count).read_bytes(), mimetype="application/zip")
 
 
 @app.post("/render")
@@ -326,7 +235,10 @@ def render():
     with tempfile.TemporaryDirectory() as path:
         folder = Path(path)
         if mode != "comicBook":
-            unpack(upload("split", folder / "frames.zip"), folder, count)
+            try:
+                unpack(upload("split", folder / "frames.zip"), folder, count)
+            except InvalidFrames:
+                abort(400)
         if mode == "motionStory":
             upload("music", folder / "music.wav")
             return Response(render_video(folder, count).read_bytes(), mimetype="video/mp4")
