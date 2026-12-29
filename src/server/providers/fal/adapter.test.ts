@@ -292,6 +292,10 @@ it("reads text, the reason it ended and a refusal", async () => {
     // The shape of requests made before the chat completions endpoint.
     [{ output: "Old text", choices: [] }, { text: "Old text", refused: false }],
     [{ output: { nested: true } }, { text: null, refused: false }],
+    [{ output: 5 }, { text: null, refused: false }],
+    [{ choices: [{ finish_reason: "stop", message: { content: null, refusal: null } }] }, { text: null, finishReason: "stop", refused: false }],
+    ...["content_filter", "tool_calls", "error"].map(reason => [{ choices: [{ finish_reason: reason, message: {} }] }, { text: null, finishReason: reason, refused: false }] as const),
+    ...[null, 5, undefined].map(reason => [{ choices: [{ finish_reason: reason, message: {} }] }, { text: null, finishReason: "unknown", refused: false }] as const),
   ] as const) {
     answer = completed(result);
     expect<unknown>(await poll("text")).toEqual({ state: "completed", value });

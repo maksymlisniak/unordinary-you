@@ -51,8 +51,9 @@ Browser ──POST /api/stories──► Worker (Hono) ──► D1 story_jobs +
 | Music | fal `fal-ai/ace-step/prompt-to-audio`, as long as the film, instrumental |
 | Split, PDF, MP4 | `containers/story-renderer` (Flask + Pillow, headless Chromium, FFmpeg) |
 
-The model IDs and their settings are the `planner`, `images` and `music`
-constants in `src/server/story/pipeline.ts`.
+The `planner`, `images` and `music` constants in `src/server/story/pipeline.ts`
+name the models and hold their settings. The endpoints, provider model IDs and
+prices behind those names are in `src/server/providers/models.ts`.
 
 ### What a good story output looks like
 
@@ -224,7 +225,7 @@ There is no cover; the plan's `music` field replaces it.
   becomes `unknown` instead of resubmitting paid work.
 - **Retries.** Non-submission errors retry with backoff up to 5 attempts, then
   `failed`. Polling and download errors reuse the same receipt and never submit
-  again; only a completed plan that fails validation leads to a new submission. fal 4xx responses other than 408 fail immediately. 408, 5xx and network errors can leave the submission `unknown`.
+  again; only a completed plan that fails validation leads to a new submission. fal 4xx responses other than 408 fail immediately. 408, 5xx and network errors can leave the submission `unknown`. Without a fal key, a story that has to submit fails without a request.
 - **Timeouts.** A fal request still queued after 2 hours fails.
 - **Daily fal limit.** `FAL_DAILY_LIMIT` caps submissions per UTC day across
   all users. A job that reaches it waits until UTC midnight and keeps its
@@ -241,8 +242,10 @@ There is no cover; the plan's `music` field replaces it.
 and task. Start with `story_failed` or `story_unknown` and its `reason`, then
 follow the job ID back. `story_plan_rejected` with `finishReason: length` means a
 truncated answer. `story_unknown` means the submission's outcome is uncertain, so
-it is not resent. Only our own error codes are logged, because native messages can
-quote private text.
+it is not resent; the `story_submission_failed` event before it has the provider
+module's code. `story_provider_request_error` means a completed AI request reported
+an error, and its `providerErrorType` is fal's machine code. Only our own error codes
+and that machine code are logged, because native messages can quote private text.
 
 For deployment and Worker-to-renderer authentication, see the [Cloud Run runbook](../containers/story-renderer/README.md#deploy-the-renderer-to-cloud-run).
 

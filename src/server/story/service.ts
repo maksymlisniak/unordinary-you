@@ -7,14 +7,15 @@ import { nudgeStory, storyKey, type StoryBindings } from "./jobs";
 import { credits } from "../credits";
 import { generationCostsFromEnv } from "../credits/config";
 import { prepareReferenceImage } from "../image-processing/reference";
-import { stages, type StoryInput } from "./pipeline";
+import { createProviders } from "../providers";
+import { requiredModels, stages, type StoryInput } from "./pipeline";
 import { DEFAULT_PAGE_SIZE, toPage, type PageQuery } from "../pagination";
 
 type StoryRequest = { story?: unknown; format?: unknown; mood?: unknown; id?: unknown; theme?: unknown; photo?: unknown } | null;
 
 export async function createStory(env: StoryBindings, user: string, input: StoryRequest) {
   if (!env.DB || !env.STORIES || !env.GENERATION_QUEUE
-    || !env.STORY_RENDERER_URL || !env.STORY_RENDERER_TOKEN || !(env.FAL_KEY || env.FAL_API_KEY)) {
+    || !env.STORY_RENDERER_URL || !env.STORY_RENDERER_TOKEN || !requiredModels(input?.format).every(model => createProviders(env).isConfigured(model))) {
     logFailure("story_create_unavailable", { jobId: requestJobId(input?.id), errorCode: "not_configured" });
     return { body: { error: "Story generation is unavailable." }, status: 503 as const };
   }
