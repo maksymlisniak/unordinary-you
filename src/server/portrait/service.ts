@@ -5,14 +5,13 @@ import { portraitStorage, portraitQueue, portraitInputKey } from "./storage";
 import { portraitRetention, PROCESSING_TIMEOUT_MS, PROCESSING_LEASE_MS } from "./retention";
 import { createPortraitProvider, ProviderRejectedError, type PortraitProvider, type ProviderEnv } from "../providers";
 import { selectedPortraitModel } from "./config";
-import { falDailyLimit, reserveFalSubmission } from "./quota";
+import { limits, type LimitsEnv } from "../limits";
 import { prepareReferenceImage } from "../image-processing/reference";
 import { watermarkPortrait } from "../watermark";
-import { getPortraitModel } from "../providers";
 import { generationCostsFromEnv, type GenerationCostEnv } from "../credits/config";
 import { composePortraitPrompt, loadPromptRegistry } from "../prompts/registry";
 
-export type PortraitEnv = ProviderEnv & GenerationCostEnv & { DB: D1Database; PORTRAITS: R2Bucket; STORIES?: R2Bucket; GENERATION_QUEUE: Queue<{ id: string }>; PORTRAIT_MODEL_ID?: string; FAL_DAILY_LIMIT?: string; MONTHLY_CREDITS?: string; IMAGES: ImagesBinding };
+export type PortraitEnv = ProviderEnv & GenerationCostEnv & LimitsEnv & { DB: D1Database; PORTRAITS: R2Bucket; STORIES?: R2Bucket; GENERATION_QUEUE: Queue<{ id: string }>; PORTRAIT_MODEL_ID?: string; MONTHLY_CREDITS?: string; IMAGES: ImagesBinding };
 const now = () => Date.now();
 const knownSubmissionFailure = (errorCode: string | null) =>
   errorCode === "paid_generation_disabled" || errorCode === "fal_daily_limit_reached" || /^provider_rejected_\d+$/.test(errorCode ?? "");
@@ -21,7 +20,7 @@ const knownSubmissionFailure = (errorCode: string | null) =>
 async function createGeneration(env: PortraitEnv, input: { userId: string; idempotencyKey: string; styleId: number; image: ArrayBuffer; contentType: string }) {
   if (!input.userId || !input.idempotencyKey || input.idempotencyKey.length > 200 || !["image/png", "image/jpeg", "image/webp"].includes(input.contentType) || !input.image.byteLength || input.image.byteLength > 15 * 1024 * 1024) throw new Error("invalid_input");
   const model = selectedPortraitModel(env.PORTRAIT_MODEL_ID);
-  if (model.provider === "fal" && falDailyLimit(env.FAL_DAILY_LIMIT) === 0) throw new Error("paid_generation_disabled");
+  if (limits(env).daily === 0) throw new Error("paid_generation_disabled");
   const repo = portraitRepository(env.DB);
   const key = `${input.userId}:${input.idempotencyKey}`;
   const existing = await repo.findByKey(key);
@@ -86,15 +85,14 @@ async function processGeneration(env: PortraitEnv, id: string, provider?: Portra
     if (updated) await portraitStorage(env.PORTRAITS).delete(row.inputKey);
     return false;
   }
-  if (row.status === "queued" && getPortraitModel(row.modelId).provider === "fal" && falDailyLimit(env.FAL_DAILY_LIMIT) === 0) {
+  // Read before claiming, so a malformed limit throws while the job is still queued.
+  if (row.status === "queued" && limits(env).daily === 0) {
     const changed = await repo.finish(id, "queued", { status: "failed", errorCode: "paid_generation_disabled", updatedAt: timestamp });
     if (changed) { await portraitStorage(env.PORTRAITS).delete(row.inputKey); }
     return false;
   }
   provider ??= createPortraitProvider(row.modelId, env);
   if (row.status === "queued") {
-    const model = getPortraitModel(row.modelId);
-    const limit = model.provider === "fal" ? falDailyLimit(env.FAL_DAILY_LIMIT) : null;
     const object = await portraitStorage(env.PORTRAITS).get(row.inputKey);
     let prompt: string | undefined;
     if (row.inputKey === portraitInputKey(id)) prompt = object?.customMetadata?.prompt;
@@ -113,8 +111,9 @@ async function processGeneration(env: PortraitEnv, id: string, provider?: Portra
       const recorded = await repo.transition(id, "submitting", { errorCode });
       return recorded && await repo.finish(id, "submitting", { status: "failed", errorCode, updatedAt: now() });
     }
-    if (limit !== null && !(await reserveFalSubmission(env.DB, limit, now()))) {
-      const changed = await failSubmission(limit === 0 ? "paid_generation_disabled" : "fal_daily_limit_reached");
+    const reservation = await limits(env).reserve(now());
+    if (reservation !== "reserved") {
+      const changed = await failSubmission(reservation === "disabled" ? "paid_generation_disabled" : "fal_daily_limit_reached");
       if (changed) await portraitStorage(env.PORTRAITS).delete(row.inputKey);
       return false;
     }
