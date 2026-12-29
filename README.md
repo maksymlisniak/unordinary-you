@@ -6,6 +6,32 @@ Sign in to create. Create with monthly credits. Your portraits and stories are k
 
 Built with Astro, React, TypeScript, Tailwind CSS, daisyUI, Hono, Clerk, Cloudflare Workers, D1, Queues, R2, Images, Drizzle ORM, Bun, and fal. The story renderer runs on Google Cloud Run with Flask, Pillow, Chromium and FFmpeg.
 
+## Examples
+
+Each story below was made from a short text. [Read the books and watch the films on the site](https://unordinary-you.maxlisniak.com/examples).
+
+<table>
+  <tr>
+    <td align="center" valign="top"><a href="https://unordinary-you.maxlisniak.com/examples"><img src="./public/examples/cow-concert/0.webp" width="190" alt="A conductor raises her baton beside a girl in a yellow coat"></a><br><strong>The Cow Who Wanted a Concert</strong><br>Comic book</td>
+    <td align="center" valign="top"><a href="https://unordinary-you.maxlisniak.com/examples"><img src="./public/examples/red-door/0.webp" width="190" alt="A burglar shines a torch at a green parrot"></a><br><strong>Behind the Red Door</strong><br>Comic book</td>
+    <td align="center" valign="top"><a href="https://unordinary-you.maxlisniak.com/examples"><img src="./public/examples/red-riding-hood/0.webp" width="190" alt="A girl in a red hood meets a wolf in a birch wood"></a><br><strong>Little Red Riding Hood</strong><br>Children’s book</td>
+    <td align="center" valign="top"><a href="https://unordinary-you.maxlisniak.com/examples"><img src="./public/examples/pie/0.webp" width="190" alt="A bear looks at a pie in a felt kitchen"></a><br><strong>Who Ate My Pie?</strong><br>Children’s book</td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td align="center" valign="top"><a href="https://unordinary-you.maxlisniak.com/examples"><img src="./public/examples/postman/poster.webp" width="390" alt="A clay postman cycles along the coast"></a><br><strong>The postman</strong><br>Motion story</td>
+    <td align="center" valign="top"><a href="https://unordinary-you.maxlisniak.com/examples"><img src="./public/examples/dandelion/poster.webp" width="390" alt="A girl blows a dandelion under distant balloons"></a><br><strong>The dandelion</strong><br>Motion story</td>
+  </tr>
+</table>
+
+Portraits come in three styles:
+
+| Doodle You | Paper Cut Collage | Crayon |
+| :---: | :---: | :---: |
+| <img src="./public/images/portrait/doodle-you.webp" width="200" alt="Sample portrait in pen lines with marker accents"> | <img src="./public/images/portrait/paper-cut-collage.webp" width="200" alt="Sample portrait in layered cut paper"> | <img src="./public/images/portrait/crayon.webp" width="200" alt="Sample portrait in crayon"> |
+
 ## Project documentation
 
 - [Architecture](./ARCHITECTURE.md): system boundaries, generation flow, credits, and privacy.
