@@ -1,10 +1,6 @@
-/* The examples page. Its viewer is the product's (story-studio.css); the larger page and the turn buttons beside it apply only here. */
-.examples { padding-top: clamp(.5rem, 2.5vw, 2rem); }
-.story-studio .examples-heading { margin: 0; font-family: "Bricolage Grotesque", sans-serif; font-size: clamp(2.1rem, 6vw, 4.75rem); font-weight: 800; line-height: 1; letter-spacing: -.035em; }
-.examples-heading span { color: var(--studio-accent); }
-.examples-intro { margin-top: .75rem; color: var(--studio-muted); font-size: clamp(1rem, 2vw, 1.2rem); }
+/* The examples page. Its viewer is the product's (story-studio.css) and its heading the landing page's (landing.css); the larger page and the turn buttons beside it apply only here. */
 .examples-section { margin-top: clamp(3.25rem, 7vw, 5.5rem); }
-.examples-intro + .examples-section { margin-top: clamp(2rem, 4.5vw, 3.5rem); }
+.landing-intro + .examples-section { margin-top: clamp(2rem, 4.5vw, 3.5rem); }
 .story-studio .examples-title { margin: 0; font-size: clamp(1.75rem, 3.6vw, 2.75rem); line-height: 1; }
 .examples-detail { margin: .5rem 0 clamp(1rem, 2vw, 1.5rem); color: var(--studio-muted); font-size: 1rem; }
 .examples-grid { display: grid; gap: 1.25rem; }

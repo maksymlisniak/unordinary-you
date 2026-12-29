@@ -9,10 +9,10 @@ import { PreservedSignIn } from "./PreservedSignIn";
 import { SiteHeader } from "./SiteHeader";
 import { StoryPages, type Art, type Manifest } from "./StoryPages";
 
-const sections: { format: StoryFormat; detail: string; create: string }[] = [
-  { format: "comicBook", detail: "A cover and two comic pages", create: "Create a comic book" },
-  { format: "childrensBook", detail: "A cover and four illustrated pages", create: "Create a children’s book" },
-  { format: "motionStory", detail: "A 12-second film with music", create: "Create a motion story" },
+const sections: { format: StoryFormat; create: string }[] = [
+  { format: "comicBook", create: "Create a comic book" },
+  { format: "childrensBook", create: "Create a children’s book" },
+  { format: "motionStory", create: "Create a motion story" },
 ];
 
 /** A finished comic or book in the product's viewer. Its files load once `near`, and it holds the viewer's place until they have. */
@@ -78,7 +78,7 @@ function Example({ slug, format, mood, title, story, near }: ExampleStory & { ne
   </li>;
 }
 
-function ExampleSection({ format, detail, create }: typeof sections[number]) {
+function ExampleSection({ format, create }: typeof sections[number]) {
   const section = useRef<HTMLElement>(null);
   const [near, setNear] = useState(false);
   useEffect(() => {
@@ -90,7 +90,7 @@ function ExampleSection({ format, detail, create }: typeof sections[number]) {
   }, []);
   return <section ref={section} className="examples-section" aria-labelledby={`${format}-title`}>
     <h2 id={`${format}-title`} className="examples-title">{storyFormats[format].label}</h2>
-    <p className="examples-detail">{detail}</p>
+    <p className="examples-detail">{storyFormats[format].detail}</p>
     <ul className="examples-grid">{exampleStories.filter(story => story.format === format).map(story => <Example key={story.slug} {...story} near={near} />)}</ul>
     <a className="studio-primary" href={flowHref("story", { selection: format, step: "theme" })}>{create}<ArrowRight size={18} aria-hidden="true" /></a>
   </section>;
@@ -103,9 +103,9 @@ export function ExamplesPage({ isSignedIn, authLoading, account, signIn }: { isS
     <main>
       <section className="story-studio">
         <div className="studio-toolbar" />
-        <div className="examples studio-enter">
-          <h1 className="examples-heading">Stories made here<span>.</span></h1>
-          <p className="examples-intro">Every one started as a short text.</p>
+        <div className="landing studio-enter">
+          <h1 className="landing-title">Stories made here<span>.</span></h1>
+          <p className="landing-intro">Every one started as a short text.</p>
           {sections.map(section => <ExampleSection key={section.format} {...section} />)}
         </div>
       </section>

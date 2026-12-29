@@ -19,9 +19,9 @@ type Preview = { id: string; url: string; video: boolean };
 const active = storyActive;
 const steps = ["Theme", "Mood", "Story", "Photo", "Result"] as const;
 const formats = {
-  comicBook: { art: "comic", crop: "50% 50%", detail: "A cover and two comic pages" },
-  childrensBook: { art: "book", crop: "50% 50%", detail: "A cover and four illustrated pages" },
-  motionStory: { art: "motion", crop: "42% 50%", detail: "A 12-second film with music" },
+  comicBook: { art: "comic", crop: "50% 50%" },
+  childrensBook: { art: "book", crop: "50% 50%" },
+  motionStory: { art: "motion", crop: "42% 50%" },
 };
 const moodArtwork: Record<string, string> = { "newsprint-pop": "comic", "garden-watercolor": "book", "fluid-vector": "motion" };
 const stepIds = [undefined, "theme", "mood", "story", "photo", "result"] as const;
@@ -248,8 +248,8 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
 
     {initial.library ? null : <>
       {step === 0 && <div className="landing studio-enter">
-        <LandingSection id="story" level={1} title="Visualize your story" intro="Choose how you’d like to tell it." headingRef={heading}>
-          {(Object.keys(formats) as StoryFormat[]).map(key => <li key={key}><LandingCard title={storyFormats[key].label} detail={formats[key].detail} onSelect={() => selectFormat(key)}
+        <LandingSection id="story" level={1} title="Visualize your story" intro="Choose how you’d like to tell it." link={{ href: "/examples", text: "See finished examples" }} headingRef={heading}>
+          {(Object.keys(formats) as StoryFormat[]).map(key => <li key={key}><LandingCard title={storyFormats[key].label} detail={storyFormats[key].detail} onSelect={() => selectFormat(key)}
             picture={<img src={`/images/story/${formats[key].art}.webp`} alt="" style={{ objectPosition: formats[key].crop }} />} /></li>)}
         </LandingSection>
         <PortraitTeaser />
