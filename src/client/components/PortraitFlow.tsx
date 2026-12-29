@@ -40,6 +40,7 @@ export function PortraitWorkspace({ getToken, userId = null, isSignedIn, authLoa
   const art = portraitStyleBySlug(position.style);
   const selected = art && studio.styles.find(style => style.slug === art.slug);
   const showsResult = stage === "result" && Boolean(jobId);
+  // The URL needs a job to address; the progress list follows the stage, so it says Result while the photo is being sent.
   const current = showsResult ? 1 : 0;
   const replaceUrl = useFlowUrl("portrait", { selection: position.style, step: stepIds[current], result: showsResult ? jobId! : undefined }, location => {
     const next = portraitPosition(location);
@@ -76,7 +77,7 @@ export function PortraitWorkspace({ getToken, userId = null, isSignedIn, authLoa
     <SiteHeader balance={balance} isSignedIn={isSignedIn} authLoading={authLoading} account={account} signIn={requestSignIn?.(prepareSignIn, "Sign in")} />
     <main>
       <section className="story-studio">
-        <FlowProgress label="Portrait progress" choice={art.name} changeHref={landingHref("portrait")} changeLabel="Change style" steps={steps} current={current} />
+        <FlowProgress label="Portrait progress" choice={art.name} changeHref={landingHref("portrait")} changeLabel="Change style" steps={steps} current={stage === "result" ? 1 : 0} />
 
         <section className="studio-narrow studio-enter">
           <h1 className="sr-only">Portrait from your photo</h1>

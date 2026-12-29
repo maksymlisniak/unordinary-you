@@ -99,6 +99,27 @@ describe("My creations", () => {
     } finally { fetchMock.mockRestore(); }
   });
 
+  it("keeps loading, not empty, until both sources have answered", async () => {
+    let release!: () => void;
+    const portraits = new Promise<void>(resolve => { release = resolve; });
+    const requests: string[] = [];
+    const fetchMock = spyOn(globalThis as Fetch, "fetch").mockImplementation(async input => {
+      requests.push(String(input));
+      if (String(input) === "/api/stories") return Response.json({ jobs: [] });
+      if (String(input) === "/api/generations") { await portraits; return Response.json({ generations: [{ id: "p1", style: { slug: "crayon", name: "Crayon" }, status: "failed", createdAt: 1, hasResult: false }] }); }
+      return new Response(null, { status: 404 });
+    });
+    try {
+      const view = dom.render(<CreationsWorkspace getToken={getToken} isSignedIn />);
+      await dom.waitFor(() => expect(requests).toContain("/api/generations"));
+      await dom.act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); }); // Let the empty stories page render.
+      expect(Boolean(view.queryByText(/Nothing here yet/))).toBe(false); // A boolean, because printing an element takes seconds.
+      expect(view.getByText("Loading…")).toBeDefined();
+      await dom.act(async () => { release(); });
+      expect(await view.findByText("Crayon")).toBeDefined();
+    } finally { release(); fetchMock.mockRestore(); }
+  });
+
   it("asks signed-out visitors to sign in and hides the header link", () => {
     const view = dom.render(<CreationsWorkspace getToken={async () => null} signIn={<button type="button">Sign in</button>} />);
     expect(view.queryByRole("link", { name: "My creations" })).toBeNull();
@@ -149,6 +170,8 @@ describe("My creations", () => {
       await dom.waitFor(() => expect(view.getAllByRole("listitem")).toHaveLength(40));
       expect(ids(view)).toEqual(expected.slice(0, 40));
       // Focus moves to the first newly loaded item; the count is announced.
+      // The effect that moves it runs just after the items appear. A boolean, because printing an element on each try takes seconds.
+      await dom.waitFor(() => expect(document.activeElement === view.getAllByRole("listitem")[20]).toBe(true));
       expect(document.activeElement).toBe(view.getAllByRole("listitem")[20]!);
       expect(view.getByRole("status").textContent).toBe("Loaded 20 more. Showing 40.");
       expect(window.location.search).toBe("?pages=2");
