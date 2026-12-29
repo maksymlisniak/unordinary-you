@@ -1,5 +1,6 @@
 .story-site-header {
   display: flex;
+  --header-item: 2.125rem;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
@@ -9,11 +10,11 @@
   background: #f9f4e9;
   color: #24211d;
 }
-.story-account-skeleton { width: 1.75rem; height: 1.75rem; border-radius: 50%; background: linear-gradient(90deg, #e8dfcf 25%, #f3ecdf 50%, #e8dfcf 75%); background-size: 200% 100%; animation: story-skeleton 1.2s ease-in-out infinite; }
+.story-account-skeleton { width: var(--header-item, 2.125rem); height: var(--header-item, 2.125rem); border-radius: 50%; background: linear-gradient(90deg, #e8dfcf 25%, #f3ecdf 50%, #e8dfcf 75%); background-size: 200% 100%; animation: story-skeleton 1.2s ease-in-out infinite; }
 @keyframes story-skeleton { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 .story-skeleton { display: inline-block; border-radius: 999px; background: linear-gradient(90deg, #e8dfcf 25%, #f3ecdf 50%, #e8dfcf 75%); background-size: 200% 100%; animation: story-skeleton 1.2s ease-in-out infinite; }
-.story-credit-skeleton { width: 5.6rem; height: 1.7rem; }
-.story-library-skeleton { width: 6.2rem; height: .9rem; border-radius: .3rem; }
+.story-credit-skeleton { width: 6.55rem; height: var(--header-item); }
+.story-library-skeleton { width: 7rem; height: var(--header-item); }
 @media (prefers-reduced-motion: reduce) { .story-account-skeleton, .story-skeleton { animation: none; } }
 .story-site-header button:disabled { opacity: .55; cursor: default; }
 .story-site-header > a { font-size: 1.32rem; font-weight: 800; letter-spacing: -.055em; }
@@ -166,7 +167,7 @@ svg.viewer-tail { width: 3.4cqw; height: 2.83cqw; overflow: visible; fill: #fffc
 .studio-choice { display: flex; align-items: baseline; gap: .55rem; color: var(--studio-muted); font-size: .79rem; }
 .studio-choice strong { color: var(--studio-ink); font-weight: 700; }
 .studio-choice a { color: var(--studio-accent); text-decoration: underline; text-underline-offset: 2px; }
-.story-credit-count { display: inline-flex; align-items: center; gap: .35rem; padding: .4rem .75rem; border-radius: 999px; background: #f2e4d3; color: #74252b; font-size: .82rem; font-weight: 700; line-height: 1.2; white-space: nowrap; }
+.story-credit-count { display: inline-flex; align-items: center; gap: .35rem; height: var(--header-item); padding-inline: .8rem; border-radius: 999px; background: #f2e4d3; color: #74252b; font-size: .84rem; font-weight: 700; line-height: 1; white-space: nowrap; }
 .story-credit-count svg { flex: none; }
 .story-credit-count small { color: #645a50; font-size: inherit; font-weight: 400; }
 .studio-toolbar:not(:has(.studio-steps)) { min-height: 1.5rem; }
@@ -179,11 +180,11 @@ svg.viewer-tail { width: 3.4cqw; height: 2.83cqw; overflow: visible; fill: #fffc
 .studio-library-story[data-expanded="true"] { display: block; -webkit-line-clamp: unset; }
 .studio-library-more { align-self: flex-start; font-size: .8rem; }
 .studio-library-item small { color: var(--studio-muted); font-size: .8rem; }
-/* Header links read as navigation: no underline, a tint on hover and on the current page. */
-.story-header-library, .story-header-actions button.studio-link { display: inline-flex; align-items: center; min-height: 2.6rem; padding: .4rem .8rem; border-radius: 999px; text-decoration: none; white-space: nowrap; transition: background-color .18s ease; }
-.story-header-actions button.studio-link { padding-inline: 1.1rem; border: 1px solid #cdbfa8; }
-.story-header-library:hover, .story-header-library[aria-current="page"], .story-header-actions button.studio-link:hover:not(:disabled) { background: #efe6d6; }
-.story-header-actions .cl-userButtonAvatarBox { box-shadow: 0 0 0 2px #f9f4e9, 0 0 0 3px #cdbfa8; }
+/* Credits, links and the ringed avatar share one height, and so do the skeletons that hold their places. The tap area is taller than the pill. */
+.story-header-library, .story-header-actions button.studio-link { position: relative; display: inline-flex; align-items: center; height: var(--header-item); min-height: 0; padding: 0 .9rem; border: 1px solid #d8cbb5; border-radius: 999px; font-size: .84rem; line-height: 1; text-decoration: none; white-space: nowrap; transition: background-color .18s ease; }
+.story-header-library::after, .story-header-actions button.studio-link::after { position: absolute; inset: -.35rem 0; content: ""; }
+.story-header-library:hover, .story-header-library[aria-current="page"], .story-header-actions button.studio-link:hover:not(:disabled) { background: #f0e7d8; }
+.story-header-actions .cl-userButtonAvatarBox { margin: 3px; box-shadow: 0 0 0 2px #f9f4e9, 0 0 0 3px #d8cbb5; }
 .story-credit-short { display: none; }
 @media (width < 30em) {
   .story-site-header { padding-inline: 1.1rem; column-gap: .25rem; }
@@ -191,10 +192,14 @@ svg.viewer-tail { width: 3.4cqw; height: 2.83cqw; overflow: visible; fill: #fffc
   .story-credit-short { display: inline; }
   .story-credit-full { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .story-credit-count { position: relative; padding-inline: .6rem; }
-  .story-credit-skeleton { width: 3.1rem; }
-  .story-library-skeleton { width: 5.4rem; }
-  .story-header-actions { column-gap: .2rem; }
-  .story-header-library { padding-inline: .4rem; }
+  .story-credit-skeleton { width: 3.25rem; }
+  .story-library-skeleton { width: 6.1rem; }
+  .story-header-actions { column-gap: .3rem; }
+  .story-header-library { padding-inline: .6rem; font-size: .8rem; }
+}
+@media (width < 23.4em) {
+  .story-site-header { padding-inline: 1rem; }
+  .story-site-header > a { font-size: 1.08rem; }
 }
 .studio-library-filters { display: flex; flex-wrap: wrap; gap: .4rem; margin: .4rem 0 1rem; }
 .studio-library-pager { display: grid; justify-items: center; gap: .5rem; margin: 1.1rem 0 .4rem; }
