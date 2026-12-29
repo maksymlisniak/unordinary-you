@@ -102,20 +102,36 @@
 .viewer-cover h3 { margin-top: 2cqw; font-size: 7.3cqw; font-weight: 800; line-height: 1.05; overflow-wrap: anywhere; }
 .viewer-sheet b, .viewer-sheet footer { font-family: var(--font-display-zine, "Bricolage Grotesque"), sans-serif; font-weight: 800; font-size: 2.45cqw; }
 .viewer-sheet footer { position: absolute; right: 4.2cqw; bottom: 2.6cqw; }
-.viewer-comic { position: absolute; inset: 1.7cqw 2.1cqw 7.3cqw; }
-.viewer-comic img { width: 100%; height: 100%; object-fit: fill; }
-.viewer-balloon { position: absolute; max-width: 45%; padding: 1.4cqw 1.9cqw; border: .35cqw solid #25201c; border-radius: 3.5cqw; background: #fffcf3; font-size: 2.6cqw; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
-/* Balloons sit at the top of their strip on the speaker's side; the tail leans down toward that speaker (mirrors the PDF renderer). */
-.viewer-balloon::after { position: absolute; content: ""; bottom: -1.6cqw; width: 2.2cqw; height: 2.2cqw; background: #fffcf3; border-right: .35cqw solid; border-bottom: .35cqw solid; }
+.viewer-sheet > .viewer-comic { position: absolute; inset: 1.7cqw 2.1cqw 7.3cqw; }
+.viewer-comic > img { width: 100%; height: 100%; object-fit: fill; }
+.viewer-strip { position: absolute; }
+.viewer-strip > div { position: absolute; inset: 0; overflow: hidden; }
+.viewer-strip img { position: absolute; max-width: none; }
+.viewer-balloon { position: absolute; padding: 1.1cqw 1.9cqw; border: .35cqw solid #25201c; border-radius: 3.5cqw; background: #fffcf3; font-size: 2.5cqw; line-height: 1.2; text-align: center; text-wrap: balance; overflow-wrap: anywhere; }
+/* Balloons sit above their strip on the speaker's side (mirrors the PDF renderer). */
 .viewer-balloon.left { left: 3%; }
 .viewer-balloon.right { right: 3%; }
-.viewer-balloon.left::after { left: 24%; transform: skewY(18deg) rotate(45deg); }
-.viewer-balloon.right::after { right: 24%; transform: skewY(-18deg) rotate(45deg); }
+/* The tail starts under the balloon at the point nearest its target (--base, clear of the round corners) and its tip leans towards the target (--tip). Both are measured
+   from the balloon's own edge of the strip; the right side is mirrored. Without a planned position the tail leans towards the middle of the strip. */
+.viewer-tail { position: absolute; top: 100%; left: 0; right: 0; height: 3.4cqw; --base: 68%; --tip: calc(68% + 1.8cqw); }
+.aimed .viewer-tail { --target: calc((var(--at) - 3) * var(--unit, .958cqw)); --shift: calc(var(--lean, 0) * 1.1cqw); --base: clamp(4.4cqw, var(--target) - var(--shift), 100% - 4.4cqw); --tip: clamp(var(--base) - 3.4cqw, var(--target) + var(--shift), var(--base) + 3.4cqw); }
+.viewer-balloon.right .viewer-tail { transform: scaleX(-1); }
+i.viewer-tail::before, i.viewer-tail::after { position: absolute; content: ""; inset: 0; }
+i.viewer-tail::before { background: #25201c; clip-path: polygon(calc(var(--base) - 1.4cqw) 0, calc(var(--base) + 1.4cqw) 0, var(--tip) 100%); }
+i.viewer-tail::after { background: #fffcf3; clip-path: polygon(calc(var(--base) - 1cqw) 0, calc(var(--base) + 1cqw) 0, calc(var(--base) * .28 + var(--tip) * .72) 72%); }
+svg.viewer-tail { width: 3.4cqw; height: 2.83cqw; overflow: visible; fill: #fffcf3; stroke: #25201c; stroke-width: 2.47; stroke-linejoin: round; }
+.hidden-voice { border-radius: 1cqw; }
+.viewer-balloon.hidden-voice .viewer-tail { left: calc(var(--base) - 1.7cqw); right: auto; }
+.viewer-balloon.hidden-voice.right .viewer-tail { left: auto; right: calc(var(--base) - 1.7cqw); }
+.viewer-balloon.outside .viewer-tail { top: auto; bottom: -1.04cqw; left: -3.82cqw; right: auto; width: 4.86cqw; height: 3.82cqw; stroke-width: 2; }
+.viewer-balloon.outside.right .viewer-tail { left: auto; right: -3.82cqw; }
+.outside .viewer-tail path:first-child { stroke: none; }
+.outside .viewer-tail path:last-child { fill: none; }
 .viewer-book { display: flex; flex-direction: column; }
 .viewer-book img { flex: none; width: 90%; margin: 5% auto 0; }
-/* --prose-fit shrinks long prose by area so 400 Cyrillic chars still clear the footer; short prose caps at 4.6cqw. */
+/* --prose-fit is the largest size at which the page's lines clear the footer. */
 /* Prose fills the space between image and footer (footer band reserved by the bottom margin) and centers in it. */
-.viewer-book p { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: center; margin: 2.8cqw 5% 6.5cqw; text-align: center; font: clamp(3.5cqw, var(--prose-fit, 3.5cqw), 4.6cqw)/1.42 "Noto Serif", Georgia, serif; overflow-wrap: anywhere; text-wrap: balance; }
+.viewer-book p { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: center; margin: 2.8cqw 5% 6.5cqw; text-align: center; font: var(--prose-fit, 3.5cqw)/1.42 "Noto Serif", Georgia, serif; overflow-wrap: anywhere; text-wrap: balance; white-space: pre-line; }
 .viewer-controls { display: flex; align-items: center; gap: .6rem; }
 .viewer-controls p { min-width: 8.5rem; text-align: center; font-size: .88rem; font-weight: 650; }
 .viewer-controls span { color: var(--studio-muted); font-weight: 400; }

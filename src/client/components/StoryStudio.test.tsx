@@ -236,7 +236,8 @@ describe("Visualize your story", () => {
       urls.push(String(url));
       if (String(url).endsWith("/file")) return new Response("pdf", { headers: { "Content-Type": "application/pdf" } });
       if (String(url).endsWith("/pages")) return Response.json({ format: "comicBook", title: "The Clock Station", language: "en", pages: [
-        { kind: "cover" }, { kind: "comic", balloons: [{ panel: 2, side: "right", text: "Wait for me!" }] }, { kind: "comic", balloons: [] }] });
+        { kind: "cover" }, { kind: "comic", balloons: [{ panel: 2, side: "right", text: "Wait for me!", outside: true }] }, { kind: "comic", balloons: [
+          { panel: 1, side: "left", text: "Here!", at: .25 }, { panel: 1, side: "right", text: "Where?", at: .75 }, { panel: 2, side: "right", text: "Inside!", at: .9, hidden: true }, { panel: 3, side: "left", text: "Old." }] }] });
       if (/\/pages\/\d$/.test(String(url))) return new Response("png", { headers: { "Content-Type": "image/png" } });
       return Response.json({ jobs: [{ id: "comic", format: "comicBook", status: "ready" }] });
     });
@@ -252,11 +253,17 @@ describe("Visualize your story", () => {
       expect(view.getByText(/1 of 3/)).toBeTruthy();
       dom.fireEvent.click(view.getByRole("button", { name: "Next page" }));
       const balloon = await view.findByText("Wait for me!");
-      expect(balloon.className).toContain("right");
-      expect((balloon as HTMLElement).style.top).toContain("35.33");
+      expect(balloon.className).toContain("right outside");
+      expect(balloon.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+      expect((balloon as HTMLElement).style.top).toContain("32.63");
       const book = view.getByRole("region", { name: "The Clock Station" });
       dom.fireEvent.keyDown(book, { key: "ArrowRight" });
       expect(view.getByText(/3 of 3/)).toBeTruthy();
+      const tail = async (text: string) => { const item = await view.findByText(text) as HTMLElement; return [item.className.replace("viewer-balloon ", ""), item.style.getPropertyValue("--at"), item.style.getPropertyValue("--lean")]; };
+      expect(await tail("Here!")).toEqual(["left aimed", "25", "1"]);
+      expect(await tail("Where?")).toEqual(["right aimed", "25", "1"]);
+      expect(await tail("Inside!")).toEqual(["right hidden-voice aimed", "10", ""]);
+      expect(await tail("Old.")).toEqual(["left", "", ""]);
       expect((view.getByRole("button", { name: "Next page" }) as HTMLButtonElement).disabled).toBe(true);
       dom.fireEvent.touchStart(book, { touches: [{ clientX: 50 }] });
       dom.fireEvent.touchEnd(book, { changedTouches: [{ clientX: 200 }] });

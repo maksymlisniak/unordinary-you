@@ -1,19 +1,59 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { balloonWidth, overlap, placeStrips, readFrames, type Line } from "./comic-strips";
 
-type Page = { kind: "cover" } | { kind: "comic"; balloons: { panel: number; side: "left" | "right"; text: string }[] } | { kind: "book"; text: string };
+type Page = { kind: "cover" } | { kind: "comic"; balloons: Line[] } | { kind: "book"; text: string };
 type Manifest = { format: string; title: string; language: string; pages: Page[] };
 type Turn = { from: number; forward: boolean };
 
-// Font size in cqw that keeps prose area constant: 400 chars land at the 3.5cqw floor, short text grows to the 4.6cqw cap.
-export const proseFit = (text: string) => Math.min(4.6, Math.max(3.5, 70 / Math.sqrt(Math.max(text.length, 1))));
+/** Largest font size in cqw (2.8–4.6) whose wrapped lines, including the breaks between speakers, fit under the picture. The PDF renderer mirrors it. */
+export function proseFit(text: string) {
+  for (let tenths = 46; tenths > 28; tenths--) {
+    const size = tenths / 10;
+    const lines = text.split("\n").reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length * size * .52 / 86)), 0);
+    if (lines * size * 1.42 <= 43) return size;
+  }
+  return 2.8;
+}
 
-function Sheet({ manifest, page, index, image }: { manifest: Manifest; page: Page; index: number; image?: string }) {
-  const art = image ? <img src={image} alt={page.kind === "cover" ? `Cover of ${manifest.title}` : `${manifest.format === "comicBook" ? "Comic page" : "Illustration for page"} ${index}`} /> : <span className="viewer-missing">Image unavailable</span>;
+/** The balloon's tail. CSS aims it with `--at`: a wedge towards a visible speaker, a bolt for a hidden voice, and a wedge out over the picture's edge for a voice outside it. */
+const Tail = ({ line }: { line: Line }) => line.outside
+  ? <svg className="viewer-tail" viewBox="0 0 28 22" aria-hidden="true"><path d="M22 4L1 20.5L26 14L31 9L28 1Z" /><path d="M21 4L0 21L26.5 14" /></svg>
+  : line.hidden ? <svg className="viewer-tail" viewBox="0 0 24 20" aria-hidden="true"><path d="M6 0L11 10L6 11L21 25L16 11L21 9L18 0" /></svg>
+  : <i className="viewer-tail" aria-hidden="true" />;
+/** Distance of the tail's target from the balloon's own edge of the strip, in percent of the strip's width. */
+const tailAt = ({ at, side }: Line) => at === undefined ? undefined : Math.round((side === "left" ? at : 1 - at) * 100);
+/** Drawn heads drift from the plan mostly towards the middle, so a wedge leans that way and its line still crosses the head. */
+const lean = (line: Line) => { const at = tailAt(line); return at === undefined || line.hidden ? undefined : Math.sign(50 - at); };
+
+type Art = { url: string; cut?: Awaited<ReturnType<typeof readFrames>> };
+
+function Balloon({ line, balloons, style }: { line: Line; balloons: Line[]; style: CSSProperties }) {
+  return <span dir="auto" style={{ ...style, maxWidth: `${balloonWidth(line, balloons)}%`, "--at": tailAt(line), "--lean": lean(line) } as CSSProperties}
+    className={`viewer-balloon ${line.side}${line.outside ? " outside" : line.hidden ? " hidden-voice" : ""}${line.at === undefined ? "" : " aimed"}`}>{line.text}<Tail line={line} /></span>;
+}
+
+/** A comic page: strips cut out below their balloons, or the page as drawn with the balloons on top when its gutters aren't clear. */
+function Comic({ art, alt, balloons }: { art: Art; alt: string; balloons: Line[] }) {
+  if (!art.cut) return <><img src={art.url} alt={alt} />{balloons.map(line =>
+    <Balloon key={`${line.panel}${line.side}`} line={line} balloons={balloons} style={{ top: `${(line.panel - 1) * 100 / 3 - .7}%` }} />)}</>;
+  const { frames, ratio } = art.cut;
+  return placeStrips(frames, balloons, ratio).map((strip, index) => {
+    const frame = frames[index], width = strip.width / (frame.right - frame.left), height = width * ratio;
+    return <div key={index} className="viewer-strip" style={{ left: `${strip.left}cqw`, top: `${strip.top}cqw`, width: `${strip.width}cqw`, height: `${strip.height}cqw`, "--unit": `${strip.width / 100}cqw` } as CSSProperties}>
+      <div><img src={art.url} alt={index ? "" : alt} style={{ width: `${width}cqw`, height: `${height}cqw`, left: `${-frame.left * width}cqw`, top: `${-frame.top * height}cqw` }} /></div>
+      {balloons.filter(line => line.panel === index + 1).map(line => <Balloon key={line.side} line={line} balloons={balloons} style={{ bottom: `calc(100% - ${overlap}cqw)` }} />)}
+    </div>;
+  });
+}
+
+function Sheet({ manifest, page, index, image }: { manifest: Manifest; page: Page; index: number; image?: Art }) {
+  const alt = page.kind === "cover" ? `Cover of ${manifest.title}` : `${manifest.format === "comicBook" ? "Comic page" : "Illustration for page"} ${index}`;
+  const missing = <span className="viewer-missing">Image unavailable</span>;
+  const art = image ? <img src={image.url} alt={alt} /> : missing;
   if (page.kind === "cover") return <div className="viewer-sheet viewer-cover">{art}<div><b>Unordinary You</b><h3>{manifest.title}</h3></div></div>;
   return <div className={`viewer-sheet viewer-${page.kind}`}>
-    {page.kind === "comic" ? <div className="viewer-comic">{art}{page.balloons.map(line =>
-      <span key={`${line.panel}${line.side}`} dir="auto" className={`viewer-balloon ${line.side}`} style={{ top: `${(line.panel - 1) * 100 / 3 + 2}%` }}>{line.text}</span>)}</div>
+    {page.kind === "comic" ? <div className="viewer-comic">{image ? <Comic art={image} alt={alt} balloons={page.balloons} /> : missing}</div>
       : <>{art}<p dir="auto" style={{ "--prose-fit": `${proseFit(page.text)}cqw` } as CSSProperties}>{page.text}</p></>}
     <footer>Unordinary You</footer>
   </div>;
@@ -21,7 +61,7 @@ function Sheet({ manifest, page, index, image }: { manifest: Manifest; page: Pag
 
 export function StoryViewer({ id, getToken }: { id: string; getToken: () => Promise<string | null> }) {
   const [manifest, setManifest] = useState<Manifest>();
-  const [images, setImages] = useState<(string | undefined)[]>([]);
+  const [images, setImages] = useState<(Art | undefined)[]>([]);
   const [failed, setFailed] = useState(false);
   const [index, setIndex] = useState(0);
   const [turn, setTurn] = useState<Turn>();
@@ -48,7 +88,7 @@ export function StoryViewer({ id, getToken }: { id: string; getToken: () => Prom
           if (!file?.ok || controller.signal.aborted) return;
           const url = URL.createObjectURL(await file.blob());
           urls.push(url);
-          return url;
+          return { url, cut: value.pages[page].kind === "comic" ? await readFrames(url) : undefined };
         })));
       } catch { if (!controller.signal.aborted) setFailed(true); }
     })();

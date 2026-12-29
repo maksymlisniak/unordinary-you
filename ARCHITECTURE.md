@@ -48,9 +48,9 @@ The Worker reads the inputs for the current stage from R2 and sends a synchronou
 
 | Endpoint | Worker sends | Renderer returns |
 | --- | --- | --- |
-| `POST /split` | Story format and a storyboard image | ZIP containing four frames |
+| `POST /split` | Story format, a storyboard image and, for motion stories, the number of `shots` (four if absent) | ZIP containing one frame per picture |
 | `POST /render` for books | Format, plan, cover and either comic pages or split frames | PDF from Chromium |
-| `POST /render` for motion stories | Format, split frames and music | MP4 from FFmpeg |
+| `POST /render` for motion stories | Format, split frames, music and the number of `shots` | MP4 from FFmpeg |
 
 The renderer processes each request in temporary storage and returns bytes on the same connection. The Worker saves them to R2 before advancing D1. The renderer has no D1 or R2 bindings, and job status and retries stay in Cloudflare. The Worker rejects redirects, bounds input artifacts to 30 MiB total and the response to 16 MiB, and aborts its request after 120 seconds. A timeout can lead to another render attempt if the Worker has no stored checkpoint. Cloud Run's 180-second request timeout is a separate limit.
 

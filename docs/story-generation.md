@@ -46,10 +46,32 @@ Browser ──POST /api/stories──► Worker (Hono) ──► D1 story_jobs +
 
 | Role | Service |
 | --- | --- |
-| Story planning | fal `openrouter/router/openai/v1/chat/completions` (OpenAI-compatible), model `openai/gpt-5.4-mini` |
+| Story planning | fal `openrouter/router/openai/v1/chat/completions` (OpenAI-compatible), model `anthropic/claude-sonnet-5.6` with medium reasoning |
 | Images | fal `openai/gpt-image-2.5/flare/text-to-image`, or `/edit` when a reference image or photo is attached |
-| Music | fal `fal-ai/ace-step/prompt-to-audio`, 16 s, instrumental |
+| Music | fal `fal-ai/ace-step/prompt-to-audio`, as long as the film, instrumental |
 | Split, PDF, MP4 | `containers/story-renderer` (Flask + Pillow, headless Chromium, FFmpeg) |
+
+The model IDs and their settings are the `planner`, `images` and `music`
+constants in `src/server/story/pipeline.ts`.
+
+### What a good story output looks like
+
+These rules hold for every format and are the standard for judging a prompt or
+model change:
+
+- **One moment per frame.** Each strip, page illustration or shot shows one
+  instant in one place, and each character appears in it at most once.
+- **Clothing follows the story.** A character wears what the story says at that
+  moment. A disguise or change of clothes appears only once it has happened.
+- **Hidden characters stay hidden.** Someone the reader can't see yet is not
+  drawn. At most, the picture shows where the voice comes from.
+- **Place and time stay consistent.** Rooms, props, weather and light carry over
+  until the story changes them.
+- **The ending is preserved.** The turning point and the last beat are both
+  shown, and the story's own dialogue is kept where the format has words.
+
+Judge a change on stories that were not used to tune it, and keep the prompts
+free of details from any test story.
 
 ### The reference sheet
 
@@ -69,26 +91,37 @@ photo, so faces are not copied with photographic texture.
 
 Every format starts with a `plan` stage. The request carries a strict JSON schema
 for the format (`planSchema`, sent as `response_format`) and is routed only to
-providers that support it. The schema fixes the fields, the scene count and the
-`panel` and `side` values. `parsePlan` is the final validator and also checks
-lengths, unique names and balloon slots, and known speakers:
+providers that support it. The planner describes **pictures**, not image prompts:
 
 - `title`, `language` (the story's language) and `visualIdentity` (shared art
   direction reused by every image so the look stays consistent);
+- `outline`: what each picture tells, in order. It is written before the pictures
+  so the model settles the story's shape first, and it is not stored;
 - `cast`: every recurring or speaking character, main character first, each
   with a unique `name`, a `look` that starts with the exact species or kind, and
-  an optional `role` (a blank one is dropped). The story's key and absurd
-  elements stay literal. Scene visuals refer to cast members by name and species. The reference and every image
-  prompt receive the cast list; with a photo, the likeness belongs to the
-  first cast member;
+  an optional `role` (a blank one is dropped). With a photo, the likeness belongs
+  to the first cast member;
 - `cover` (books) or `music` (motion story);
-- `scenes`: 2 for a comic, 4 for the other formats.
+- 6 `strips` for a comic, 4 `pages` for a children's book or 6 `shots` for a
+  motion story (4 in jobs whose prompt snapshot predates six-shot films). Entries are numbered because not every provider enforces array
+  lengths.
 
-Over-long comic balloons are clipped instead of rejected, so the paid plan isn't
-lost. When the plan has a `cast`, every comic balloon needs a `speaker` that
-names a cast member (matched case-insensitively and normalized to the cast
-spelling); unknown speakers reject the plan. `parsePlan` also accepts stored plans
-without `cast` and `speaker`.
+Every picture has a `moment`, a `setting` and `figures`: the visible cast
+members, each with what they are `wearing` and `doing` at that instant. `look` is
+the usual appearance, and `wearing` decides the clothes in that picture.
+
+`parsePlan` is the final validator. It checks lengths, unique names, the picture
+count, and that every figure and speaker is in the cast (names match
+case-insensitively). It then compiles the pictures into the stored plan: `scenes`
+(2 for a comic, 4 for a children's book, 6 or 4 for a motion story) with a `visual` text, plus `figures`, and
+`lettering` and `heads` for comics. Plans stored in that form before the picture
+fields existed still parse.
+
+Comic page and cover prompts include only the cast members visible in them. The
+board of a book or film gets the whole cast, and each cell lists its own characters.
+
+Over-long comic balloons and character descriptions are clipped instead of
+rejected, so the paid plan isn't lost.
 
 A rejected plan is requested again, up to 3 submissions per story. Each one has
 its own R2 receipt (`plan-request`, `plan-2-request`, `plan-3-request`). Before
@@ -105,18 +138,45 @@ Stages: `plan → reference → [cover ‖ page-1 ‖ page-2] → export`
 
 | Stage | What happens | Output |
 | --- | --- | --- |
-| plan | Cast plus 2 scenes, each with panel instructions and up to 6 balloons (`panel` 1–3, `side` left/right, `speaker`, one per slot) | `plan` |
+| plan | Cast, cover and 6 strips (3 per page), each one picture with up to 2 lines of dialogue | `plan` |
 | reference | Square reference sheet (1536×1536) | `reference` |
-| cover ‖ page-1 ‖ page-2 | In parallel: the portrait cover and two three-panel pages (1024×1536 each), all edited from the reference | `cover`, `page-1`, `page-2` |
+| cover ‖ page-1 ‖ page-2 | In parallel: the portrait cover and two three-panel pages (1024×1536 each), all edited from the reference; pages also get a layout guide | `cover`, `page-1`, `page-2` |
 | export | Renderer `/render`: 6×9 in PDF with the cover and title, then each page with HTML speech balloons placed by panel and side | PDF |
 
-The reference image keeps the character consistent across the cover and pages.
+The reference image keeps the characters consistent across the cover and pages.
 Dialogue is lettered by the renderer, not drawn by the image model, so text is
-always legible and in the story's language. Each page prompt lists the strip,
-side and speaker of every balloon, so the image model puts that speaker on the
-balloon's side, facing the listener, with empty space above the head. The
-renderer (PDF) and the viewer place each balloon at the top of its strip on
-that side, with the tail leaning down toward the speaker.
+always legible and in the story's language.
+
+`parsePlan` places the balloons. The first speaker gets the side that is read
+first (right for right-to-left languages), and the characters are ordered to
+match. Lines by the same speaker in one strip are merged. A speaker who isn't
+visible gets a `voice`: `hidden` when the voice comes from something in the
+picture, or `outside` when it comes from beyond it. The page prompt never names an
+unseen speaker, because a name is enough for the image model to draw them.
+
+Each page request also carries a **layout guide** (`comic-layout.ts`), a small
+generated PNG with three equal boxes and an oval for each head. It keeps the
+strips equal and the heads below the balloons. It is sent only when the job's
+prompt snapshot has the `comicLayout` directive.
+
+The renderer (`app.py`) and the viewer (`comic-strips.ts`) use the same layout and
+balloon rules, so change them together:
+
+- **Placement.** The drawn page is cut into its strips along the light gutters, and
+  each strip is placed below a band for its balloons, so a balloon covers no face.
+  The strips get as much of the page as the bands leave. When the gutters aren't
+  clear, the page stays as drawn and the balloons sit on the top edge of their strip.
+- **Size.** Two balloons in one strip share its width by text length.
+- **Tail.** It is aimed at `at`, the planned position of the speaker's head that
+  `parsePlan` saves on each balloon. Drawn heads drift from the plan mostly towards
+  the middle, so the tail leans slightly that way. Balloons stored without `at` lean
+  toward the middle of the strip.
+- **Unseen voices.** A `hidden` voice has square corners and a jagged tail aimed at
+  its source: the character holding it, or the balloon's edge of the strip. The tail
+  of an `outside` voice points out over the picture's edge. A speaker who is among
+  the strip's figures is always treated as visible.
+
+A head drawn far from its planned position still gets a wrong tail.
 
 ## Children's book: a cover and four illustrated pages
 
@@ -124,26 +184,33 @@ Stages: `plan → reference → [cover ‖ storyboard] → split → export`
 
 | Stage | What happens | Output |
 | --- | --- | --- |
-| plan | 4 scenes, each with illustration instructions and up to 400 characters of prose | `plan` |
+| plan | Cast, cover and 4 pages, each one picture and up to 400 characters of prose, with a line break before each new speaker | `plan` |
 | reference | Square reference sheet (1536×1536) | `reference` |
 | cover ‖ storyboard | In parallel: the portrait cover (1024×1536) and **one** square image (1536×1536) holding all four illustrations as quadrants, both edited from the reference | `cover`, `storyboard` |
-| split | Renderer `/split`: fits the board to 1536×1536 and crops four 768×768 frames | `split` (frames) |
+| split | Renderer `/split`: fits the board to 1536×1536 and crops four 768×768 frames, trimming a thin edge and any white gutter drawn off its division | `split` (frames) |
 | export | Renderer `/render`: 6×9 in PDF with the cover and title, then one page per frame with its prose | PDF |
 
 Drawing the four scenes in one image keeps style and characters consistent and
-costs one image call instead of four.
+costs one image call instead of four. The reader never sees the board: each page shows
+one full illustration.
 
-## Motion story: a 16-second film with music
+## Motion story: a 12-second film with music
+
+A film has six shots of two seconds. The number of shots comes from the job's prompt
+snapshot (`motionShots` and `motionBoard` directives), and later from its stored plan.
+Jobs whose snapshot has neither keep four shots of four seconds (16 s). The Worker
+sends the count to the renderer as `shots`; without it the renderer assumes four, so
+**deploy the renderer before the Worker, and upload the registry last**.
 
 Stages: `plan → reference → [storyboard ‖ music] → split → export`
 
 | Stage | What happens | Output |
 | --- | --- | --- |
-| plan | 4 scenes, each a single visual moment, plus music direction | `plan` |
+| plan | Cast, 6 shots, each one picture, plus music direction | `plan` |
 | reference | Square reference sheet (1536×1536) | `reference` |
-| storyboard ‖ music | In parallel: one 16:9 image (2560×1440) with four quadrants edited from the reference, and a 16 s instrumental track from the plan's music direction | `storyboard`, `music` |
-| split | Renderer `/split`: four 1280×720 frames | `split` |
-| export | Renderer `/render`: FFmpeg animates each frame with an eased Ken Burns zoom, cross-fades them (0.9 s) into a 1280×720, 30 fps MP4, adds the music and an "Unordinary You" wordmark | MP4 |
+| storyboard ‖ music | In parallel: one image (2048×1728) with two columns and three rows of 16:9 cells edited from the reference, and a 12 s instrumental track from the plan's music direction | `storyboard`, `music` |
+| split | Renderer `/split`: six 1280×720 frames, with the same edge trim | `split` |
+| export | Renderer `/render`: FFmpeg animates each frame with an eased Ken Burns zoom, cross-fades them (0.3 s) into a 1280×720, 30 fps MP4, adds the music and an "Unordinary You" wordmark | MP4 |
 
 There is no cover; the plan's `music` field replaces it.
 
@@ -170,32 +237,12 @@ There is no cover; the plan's `music` field replaces it.
 
 ### Logs
 
-`src/server/story/log.ts` writes structured entries with an `event`, the job ID
-when known and, inside a run, the format, stage and task. Failures, retries and terminal
-failures use `console.error`; milestones use `console.info`. Routine polls are
-not logged.
-
-| Event | Meaning |
-| --- | --- |
-| `story_submission_accepted` | fal accepted a request; includes its request ID |
-| `story_stage_completed`, `story_ready` | A stage or the whole story finished |
-| `story_plan_rejected` | A plan failed validation: `reason`, `generation` (1–3), `regenerate`, `refused` and, for chat completions results, `finishReason` (`length` means a truncated answer; unlisted values are `unknown`) |
-| `story_attempt_failed` | A run failed: `attempt`, `final`, error type and code, and `httpStatus` for fal, media and renderer responses |
-| `story_submission_rejected`, `story_submission_failed` | fal refused a submission, or its outcome is unknown |
-| `story_submission_checkpoint_failed`, `story_submission_recovered` | State was not saved after a submission, or a run resumed from its receipt |
-| `story_fal_request_error` | A completed fal request reports an error; includes a safe `falErrorType` |
-| `story_daily_limit_deferred` | The job waits for the next UTC day |
-| `story_lease_lost` | A worker lost its lease, so its write was not applied |
-| `story_create_failed`, `story_create_unavailable`, `story_photo_failed` | A create request failed, a dependency or its configuration is missing, or the photo could not be processed |
-| `story_read_failed`, `story_artifact_missing`, `story_artifact_invalid` | A viewer read of a finished story failed, or its stored file is absent or not an image |
-| `story_thumbnail_fallback` | Resizing failed, so the original image is served |
-| `story_list_unavailable`, `story_delete_failed` | The list has no database binding, or a deletion failed |
-| `story_enqueue_failed`, `story_queue_retry` | A queue send failed, or a message will be redelivered |
-| `story_failed`, `story_unknown` | Terminal state with a `reason`, such as `plan_regenerations_exhausted`, `processing_timeout` or `fal_status_not_completed` |
-
-Error codes come from the application's own constants. For any other error only
-its type is logged, because native messages can quote private text. An ID taken
-from a request is logged only when it is a UUID.
+`src/server/story/log.ts` writes structured events with the job ID, format, stage
+and task. Start with `story_failed` or `story_unknown` and its `reason`, then
+follow the job ID back. `story_plan_rejected` with `finishReason: length` means a
+truncated answer. `story_unknown` means the submission's outcome is uncertain, so
+it is not resent. Only our own error codes are logged, because native messages can
+quote private text.
 
 For deployment and Worker-to-renderer authentication, see the [Cloud Run runbook](../containers/story-renderer/README.md#deploy-the-renderer-to-cloud-run).
 

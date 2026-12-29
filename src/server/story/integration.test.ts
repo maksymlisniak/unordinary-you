@@ -1,5 +1,6 @@
 import { credits } from "../credits";
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import { inflateSync } from "node:zlib";
 import { Hono } from "hono";
 import { testImagesBinding } from "../../../test/images";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
@@ -88,6 +89,11 @@ async function setup() {
   return { mf, env, routes, post, list, status, expedite };
 }
 
+const sixShots = (() => {
+  const values = parsePromptRegistry(registry) as Record<string, unknown> & { pipeline: object };
+  return JSON.stringify({ ...values, pipeline: { ...values.pipeline, motionShots: "6", motionBoard: "SIX CELLS" } });
+})();
+
 describe("story registry and plans", () => {
   it("counts Unicode input, expands templates and rejects missing registry fields", () => {
     expect(storyLength("  🌙ю  ")).toBe(2);
@@ -118,7 +124,8 @@ describe("story registry and plans", () => {
     expect(() => parsePlan(JSON.stringify({ ...direction(format), cast: [{ name: "Бурёнка" }] }), format)).toThrow("Invalid cast");
     const withRole = (role: unknown) => JSON.stringify({ ...direction(format), scenes: direction(format).scenes.map(scene => ({ ...scene, lettering: [] })), cast: [{ name: "Я", look: "man", role }] });
     for (const role of ["", "  "]) expect(parsePlan(withRole(role), format).cast).toEqual([{ name: "Я", look: "man" }]);
-    for (const role of [5, null, "a".repeat(201)]) expect(() => parsePlan(withRole(role), format)).toThrow("Invalid cast");
+    expect(parsePlan(withRole("a".repeat(201)), format).cast![0].role!.length).toBeLessThanOrEqual(200);
+    for (const role of [5, null]) expect(() => parsePlan(withRole(role), format)).toThrow("Invalid cast");
     const page = submission(format, "page-1", { registry: prompts, story: "" }, parsed, "https://ref").payload.prompt;
     const reference = submission(format, "reference", { registry: prompts, story: "" }, parsed).payload.prompt;
     expect(reference).toContain("Бурёнка: cow, black and white spots (cashier)");
@@ -232,9 +239,12 @@ describe("story pipeline", () => {
     } finally { await mf.dispose(); }
   });
 
-  for (const format of formats) it(`resumes and exports ${format} using saved artifacts`, async () => {
+  // A job follows its own prompt snapshot: films whose registry doesn't ask for six shots stay at four and sixteen seconds.
+  for (const [format, shots] of [["comicBook"], ["childrensBook"], ["motionStory", 4], ["motionStory", 6]] as [StoryFormat, number?][]) it(`resumes and exports ${format}${shots ? ` with ${shots} shots` : ""} using saved artifacts`, async () => {
     const test = await setup();
     const { env } = test;
+    if (shots === 6) await env.STORIES.put(registryKey, sixShots);
+    const planned = { ...direction(format), ...(shots === 6 ? { scenes: [...direction(format).scenes, ...direction(format).scenes].slice(0, 6) } : {}) };
     const input = fixture(format);
     const { id } = input;
     const requests: string[] = [];
@@ -246,13 +256,15 @@ describe("story pipeline", () => {
       if (url.hostname === "queue.fal.run") {
         if (init?.method === "POST") {
           requests.push(url.pathname);
+          if (url.pathname.includes("ace-step")) expect(JSON.parse(String(init.body)).duration).toBe(shots === 6 ? 12 : 16);
+          if (shots && url.pathname.endsWith("/edit")) expect(JSON.parse(String(init.body)).image_size).toEqual(shots === 6 ? { width: 2048, height: 1728 } : { width: 2560, height: 1440 });
           if (url.pathname.endsWith("/edit")) {
             expect(JSON.parse(String(init.body)).image_urls[0]).toStartWith("data:image/png;base64,");
           }
           return Response.json({ request_id: String(requests.length) });
         }
         if (url.pathname.endsWith("/status")) return Response.json({ status: "COMPLETED" });
-        if (url.pathname.startsWith("/openrouter/")) return Response.json({ choices: [{ message: { content: JSON.stringify(direction(format)) } }] });
+        if (url.pathname.startsWith("/openrouter/")) return Response.json({ choices: [{ message: { content: JSON.stringify(planned) } }] });
         return Response.json({ images: [{ url: "https://v3.fal.media/image" }],
           audio: { url: "https://storage.googleapis.com/falserverless/audio.wav" } });
       }
@@ -261,6 +273,7 @@ describe("story pipeline", () => {
         expect(init?.redirect).toBe("error");
         const form = init?.body as FormData;
         expect(form.get("format")).toBe(format);
+        expect(form.get("shots")).toBe(shots ? String(shots) : null);
         if (url.pathname === "/split") expect(form.get("storyboard")).toBeInstanceOf(Blob);
         if (url.pathname === "/render") {
           expect(form.get(format === "comicBook" ? "page-2" : "split")).toBeInstanceOf(Blob);
@@ -468,6 +481,92 @@ describe("story pipeline", () => {
   }, 20_000);
 });
 
+describe("planned pictures", () => {
+  type Line = { speaker: string; text: string; heardFrom: string };
+  const figure = (name: string, wearing = "plain clothes") => ({ name, wearing, doing: "waiting" });
+  const strip = (figures: object[], dialogue: Line[] = []) => ({ moment: "a moment", setting: "a yard", figures, dialogue });
+  const line = (speaker: string, text: string, heardFrom = "") => ({ speaker, text, heardFrom });
+  const quiet = strip([figure("Ann")]);
+  const comic = (first: object[], language = "en") => JSON.stringify({ title: "T", language, visualIdentity: "ink", outline: "steps",
+    cast: ["Ann", "Bob", "Cat"].map(name => ({ name, look: `${name} look`, role: "" })), cover: quiet, strips: [...first, ...Array(6 - first.length).fill(quiet)] });
+  const prompts = snapshotPrompts({ ...parsePromptRegistry(registry), pipeline: { ...parsePromptRegistry(registry).pipeline as object, comicLayout: "LAYOUT" } }, "comicBook", fixture("comicBook").mood);
+
+  it("puts the first speaker on the leading side and draws the characters to match", () => {
+    const first = strip([figure("Ann"), figure("Bob")], [line("bob", "Hello,"), line("Ann", "Hi!")]);
+    const { scenes: [page] } = parsePlan(comic([first]), "comicBook");
+    expect(page.lettering).toEqual([{ panel: 1, side: "left", speaker: "Bob", text: "Hello.", at: 0.25 }, { panel: 1, side: "right", speaker: "Ann", text: "Hi!", at: 0.75 }]);
+    expect(page.visual.indexOf("- Bob, wearing")).toBeLessThan(page.visual.indexOf("- Ann, wearing"));
+    expect(page.heads).toEqual([[0.25, 0.75], [0.5], [0.5]]);
+    expect(parsePlan(comic([first], "ar"), "comicBook").scenes[0].lettering!.map(({ side }) => side)).toEqual(["right", "left"]);
+  });
+
+  it("keeps an unseen speaker out of the image prompt and marks where the voice comes from", () => {
+    const plan = parsePlan(comic([strip([figure("Ann")], [line("Bob", "Help!", "a closed door")]), strip([figure("Ann")], [line("Bob", "Over here!")])]), "comicBook");
+    expect(plan.scenes[0].lettering).toMatchObject([{ side: "right", at: 0.9, voice: "hidden" }, { side: "right", voice: "outside" }]);
+    expect(plan.scenes[0].lettering![1]).not.toHaveProperty("at");
+    expect(plan.scenes[0].visual).toContain("On the right side: a closed door.");
+    const { payload } = submission("comicBook", "page-1", { registry: prompts, story: "" }, plan, "data:sheet");
+    expect(payload.prompt).not.toContain("Bob");
+    expect(payload.prompt).toContain("Ann look");
+  });
+
+  it("aims every balloon at its speaker's planned head, or at whoever holds the thing a voice comes from", () => {
+    const { scenes: [page] } = parsePlan(comic([
+      strip([figure("Ann"), figure("Bob"), figure("Cat")], [line("Bob", "Me!")]),
+      strip([figure("Ann")], [line("Bob", "Hello?", "the radio in Ann's hand"), line("Ann", "Yes?")]),
+      strip([figure("Ann")], [line("Ann", "Alone.")])]), "comicBook");
+    expect(page.lettering!.map(({ at }) => at)).toEqual([page.heads![0][0], page.heads![1][0], page.heads![1][0], page.heads![2][0]].map(at => Math.round(at * 100) / 100));
+  });
+
+  it("treats a speaker who is in the picture as visible, wherever the plan says the voice comes from", () => {
+    const { scenes: [page] } = parsePlan(comic([strip([figure("Ann"), figure("Bob")], [line("ann", "Over here!", "outside the window"), line("Cat", "Coming!")])]), "comicBook");
+    expect(page.lettering![0]).toEqual({ panel: 1, side: "left", speaker: "Ann", text: "Over here!", at: 0.25 });
+    expect(page.lettering![1]).toEqual({ panel: 1, side: "right", speaker: "Cat", text: "Coming!", voice: "outside" });
+  });
+
+  it("tells the viewer where a balloon points and how the voice is heard, but not who speaks", async () => {
+    const { getStoryPages } = await import("./pages");
+    const plan = parsePlan(comic([strip([figure("Ann")], [line("Bob", "Help!", "a closed door")]), strip([figure("Ann")], [line("Bob", "Hey!")]), strip([figure("Ann")], [line("Ann", "Hm.")])]), "comicBook");
+    const env = { DB: { prepare: () => ({ bind: () => ({ first: async () => ({ format: "comicBook" }) }) }) }, STORIES: { get: async () => ({ text: async () => JSON.stringify(plan) }) } };
+    expect((await getStoryPages(env as unknown as StoryBindings, "owner", "id"))!.pages[1]).toEqual({ kind: "comic", balloons: [
+      { panel: 1, side: "right", text: "Help!", at: 0.9, hidden: true }, { panel: 2, side: "right", text: "Hey!", outside: true }, { panel: 3, side: "left", text: "Hm.", at: 0.33 }] });
+  });
+
+  it("draws a repeated character once, with the clothes of that picture", () => {
+    const { scenes: [page] } = parsePlan(comic([strip([figure("Ann", "a coat"), figure("ann", "a hat")])]), "comicBook");
+    expect(page.visual).toContain("Exactly 1 character, from left to right, each drawn once:\n- Ann, wearing a coat: waiting");
+    expect(page.visual).not.toContain("a hat");
+    expect(() => parsePlan(comic([strip([figure("Zed")])]), "comicBook")).toThrow("Unknown figure");
+    expect(() => parsePlan(comic([strip([], ["Ann", "Bob", "Cat"].map(name => line(name, "Hey")))]), "comicBook")).toThrow("Invalid dialogue");
+  });
+
+  it("stores a plan that parses again unchanged", () => {
+    const stored = JSON.stringify(parsePlan(comic([strip([figure("Ann")], [line("Ann", "Hi!")])]), "comicBook"));
+    expect(JSON.stringify(parsePlan(stored, "comicBook"))).toBe(stored);
+  });
+
+  it("sends the layout guide with comic pages only when the prompt snapshot explains it", async () => {
+    const plan = parsePlan(comic([]), "comicBook");
+    const urls = (stage: string, snapshot = prompts, of = plan) => (submission("comicBook", stage, { registry: snapshot, story: "" }, of, "data:sheet").payload as { image_urls: string[] }).image_urls;
+    expect(urls("cover")).toEqual(["data:sheet"]);
+    expect(urls("page-1", { ...prompts, directives: { ...prompts.directives, comicLayout: "" } })).toEqual(["data:sheet"]);
+    expect(urls("page-1", prompts, parsePlan(JSON.stringify(direction("comicBook")), "comicBook"))).toEqual(["data:sheet"]);
+    const [, guide] = urls("page-1");
+    const png = Buffer.from(guide.split(",")[1], "base64");
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([512, 768]);
+    const idat = png.indexOf("IDAT");
+    const pixels = inflateSync(png.subarray(idat + 4, idat + 4 + png.readUInt32BE(idat - 4)));
+    const pixel = (x: number, y: number) => pixels[y * 129 + 1 + (x >> 2)] >> (6 - 2 * (x & 3)) & 3;
+    expect([pixel(256, 2), pixel(20, 20), pixel(256, 148), pixel(256, 256), pixel(256, 660)]).toEqual([1, 0, 2, 1, 2]);
+  });
+
+  it("keeps speaker line breaks in a children's page", () => {
+    const page = { ...quiet, text: "One. \n\n “Two.”" };
+    const plan = parsePlan(JSON.stringify({ title: "T", language: "en", visualIdentity: "ink", cast: [{ name: "Ann", look: "girl", role: "" }], cover: quiet, pages: Array(4).fill(page) }), "childrensBook");
+    expect(plan.scenes[0]).toMatchObject({ text: "One.\n“Two.”", figures: ["Ann"] });
+  });
+});
+
 describe("strict plan schema", () => {
   type Schema = { type: string; properties?: Record<string, Schema>; required?: string[]; additionalProperties?: boolean; items?: Schema; enum?: unknown[]; minItems?: number; maxItems?: number };
   /** The smallest value the schema allows. */
@@ -484,24 +583,33 @@ describe("strict plan schema", () => {
     }
     if (schema.items) strict(schema.items);
   };
-  for (const format of formats) it(`sends a strict ${format} schema that parsePlan accepts`, () => {
+  for (const [format, shots] of [["comicBook"], ["childrensBook"], ["motionStory", 4], ["motionStory", 6]] as [StoryFormat, number?][]) it(`sends a strict ${format} schema${shots ? ` for ${shots} shots` : ""} that parsePlan accepts`, () => {
     const { mood } = fixture(format);
-    const { endpoint, payload } = submission(format, "plan", { registry: snapshotPrompts(parsePromptRegistry(registry), format, mood), story: "story" });
+    const prompts = snapshotPrompts(parsePromptRegistry(shots === 6 ? sixShots : registry), format, mood);
+    const [field, count] = { comicBook: ["strips", 6], childrensBook: ["pages", 4], motionStory: ["shots", shots] }[format] as [string, number];
+    const { endpoint, payload } = submission(format, "plan", { registry: prompts, story: "story" });
     expect(endpoint).toBe("openrouter/router/openai/v1/chat/completions");
-    expect(payload).toMatchObject({ model: "openai/gpt-5.4-mini", provider: { require_parameters: true },
-      response_format: { type: "json_schema", json_schema: { strict: true, schema: planSchema(format) } } });
+    expect(payload).toMatchObject({ model: "anthropic/claude-sonnet-5.6", reasoning: { effort: "medium" }, provider: { require_parameters: true },
+      response_format: { type: "json_schema", json_schema: { strict: true, schema: planSchema(format, count) } } });
     expect(payload).not.toHaveProperty("prompt");
-    const schema = planSchema(format) as Schema;
+    const schema = planSchema(format, count) as Schema;
     strict(schema);
-    const scene = schema.properties!.scenes.items!;
-    expect(Object.keys(scene.properties!)).toEqual(["visual", ...({ comicBook: ["lettering"], childrensBook: ["text"], motionStory: [] }[format])]);
-    const plan = sample(schema) as { scenes: { lettering?: unknown[] }[] };
-    if (format === "comicBook") {
-      const balloon = scene.properties!.lettering.items!;
-      expect(balloon.properties).toMatchObject({ panel: { enum: [1, 2, 3] }, side: { enum: ["left", "right"] } });
-      plan.scenes[0].lettering = [sample(balloon)];
+    expect(schema.properties![field]).toMatchObject({ minItems: count, maxItems: count });
+    const plan = sample(schema) as Record<string, unknown[]>;
+    expect(parsePlan(JSON.stringify(plan), format, shots).scenes).toHaveLength(format === "comicBook" ? 2 : count);
+    // Not every provider enforces the array length.
+    for (const wrong of [plan[field].slice(1), [...plan[field], plan[field][0]]]) {
+      expect(() => parsePlan(JSON.stringify({ ...plan, [field]: wrong }), format, shots)).toThrow("Invalid picture count");
     }
-    expect(() => parsePlan(JSON.stringify(plan), format)).not.toThrow();
+    if (!shots) return;
+    // A new plan must match its snapshot, while a stored one is read as it is.
+    const stored = JSON.stringify(parsePlan(JSON.stringify(plan), format, shots));
+    expect(parsePlan(stored, format).scenes).toHaveLength(shots);
+    expect(() => parsePlan(JSON.stringify(plan), format, 10 - shots)).toThrow("Invalid picture count");
+    expect(() => parsePlan(stored, format, 10 - shots)).toThrow("Invalid story plan");
+    const { prompt } = submission(format, "storyboard", { registry: prompts, story: "" }, parsePlan(stored, format)).payload as { prompt: string };
+    expect(prompt.includes("SIX CELLS")).toBe(shots === 6);
+    expect(prompt.includes("Middle right: ")).toBe(shots === 6);
   });
 
   it("reads plan text from both endpoints' results", () => {
@@ -637,6 +745,16 @@ describe("plan regeneration", () => {
       [3, false, "TypeError", "unexpected_error", undefined],
     ]);
     expect(JSON.stringify(logs)).not.toContain(secret);
+  }, 20_000);
+
+  it("reads a plan that was submitted with an earlier model instead of paying for a new one", async () => {
+    results = [good()];
+    await test.env.STORIES.put(storyKey(id, "plan-request"), "req-1");
+    await runs(2);
+    expect(posts.filter(post => post.url.startsWith("/openrouter/"))).toHaveLength(0);
+    expect(resultReads(1)).toBe(1);
+    expect((await status())?.stage).toBe(1);
+    expect(await test.env.STORIES.head(storyKey(id, "plan"))).not.toBeNull();
   }, 20_000);
 
   it("submits once when the job write fails after the rejection and deliveries are duplicated", async () => {

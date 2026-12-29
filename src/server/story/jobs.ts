@@ -3,7 +3,7 @@ import { falDailyLimit, reserveFalSubmission } from "../generation/quota";
 import type { StoryFormat } from "../../shared/story";
 import type { GenerationCostEnv } from "../credits/config";
 import { errorFields, logFailure, logMilestone, StoryError } from "./log";
-import { parsePlan, planOutcome, planOutput, stages, submission, usesReference, type StoryInput } from "./pipeline";
+import { parsePlan, pictureCount, planOutcome, planOutput, stages, submission, usesReference, type StoryInput } from "./pipeline";
 
 export type StoryMessage = { id: string; kind: "story" };
 export type StoryBindings = GenerationCostEnv & {
@@ -115,6 +115,7 @@ export async function processStory(env: StoryBindings, id: string) {
       const stage = group[0];
       const data = new FormData();
       data.set("format", job.format);
+      if (job.format === "motionStory") data.set("shots", String(plan?.scenes.length ?? 4));
       const names = stage === "split" ? ["storyboard"] : job.format === "comicBook" ? ["plan", "cover", "page-1", "page-2"]
         : job.format === "childrensBook" ? ["plan", "cover", "split"] : ["split", "music"];
       let bytes = 0;
@@ -208,7 +209,7 @@ export async function processStory(env: StoryBindings, id: string) {
       const result = JSON.parse(await (await bounded(await fal(resultUrl), "Fal result", 524_288)).text());
       if (name === "plan") {
         let accepted: string;
-        try { accepted = JSON.stringify(parsePlan(planOutput(result), job.format)); }
+        try { accepted = JSON.stringify(parsePlan(planOutput(result), job.format, job.format === "motionStory" ? pictureCount(job.format, input.registry) : undefined)); }
         catch (error) {
           const generation = planAttempts.indexOf(task) + 1;
           const regenerate = generation < planAttempts.length;

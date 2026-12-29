@@ -19,7 +19,7 @@ const steps = ["Theme", "Mood", "Story", "Photo", "Result"] as const;
 const formats = {
   comicBook: { art: "comic", detail: "A cover and two comic pages" },
   childrensBook: { art: "book", detail: "A cover and four illustrated pages" },
-  motionStory: { art: "motion", detail: "A 16-second film with music" },
+  motionStory: { art: "motion", detail: "A 12-second film with music" },
 };
 const moodArtwork: Record<string, string> = { "newsprint-pop": "comic", "garden-watercolor": "book", "fluid-vector": "motion" };
 const stepIds = [undefined, "theme", "mood", "story", "photo", "result"] as const;

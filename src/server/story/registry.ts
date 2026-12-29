@@ -23,7 +23,7 @@ export function snapshotPrompts(values: Record<string, unknown>, format: string,
     templates: Object.fromEntries(templates.map(key => [key, values[key]])) as PromptSnapshot["templates"],
     style,
     directives: Object.fromEntries(directiveKeys.map(key => [key, pipeline[key]])
-      .concat(typeof pipeline.photo === "string" ? [["photo", pipeline.photo]] : [])) as PromptSnapshot["directives"],
+      .concat(["photo", "comicLayout", "motionShots", "motionBoard"].filter(key => typeof pipeline[key] === "string").map(key => [key, pipeline[key]]))) as PromptSnapshot["directives"],
   };
 }
 

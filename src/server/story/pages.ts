@@ -3,7 +3,7 @@ import { storyKey, type StoryBindings } from "./jobs";
 import { errorFields, logFailure } from "./log";
 import type { Plan } from "./pipeline";
 
-export type StoryPage = { kind: "cover" } | { kind: "comic"; balloons: { panel: number; side: "left" | "right"; text: string }[] } | { kind: "book"; text: string };
+export type StoryPage = { kind: "cover" } | { kind: "comic"; balloons: { panel: number; side: "left" | "right"; text: string; at?: number; hidden?: true; outside?: true }[] } | { kind: "book"; text: string };
 export type StoryManifest = { format: StoryFormat; title: string; language: string; pages: StoryPage[] };
 
 const bookFormats = ["comicBook", "childrensBook"];
@@ -21,7 +21,7 @@ export async function getStoryPages(env: StoryBindings, user: string, id: string
   if (!file) return void logFailure("story_artifact_missing", { jobId: id, artifact: "plan" });
   const plan = JSON.parse(await file.text()) as Plan;
   const pages: StoryPage[] = [{ kind: "cover" }, ...plan.scenes.map((scene): StoryPage => format === "comicBook"
-    ? { kind: "comic", balloons: (scene.lettering ?? []).map(({ panel, side, text }) => ({ panel, side: side === "right" ? "right" : "left", text })) }
+    ? { kind: "comic", balloons: (scene.lettering ?? []).map(({ panel, side, text, at, voice }) => ({ panel, side: side === "right" ? "right" : "left", text, ...(typeof at === "number" ? { at } : {}), ...(voice ? { [voice]: true } : {}) })) }
     : { kind: "book", text: String(scene.text ?? "") })];
   return { format, title: String(plan.title), language: String(plan.language), pages };
 }
