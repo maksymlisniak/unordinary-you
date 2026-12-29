@@ -1,6 +1,6 @@
 import { portraitPromptFixture } from "../../../test/portrait-prompts";
 import { testImagesBinding } from "../../../test/images";
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import { eq } from "drizzle-orm";
 import { useTestDatabase } from "../../../test/database";
 import { getDb } from "../db/db";
@@ -38,9 +38,15 @@ describe("portrait generation", () => {
     const { env, objects } = environment();
     const id = await portraitLifecycle(env).create({ userId: "user", idempotencyKey: "two", styleId: 1, image: new Uint8Array([1]).buffer, contentType: "image/png" });
     let submissions = 0;
-    const provider: Providers["image"] = { async submit() { submissions++; throw new Error("unexpected"); }, async result() { return { state: "pending" }; } };
-    await portraitLifecycle(env).process(id, provider);
-    await portraitLifecycle(env).process(id, provider);
+    const provider: Providers["image"] = { async submit() { submissions++; throw new Error("SECRET prompt text"); }, async result() { return { state: "pending" }; } };
+    const errors = spyOn(console, "error").mockImplementation(() => undefined);
+    let logged: unknown[];
+    try {
+      await portraitLifecycle(env).process(id, provider);
+      await portraitLifecycle(env).process(id, provider);
+      logged = errors.mock.calls.map(([entry]) => entry);
+    } finally { errors.mockRestore(); }
+    expect(logged).toEqual([{ event: "generation_submission_failed", generationId: id, stage: "submission", outcome: "uncertain", errorCode: "unexpected_error" }]);
     const row = await getDb(testDb.database).select().from(portraitGenerations).where(eq(portraitGenerations.id, id)).get();
     expect(row?.status).toBe("unknown"); expect(objects.size).toBe(0); expect(submissions).toBe(1);
   });

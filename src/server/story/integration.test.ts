@@ -1078,6 +1078,39 @@ describe("plan regeneration", () => {
     expect(logs).toEqual([]);
   }, 20_000);
 
+  it("lists nothing and opens nothing when no database is bound, and logs only the list", async () => {
+    const request = (path: string) => test.routes.request(`/api/stories${path}`, {}, { ...test.env, DB: undefined });
+    const list = await request("");
+    expect([list.status, await list.json()]).toEqual([200, { jobs: [], nextCursor: null }]);
+    expect(logs.splice(0)).toEqual([{ event: "story_list_unavailable", errorCode: "not_configured" }]);
+    for (const view of ["file", "pages", "pages/0", "thumbnail"]) expect([view, (await request(`/${id}/${view}`)).status]).toEqual([view, 404]);
+    expect(logs).toEqual([]);
+  }, 20_000);
+
+  it("does not open an unfinished story because its owner has a finished one", async () => {
+    await test.env.DB.prepare(`INSERT INTO story_jobs (id,user_id,format,mood,status,stage,attempts,due_at,created_at)
+      VALUES ('finished','owner','comicBook','newsprint-pop','ready',4,0,0,0)`).run();
+    for (const story of ["finished", id]) {
+      await test.env.STORIES.put(storyKey(story, "plan"), JSON.stringify(direction("comicBook")));
+      for (const artifact of ["cover", "export"]) await test.env.STORIES.put(storyKey(story, artifact), png(1));
+    }
+    for (const view of ["file", "pages", "pages/0", "thumbnail"]) {
+      const open = async (story: string) => (await test.routes.request(`/api/stories/${story}/${view}`, {}, test.env)).status;
+      expect([view, await open("finished"), await open(id)]).toEqual([view, 200, 404]);
+    }
+  }, 20_000);
+
+  it("keeps the user ID out of the log when the database fails while reading stories", async () => {
+    await test.env.DB.prepare("ALTER TABLE story_jobs RENAME TO unavailable").run();
+    const user = "user_private";
+    for (const path of ["", `/${id}/file`, `/${id}/pages`, `/${id}/thumbnail`]) {
+      const { status } = await test.routes.request(`/api/stories${path}`, { headers: { "X-Test-User": user } }, test.env);
+      expect([path, status]).toEqual([path, ["", `/${id}/file`].includes(path) ? 500 : 404]);
+      expect(logs).toHaveLength(1);
+      expect(Bun.inspect(logs.pop())).not.toContain(user);
+    }
+  }, 20_000);
+
   it("defers a regeneration that reaches the daily limit and resumes it later", async () => {
     results = [malformed, good()];
     test.env.FAL_DAILY_LIMIT = "1";
@@ -1256,6 +1289,21 @@ describe("provider answers and worker leases", () => {
     expect(calls.filter(call => call.method === "GET").map(call => call.url)).toEqual(["https://queue.fal.run/openrouter/router/requests/first/status"]);
   }, 20_000);
 
+  it("keeps the first saved plan when a worker that lost its lease reads another one", async () => {
+    const finished = (title: string) => (call: Call) => call.method === "POST" ? undefined : call.url.endsWith("/status") ? Response.json({ status: "COMPLETED" })
+      : Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ ...direction("comicBook"), title }) } }] });
+    await run();
+    const stale = await stopAt("GET", () => { answer = finished("Late plan"); return Response.json({ status: "COMPLETED" }); });
+    answer = finished("First plan");
+    await run();
+    const title = async () => JSON.parse(await (await test.env.STORIES.get(storyKey(id, "plan")))!.text()).title;
+    expect(await title()).toBe("First plan");
+    await stale.finish();
+    expect(calls.filter(call => call.url.endsWith("/requests/request-1"))).toHaveLength(2); // both read a plan
+    expect(await title()).toBe("First plan");
+    expect(await test.status(id)).toMatchObject({ stage: 1, status: "pending" });
+  }, 20_000);
+
   it("fails a story without a request when paid generation is switched off", async () => {
     test.env.FAL_DAILY_LIMIT = "0";
     await run();
@@ -1288,6 +1336,25 @@ describe("provider answers and worker leases", () => {
       : new Response("image");
   }
   const reference = async () => (await test.env.STORIES.get(storyKey(id, "reference")))?.text();
+
+  it("keeps the first saved image when a worker that lost its lease downloads another one", async () => {
+    const offer = async (image: string) => {
+      await offerImage("https://v3.fal.media/files/image.png");
+      const offered = answer!;
+      answer = call => call.url.startsWith("https://v3.fal.media/") ? new Response(image) : offered(call);
+    };
+    await offer("first image");
+    await run();
+    const late = answer;
+    const stale = await stopAt("GET", () => { answer = call => call.url.startsWith("https://v3.fal.media/") ? new Response("late image") : late!(call); return Response.json({ status: "COMPLETED" }); });
+    answer = late;
+    await run();
+    expect(await reference()).toBe("first image");
+    await stale.finish();
+    expect(calls.filter(call => call.url.startsWith("https://v3.fal.media/"))).toHaveLength(2); // both downloaded an image
+    expect(await reference()).toBe("first image");
+    expect(await test.status(id)).toMatchObject({ stage: 2, status: "pending" });
+  }, 20_000);
 
   it("downloads media only from the provider's own storage, over HTTPS", async () => {
     const trusted = "https://storage.googleapis.com/falserverless/a.png";
@@ -1383,6 +1450,21 @@ describe("provider answers and worker leases", () => {
       time = Date.UTC(2027, 0, 16);
       await processStory(test.env, id); // due without any help
       expect(posts()).toBe(1);
+    });
+
+    it("counts a submission towards the day its run began, also when the run passes UTC midnight", async () => {
+      time = Date.UTC(2027, 0, 15, 23, 59, 59);
+      const slow = new Proxy(test.env.STORIES, { get(bucket, name) {
+        const value = Reflect.get(bucket, name);
+        if (typeof value !== "function") return value;
+        if (name !== "get") return value.bind(bucket);
+        return async (key: string) => { time = Date.UTC(2027, 0, 16, 0, 0, 1); return bucket.get(key); };
+      } });
+      await test.expedite(id);
+      await processStory({ ...test.env, STORIES: slow }, id);
+      expect(new Date(time).toISOString()).toStartWith("2027-01-16");
+      expect(posts()).toBe(1);
+      expect((await test.env.DB.prepare("SELECT day, submissions FROM fal_daily_usage").all()).results).toEqual([{ day: "2027-01-15", submissions: 1 }]);
     });
 
     it("keeps checking a running request when the daily limit stops the other tasks of its stage", async () => {

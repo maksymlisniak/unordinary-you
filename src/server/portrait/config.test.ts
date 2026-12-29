@@ -11,4 +11,7 @@ describe("portrait model configuration", () => {
     expect(width / height).toBe(3 / 4);
     expect(width % 16 + height % 16).toBe(0);
   });
+  it("prepares the photo as a JPEG of at most 1024 by 1024", () => {
+    expect(selectedPortraitModel().inputImage).toEqual({ format: "image/jpeg", maxWidth: 1024, maxHeight: 1024, quality: 82 });
+  });
 });

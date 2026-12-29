@@ -756,9 +756,17 @@ describe("generation integration", () => {
       let submits = 0;
       const provider: Providers["image"] = { async submit() { submits++; return accepted("req-1"); }, async result() { return completed([1, 2]); } };
       await lifecycle.process(id, provider, testWatermark);
-      await expect(lifecycle.process(id, provider, async () => { throw new Error("images unavailable"); })).rejects.toThrow("images unavailable");
+      const errors = spyOn(console, "error").mockImplementation(() => undefined);
+      let logged: unknown[];
+      try {
+        await expect(lifecycle.process(id, provider, async () => { throw new Error("images unavailable"); })).rejects.toThrow("images unavailable");
+        logged = errors.mock.calls.map(([entry]) => entry);
+      } finally { errors.mockRestore(); }
+      // A fixed code, never the error's own message, which can quote private text.
+      expect(logged).toEqual([{ event: "generation_processing_error", generationId: id, stage: "watermark", errorCode: "watermark_error", errorType: "Error" }]);
       let row = await getDb(db).select().from(portraitGenerations).where(eq(portraitGenerations.id, id)).get();
       expect(row?.status).toBe("processing");
+      expect(row?.errorCode).toBe("watermark_error");
       expect(row?.outputKey).toBeNull();
       expect(row?.watermarkedKey).toBeNull();
       expect((await bucket.list({ prefix: `output/${id}/` })).objects).toHaveLength(0);
@@ -768,6 +776,20 @@ describe("generation integration", () => {
       expect(await bucket.get(row!.outputKey!)).not.toBeNull();
       expect(await bucket.get(row!.watermarkedKey!)).not.toBeNull();
       expect(submits).toBe(1);
+    } finally { await mf.dispose(); }
+  });
+
+  it("stores the original with the content type the provider sent", async () => {
+    const { mf, db, bucket, env } = await setup();
+    try {
+      const lifecycle = portraitLifecycle(env);
+      const id = await lifecycle.create({ userId: "user", idempotencyKey: "content-type", styleId: 1, image: testImage, contentType: "image/jpeg" });
+      const provider: Providers["image"] = { async submit() { return accepted("req-1"); }, async result() { return { state: "completed", value: { data: new Uint8Array([1]).buffer, contentType: "image/png" } }; } };
+      await lifecycle.process(id, provider, testWatermark);
+      await lifecycle.process(id, provider, testWatermark);
+      const row = await getDb(db).select().from(portraitGenerations).where(eq(portraitGenerations.id, id)).get();
+      expect((await bucket.head(row!.outputKey!))?.httpMetadata?.contentType).toBe("image/png");
+      expect((await bucket.head(row!.watermarkedKey!))?.httpMetadata?.contentType).toBe("image/webp");
     } finally { await mf.dispose(); }
   });
 

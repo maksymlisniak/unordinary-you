@@ -107,4 +107,18 @@ describe("library pagination", () => {
       expect((await get("/api/stories?limit=0")).response.status).toBe(400);
     } finally { await mf.dispose(); }
   });
+
+  it("pages stories by time before ID and only the owner's, whether or not the index gives the order", async () => {
+    const { mf, db, get } = await setup();
+    try {
+      const insert = (id: string, user: string, createdAt: number) => db.prepare("INSERT INTO story_jobs (id,user_id,format,mood,status,stage,attempts,due_at,created_at) VALUES (?,?,'comicBook','m','ready',0,0,0,?)")
+        .bind(id, user, createdAt).run();
+      // The newest story has a low ID, and a stranger's story shares the timestamp of a page boundary.
+      for (const [id, user, at] of [["b", "owner", 30], ["c", "owner", 20], ["d", "owner", 20], ["e", "owner", 10], ["a", "stranger", 20]] as const) await insert(id, user, at);
+      const expected = { ids: ["b", "d", "c", "e"], pages: 4 };
+      expect(await walk(get, "/api/stories", "jobs", 1)).toEqual(expected);
+      await db.prepare("DROP INDEX story_jobs_owner_created_idx").run();
+      expect(await walk(get, "/api/stories", "jobs", 1)).toEqual(expected);
+    } finally { await mf.dispose(); }
+  });
 });

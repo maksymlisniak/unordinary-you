@@ -242,8 +242,10 @@ There is no cover; the plan's `music` field replaces it.
 and task. Start with `story_failed` or `story_unknown` and its `reason`, then
 follow the job ID back. `story_plan_rejected` with `finishReason: length` means a
 truncated answer. `story_unknown` means the submission's outcome is uncertain, so
-it is not resent; the `story_submission_failed` event before it has the provider
-module's code. `story_provider_request_error` means a completed AI request reported
+it is not resent. With reason `submission_outcome_unknown`, the
+`story_submission_failed` event before it has the provider module's code. With
+reason `submission_receipt_missing` there may be no such event: the Worker
+stopped before it saved the outcome. `story_provider_request_error` means a completed AI request reported
 an error, and its `providerErrorType` is fal's machine code. Only our own error codes
 and that machine code are logged, because native messages can quote private text.
 
