@@ -69,7 +69,7 @@ Both creation flows use the same scheme: the format or style is chosen on the la
 
 | Path | Shows |
 | --- | --- |
-| `/` | Landing: story format cards and the portrait style easels (`/#portrait`) |
+| `/` | Landing: story format cards and the portrait style cards (`/#portrait`) |
 | `/examples` | Two finished stories of each type, to read and watch without signing in; static files in `public/examples/<slug>/`, listed in `src/client/lib/example-stories.ts` |
 | `/story?format=<format>&step=<theme\|mood\|story\|photo>` | Story steps; `format` is `comicBook`, `childrensBook` or `motionStory`; without `step`, the theme step |
 | `/story?format=<format>&step=result&result=<id>` | A story's progress or finished result |

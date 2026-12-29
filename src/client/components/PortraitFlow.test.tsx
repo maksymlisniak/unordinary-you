@@ -156,13 +156,18 @@ describe("portrait flow", () => {
 });
 
 describe("landing portrait section", () => {
-  it("chooses the style on the landing page: each easel opens the Photo step, without a separate call to action", () => {
+  it("chooses the style on the landing page: each card opens the Photo step, without a separate call to action", () => {
     window.history.replaceState(null, "", "/");
     const view = dom.render(<StoryWorkspace getToken={getToken} restoreDraft={false} requestSignIn={signIn} />);
-    const section = view.getByRole("region", { name: "Or turn your photo into a portrait" });
+    const section = view.getByRole("region", { name: /^Create your portrait/ });
     expect(section.id).toBe("portrait");
     const links = dom.within(section).getAllByRole("link").map(link => link.getAttribute("href"));
     expect(links).toEqual(portraitStyles.map(style => `/portrait?style=${style.slug}&step=photo`));
-    for (const style of portraitStyles) expect(dom.within(section).getByText(style.name)).toBeDefined();
+    for (const style of portraitStyles) {
+      const card = dom.within(section).getByRole("link", { name: `Create a ${style.name} portrait` });
+      expect(card.className).toBe("landing-card");
+      expect(dom.within(card).getByText(style.name)).toBeDefined();
+      expect(dom.document.getElementById(card.getAttribute("aria-describedby")!)?.textContent).toBe(style.detail);
+    }
   });
 });

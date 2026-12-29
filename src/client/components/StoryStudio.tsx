@@ -10,6 +10,7 @@ import { StoryViewer } from "./StoryViewer";
 import { SiteHeader } from "./SiteHeader";
 import { FlowProgress } from "./FlowProgress";
 import { LandingCard } from "./LandingCard";
+import { LandingSection } from "./LandingSection";
 import { PortraitTeaser } from "./PortraitTeaser";
 import { storyActive, type StoryJob } from "./CreationsLibrary";
 
@@ -246,17 +247,13 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
       : <div className="studio-toolbar" />}
 
     {initial.library ? null : <>
-      {step === 0 && <section className="studio-enter">
-        <div className="studio-intro">
-          <h1 tabIndex={-1} ref={heading}>Visualize your story<span>.</span></h1>
-          <p>Choose how you’d like to tell it.</p>
-        </div>
-        <ul className="landing-cards">
+      {step === 0 && <div className="landing studio-enter">
+        <LandingSection id="story" level={1} title="Visualize your story" intro="Choose how you’d like to tell it." headingRef={heading}>
           {(Object.keys(formats) as StoryFormat[]).map(key => <li key={key}><LandingCard title={storyFormats[key].label} detail={formats[key].detail} onSelect={() => selectFormat(key)}
             picture={<img src={`/images/story/${formats[key].art}.webp`} alt="" style={{ objectPosition: formats[key].crop }} />} /></li>)}
-        </ul>
+        </LandingSection>
         <PortraitTeaser />
-      </section>}
+      </div>}
 
       {step === 1 && config && <form className="studio-narrow studio-enter" onSubmit={event => { event.preventDefault(); if (themeValid) go(2); }}>
         <h2 tabIndex={-1} ref={heading}>What’s the theme?</h2>

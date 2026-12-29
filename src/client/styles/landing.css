@@ -1,3 +1,10 @@
+/* The landing page: two equal sections, one heading pattern, one grid and one card. */
+.landing { padding-top: clamp(.5rem, 2.5vw, 2rem); }
+.landing-section { scroll-margin-top: 1.5rem; }
+.landing-section + .landing-section { margin-top: clamp(3.25rem, 7vw, 5.5rem); }
+.story-studio .landing-title { margin: 0; font-family: "Bricolage Grotesque", sans-serif; font-size: clamp(2.1rem, 6vw, 4.75rem); font-weight: 800; line-height: 1; letter-spacing: -.035em; }
+.landing-title span { color: var(--studio-accent); }
+.landing-intro { margin: .75rem 0 clamp(1.25rem, 3vw, 2rem); color: var(--studio-muted); font-size: clamp(1rem, 2vw, 1.2rem); }
 /* Cards. One column (below 20em), rows with the picture on the left (20em to 48em), three columns (from 48em).
    The picture area has one fixed ratio per layout and its content is out of flow, so neither a picture nor a wrapped title can change it. */
 .landing-cards { display: grid; grid-auto-rows: 1fr; gap: .75rem; }
