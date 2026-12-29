@@ -3,7 +3,7 @@ export const DEFAULT_GENERATION_CREDIT_COSTS = {
   portrait: 1,
   comicBook: 5,
   childrensBook: 4,
-  motionStory: 6,
+  motionStory: 4,
 } as const;
 
 export type GenerationCostEnv = {

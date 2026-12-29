@@ -165,7 +165,7 @@ describe("story pipeline", () => {
       const responses = await Promise.all(requests.map(post));
       expect(responses.map(response => response.status).sort()).toEqual([202, 409, 409]);
       const winner = requests[responses.findIndex(response => response.status === 202)]!;
-      const cost = winner.format === "motionStory" ? 6 : 5;
+      const cost = winner.format === "motionStory" ? 4 : 5;
       expect((await post(winner)).status).toBe(202);
       expect(await (await list()).json()).toMatchObject({ jobs: [{ id: winner.id }] });
       expect(await credits(env.DB).balance("owner")).toMatchObject({ available: 10 - cost, reserved: cost, spent: 0 });
@@ -207,10 +207,10 @@ describe("story pipeline", () => {
   it("leaves no story or partial reservation when its cost exceeds the balance", async () => {
     const { mf, env, post, list } = await setup();
     try {
-      env.MONTHLY_CREDITS = "5";
+      env.MONTHLY_CREDITS = "3";
       expect((await post(fixture("motionStory"))).status).toBe(402);
       expect(await (await list()).json()).toMatchObject({ jobs: [] });
-      expect(await credits(env.DB).balance("owner")).toMatchObject({ available: 5, reserved: 0, spent: 0 });
+      expect(await credits(env.DB).balance("owner")).toMatchObject({ available: 3, reserved: 0, spent: 0 });
     } finally { await mf.dispose(); }
   });
 
@@ -289,7 +289,7 @@ describe("story pipeline", () => {
       await env.STORIES.delete(registryKey);
       expect((await test.post(input)).status).toBe(202);
       expect((await test.post(fixture(format))).status).toBe(409);
-      const cost = { comicBook: 5, childrensBook: 4, motionStory: 6 }[format];
+      const cost = { comicBook: 5, childrensBook: 4, motionStory: 4 }[format];
       expect(await credits(env.DB).balance("owner")).toMatchObject({ reserved: cost, spent: 0 });
       Object.assign(env, { COMIC_BOOK_CREDITS: "1", CHILDRENS_BOOK_CREDITS: "1", MOTION_STORY_CREDITS: "1" });
       for (let attempt = 0; attempt < 30 && (await test.status(id))?.status !== "ready"; attempt++) {
@@ -498,6 +498,12 @@ describe("planned pictures", () => {
     expect(page.visual.indexOf("- Bob, wearing")).toBeLessThan(page.visual.indexOf("- Ann, wearing"));
     expect(page.heads).toEqual([[0.25, 0.75], [0.5], [0.5]]);
     expect(parsePlan(comic([first], "ar"), "comicBook").scenes[0].lettering!.map(({ side }) => side)).toEqual(["right", "left"]);
+  });
+
+  it("says which usual items a character is not wearing, and accepts plans without that field", () => {
+    const { scenes: [page] } = parsePlan(comic([strip([{ ...figure("Ann"), missing: "the usual hat, nothing on the head" }]), strip([{ ...figure("Ann"), missing: "" }])]), "comicBook");
+    expect(page.visual).toContain("- Ann, wearing plain clothes; NOT wearing the usual hat, nothing on the head: waiting");
+    expect(page.visual.match(/NOT wearing/g)).toHaveLength(1);
   });
 
   it("keeps an unseen speaker out of the image prompt and marks where the voice comes from", () => {

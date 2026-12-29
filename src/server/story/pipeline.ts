@@ -52,6 +52,8 @@ export function planSchema(format: StoryFormat, count: number) {
     setting: string("Place, background and visible props, in English"),
     figures: list(object({
       name: string("Exact name of a cast member"), wearing: string("Everything this character wears at this instant, or 'nothing' for an unclothed animal"),
+      // The reference sheet shows the usual look, so an item that came off is drawn anyway unless the picture says it is gone.
+      missing: string("Items of this character's look that are taken off, lost or given away at this instant, and what is bare instead, such as 'the usual hat, nothing on the head'; empty when none"),
       doing: string("Pose, expression, gaze and anything held"),
     }), 0, 5),
   };
@@ -96,7 +98,7 @@ export function planOutcome(result: PlanResult): { finishReason?: string; refuse
   return { finishReason: finishReasons.find(reason => reason === choice?.finish_reason) ?? "unknown", refused: Boolean(choice?.message?.refusal) };
 }
 
-type Picture = { moment?: unknown; setting?: unknown; figures?: { name?: unknown; wearing?: unknown; doing?: unknown }[] };
+type Picture = { moment?: unknown; setting?: unknown; figures?: { name?: unknown; wearing?: unknown; missing?: unknown; doing?: unknown }[] };
 type Strip = Picture & { dialogue?: { speaker?: unknown; text?: unknown; heardFrom?: unknown }[] };
 const words = (value: unknown) => typeof value === "string" ? value.trim() : "";
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -108,7 +110,7 @@ function describe(picture: Picture | undefined, cast: CastMember[], order: strin
   for (const figure of picture.figures) {
     const name = cast.find(member => sameName(words(member?.name), words(figure?.name)))?.name;
     if (!name) throw new StoryError("Unknown figure");
-    if (!figures.has(name)) figures.set(name, `${name}${words(figure.wearing) ? `, wearing ${words(figure.wearing)}` : ""}: ${words(figure.doing)}`);
+    if (!figures.has(name)) figures.set(name, `${name}${words(figure.wearing) ? `, wearing ${words(figure.wearing)}` : ""}${words(figure.missing) ? `; NOT wearing ${words(figure.missing)}` : ""}: ${words(figure.doing)}`);
   }
   const names = [...figures.keys()];
   // Speakers take their balloon's side; everyone else keeps the planned order between them.
@@ -257,7 +259,7 @@ export function submission(format: StoryFormat, stage: string, input: StoryInput
   if (stage === "plan") {
     const count = pictureCount(format, registry);
     const picture = { moment: "the one instant shown", setting: "place, background and visible props",
-      figures: [{ name: "cast name", wearing: "everything worn at this instant", doing: "pose, expression, gaze, anything held" }] };
+      figures: [{ name: "cast name", wearing: "everything worn at this instant", missing: "", doing: "pose, expression, gaze, anything held" }] };
     const times = (entry: object) => Array.from({ length: count }, (_, index) => ({ number: index + 1, ...entry }));
     const cast = [{ name: "short unique name", look: "species or kind, build, colours, clothing, distinctive features", role: "role in the story" }];
     const base = { language: "xx", title: "localized title" };
