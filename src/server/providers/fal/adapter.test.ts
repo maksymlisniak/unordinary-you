@@ -148,6 +148,7 @@ for (const type of types) describe(`outcome of a ${type} submission`, () => {
   });
   it("is uncertain after 30 seconds without an answer", async () => {
     timedOut = true;
+    answer = () => Response.json({ request_id: "abc-123" }); // only the timeout can fail this request
     expect(await submissions[type]()).toEqual({ outcome: "uncertain", code: "provider_submit_network_error" });
     expect(timeouts).toEqual([30_000]);
   });
@@ -267,6 +268,7 @@ for (const type of types) describe(`result of a ${type} request`, () => {
   });
   it("times out while polling", async () => {
     timedOut = true;
+    answer = completed(finished[type]); // only the timeout can fail this request
     expect(await failure(poll(type))).toMatchObject({ message: "provider_status_network_error" });
   });
   it("stops reading a status over 256 KiB and a result over 512 KiB", async () => {
@@ -312,7 +314,7 @@ for (const type of ["image", "audio"] as const) describe(`download of ${type} me
   const foreign = ["https://evil.example/file", "https://fal.media.evil.example/file", "https://evilfal.media/file", "http://v3.fal.media/file", "not a url"];
   const secondary = "https://storage.googleapis.com/falserverless/file";
   it("requests nothing from another host or over HTTP", async () => {
-    for (const mediaSources of ["primary", "all"] as const) for (const url of [...foreign, "https://storage.googleapis.com/other/file",
+    for (const mediaSources of ["primary", "all"] as const) for (const url of [...foreign, "https://storage.googleapis.com/other/file", "https://storage.googleapis.com/falserverless-evil/file",
       "https://storage.googleapis.com/falserverless/../other/file", "http://storage.googleapis.com/falserverless/file"]) {
       answer = completed(at(url));
       expect(await failure(poll(type, { mediaSources }))).toMatchObject({ message: "provider_invalid_image_url" });

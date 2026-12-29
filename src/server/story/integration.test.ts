@@ -932,6 +932,18 @@ describe("plan regeneration", () => {
     expect(events("story_unknown")).toEqual([]);
   }, 20_000);
 
+  it("reserves the daily limit before it marks a story as submitting", async () => {
+    const whenReserving: unknown[] = [];
+    const db = interceptD1(test.env.DB, sql => sql.includes("fal_daily_usage"), async run => {
+      whenReserving.push((await status())?.status);
+      return run();
+    });
+    await test.expedite(id);
+    await processStory({ ...test.env, DB: db }, id);
+    expect(whenReserving).toEqual(["pending"]);
+    expect(posts).toHaveLength(1);
+  }, 20_000);
+
   it("logs refused and truncated plans without their text", async () => {
     results = [chat(null, "stop", `${secret} refusal`), chat(`{"title":"${secret}`, "length"), chat("{}", secret)];
     await runs(6);

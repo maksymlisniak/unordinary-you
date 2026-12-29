@@ -6,6 +6,7 @@ import { app } from "../index";
 import type { AppEnv } from "../middlewares/auth";
 import { credits } from "../credits";
 import { testImagesBinding } from "../../../test/images";
+import { interceptD1 } from "../../../test/intercept-d1";
 import { describe, expect, it, spyOn } from "bun:test";
 import { eq } from "drizzle-orm";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
@@ -695,6 +696,36 @@ describe("generation integration", () => {
       expect(row?.status).toBe("failed");
       expect(row?.errorCode).toBe("fal_daily_limit_reached");
       expect(await bucket.get(portraitInputKey(second))).toBeNull();
+    } finally { await mf.dispose(); }
+  });
+  it("keeps a queued portrait when the limit is malformed, and submits it once when the limit is fixed", async () => {
+    const { mf, db, env } = await setup();
+    try {
+      const lifecycle = portraitLifecycle(env);
+      const id = await lifecycle.create({ userId: "user", idempotencyKey: "malformed-limit", styleId: 1, image: testImage, contentType: "image/jpeg" });
+      let submissions = 0;
+      const provider: PortraitProvider = { async submit() { submissions++; return "req-1"; }, async result() { return { state: "pending" }; } };
+      const used = () => db.prepare("SELECT submissions FROM fal_daily_usage").first<number>("submissions");
+      env.FAL_DAILY_LIMIT = "many";
+      await expect(lifecycle.process(id, provider)).rejects.toThrow("invalid_fal_daily_limit");
+      expect([(await lifecycle.getForUser(id, "user"))?.status, await used(), submissions]).toEqual(["queued", null, 0]);
+      env.FAL_DAILY_LIMIT = "5";
+      for (let delivery = 0; delivery < 2; delivery++) await lifecycle.process(id, provider);
+      expect([(await lifecycle.getForUser(id, "user"))?.status, await used(), submissions]).toEqual(["processing", 1, 1]);
+    } finally { await mf.dispose(); }
+  });
+  it("claims a portrait before it reserves the daily limit", async () => {
+    const { mf, db, env } = await setup();
+    try {
+      const id = await portraitLifecycle(env).create({ userId: "user", idempotencyKey: "claim-first", styleId: 1, image: testImage, contentType: "image/jpeg" });
+      const provider: PortraitProvider = { async submit() { return "req-1"; }, async result() { return { state: "pending" }; } };
+      const whenReserving: unknown[] = [];
+      const intercepted = interceptD1(db, sql => sql.includes("fal_daily_usage"), async run => {
+        whenReserving.push((await portraitRepository(db).get(id))?.status);
+        return run();
+      });
+      await portraitLifecycle({ ...env, DB: intercepted }).process(id, provider);
+      expect(whenReserving).toEqual(["submitting"]);
     } finally { await mf.dispose(); }
   });
   it("blocks new and already queued paid jobs when the limit is zero", async () => {
