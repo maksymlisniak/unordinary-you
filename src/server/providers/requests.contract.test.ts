@@ -149,7 +149,9 @@ async function story(format: StoryFormat, input: StoryInput, stage = 0, files: R
   return { run, finish };
 }
 
-const requests = () => {
+/** The submissions by task. Every one of them has been counted against the daily limit. */
+const requests = async () => {
+  expect(await env.DB.prepare("SELECT SUM(submissions) AS total FROM fal_daily_usage").first<number>("total")).toBe(posts.length);
   const byTask = Object.fromEntries(posts.map(({ task, request }) => [task, request]));
   expect(posts).toHaveLength(Object.keys(byTask).length); // a task that is sent twice is paid for twice
   return byTask;
@@ -173,7 +175,7 @@ for (const { name, format, answer, ...options } of wholeStories) it(`sends the r
   await (await story(format, input)).finish();
   // The order of submission inside a stage is part of the contract, and each task is paid for once.
   expect(posts.map(({ task }) => task)).toEqual(aiTasks(format));
-  expect<unknown>(requests()).toEqual(recorded.requests[name]);
+  expect<unknown>(await requests()).toEqual(recorded.requests[name]);
   if (name !== "motionStory with six shots") return;
   // One task per output type: text, image and audio.
   expect({ text: polls("plan"), image: polls("storyboard"), audio: polls("music") }).toEqual(recorded.polls.stories);
@@ -182,22 +184,22 @@ for (const { name, format, answer, ...options } of wholeStories) it(`sends the r
 it("sends the recorded reference request with a photo", async () => {
   const job = await story("comicBook", { story: "A story.", photo: storyPhoto, registry: registry("comicBook") }, 1, { plan: JSON.stringify(savedComicPlan) });
   await job.run();
-  expect<unknown>(requests()).toEqual(recorded.requests["reference with a photo"]);
+  expect<unknown>(await requests()).toEqual(recorded.requests["reference with a photo"]);
 }, 20_000);
 
 it("sends the recorded request when a rejected plan is asked for again", async () => {
   const job = await story("comicBook", { story: "A story.", registry: registry("comicBook") }, 0, { "plan-request": "request-plan", "plan-rejected": "invalid_story_plan" });
   await job.run();
-  expect<unknown>(requests()).toEqual(recorded.requests["regenerated plan"]);
+  expect<unknown>(await requests()).toEqual(recorded.requests["regenerated plan"]);
 }, 20_000);
 
 it("sends the recorded comic pages when the saved prompts do not know the layout guide", async () => {
   const job = await story("comicBook", { story: "A story.", registry: registry("comicBook") }, 2, { plan: JSON.stringify(savedComicPlan), reference: sheet });
   await job.run();
-  expect<unknown>(requests()).toEqual(recorded.requests["comic pages without a layout guide"]);
+  expect<unknown>(await requests()).toEqual(recorded.requests["comic pages without a layout guide"]);
 }, 20_000);
 
-it("sends the recorded request for a portrait", async () => {
+async function portrait() {
   const id = "00000000-0000-4000-8000-000000000002";
   await env.DB.prepare("INSERT INTO portrait_styles (id,slug,name,description,prompt) VALUES (1,'fixture','Fixture','Fixture','')").run();
   await env.DB.prepare(`INSERT INTO portrait_generations (id,user_id,idempotency_key,style_id,model_id,status,input_key,input_type,created_at,updated_at)
@@ -205,10 +207,26 @@ it("sends the recorded request for a portrait", async () => {
   await env.PORTRAITS.put(`input/${id}/reference`, portraitPhoto, { customMetadata: { prompt: "Fixture portrait: café & 星" } });
   const read = () => env.DB.prepare("SELECT status FROM portrait_generations WHERE id=?").bind(id).first<string>("status");
   submitting = async () => { expect(await read()).toBe("submitting"); return "portrait"; };
-  const lifecycle = generationLifecycle(env);
-  for (let runs = 0; runs < 2; runs++) await lifecycle.process(id, undefined, async (_images, image) => image);
-  expect(await read()).toBe("completed");
-  expect(posts).toHaveLength(1);
-  expect<unknown>(requests()).toEqual(recorded.requests.portrait);
+  const finish = async () => {
+    const lifecycle = generationLifecycle(env);
+    for (let runs = 0; runs < 2; runs++) await lifecycle.process(id, undefined, async (_images, image) => image);
+    expect(await read()).toBe("completed");
+  };
+  return { finish };
+}
+
+it("sends the recorded request for a portrait", async () => {
+  const { finish } = await portrait();
+  await finish();
+  expect<unknown>(await requests()).toEqual(recorded.requests.portrait);
   expect(polls("portrait")).toEqual(recorded.polls.portrait);
+}, 20_000);
+
+it("uses the second key name when the first one is not set", async () => {
+  Object.assign(env, { FAL_KEY: undefined, FAL_API_KEY: apiKey }); // the mock checks the key of every request
+  const job = await story("comicBook", { story: "A story.", registry: registry("comicBook") }, 0, { "plan-request": "request-plan", "plan-rejected": "invalid_story_plan" });
+  await job.run();
+  const { finish } = await portrait();
+  await finish();
+  expect<unknown>(await requests()).toEqual({ ...recorded.requests["regenerated plan"], ...recorded.requests.portrait });
 }, 20_000);

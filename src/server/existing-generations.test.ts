@@ -307,6 +307,47 @@ describe("finished portraits", () => {
   });
 });
 
+describe("generations that ended without a result", () => {
+  const nothing = { posts: [], gets: [], renders: [], sent: [] };
+  it("lists a failed and an uncertain story and opens nothing of them", async () => {
+    const [failed, unknown] = [uuid(1), uuid(2)];
+    await sql(`INSERT INTO story_jobs (id, user_id, format, mood, status, stage, attempts, provider_id, lease_id, due_at, created_at, theme, story_preview, has_photo) VALUES
+      ('${failed}', 'owner', 'comicBook', 'newsprint-pop', 'failed', 2, 5, NULL, NULL, 1765540800000, 1765540000200, NULL, 'An old story.', 0),
+      ('${unknown}', 'owner', 'motionStory', 'fluid-vector', 'unknown', 1, 0, NULL, NULL, 1765540800000, 1765540000100, 'An old theme', 'An old story.', 0)`);
+    for (const id of [failed, unknown]) {
+      await sql(`INSERT INTO credit_reservations (generation_id, user_id, month, status, created_at, updated_at, amount) VALUES ('story:${id}', 'owner', '2026-12', 'released', 1, 1, 5)`);
+      await save(id, { input: plainInput("comicBook"), plan: JSON.stringify(withoutCast.comicBook), ...receipts("plan", "reference"), ...artifacts.comicBook() });
+      expect(await deliver({ id, kind: "story" })).toBe("ack");
+    }
+    await worker.scheduled(undefined, env as never);
+    const summary = { theme: null, storyPreview: "An old story.", hasPhoto: false };
+    expect(await (await get("stories")).json()).toEqual({ nextCursor: null, jobs: [
+      { id: failed, format: "comicBook", mood: "newsprint-pop", status: "failed", stage: 2, total: 4, createdAt: 1765540000200, ...summary },
+      { id: unknown, format: "motionStory", mood: "fluid-vector", status: "unknown", stage: 1, total: 5, createdAt: 1765540000100, ...summary, theme: "An old theme" }] });
+    for (const id of [failed, unknown]) for (const view of ["pages", "pages/0", "thumbnail", "file"]) expect(await status(`stories/${id}/${view}`)).toBe(404);
+    expect(await settled()).toEqual({ [`story:${failed}`]: "released", [`story:${unknown}`]: "released" });
+    expect({ posts, gets, renders, sent }).toEqual(nothing);
+  });
+
+  it("lists a failed and an uncertain portrait and opens nothing of them", async () => {
+    const [failed, unknown] = [uuid(1), uuid(2)];
+    await sql(`INSERT INTO portrait_generations (id, user_id, idempotency_key, style_id, model_id, status, input_key, input_type, created_at, updated_at, error_code) VALUES
+      ('${failed}', 'owner', 'owner:a', 1, 'gpt-image-2.5-flare-low', 'failed', 'input/${failed}', 'image/png', 1765130000200, 1765130100000, 'provider_rejected_422'),
+      ('${unknown}', 'owner', 'owner:b', 1, 'gpt-image-2.5-flare-low', 'unknown', 'input/${unknown}', 'image/png', 1765130000100, 1765130100000, 'submission_outcome_unknown')`);
+    await sql(`INSERT INTO credit_reservations (generation_id, user_id, month, status, created_at, updated_at) VALUES ('${failed}', 'owner', '2026-12', 'released', 1, 1), ('${unknown}', 'owner', '2026-12', 'reserved', 1, 1)`);
+    for (const id of [failed, unknown]) expect(await deliver({ id })).toBe("ack");
+    await worker.scheduled(undefined, env as never);
+    const style = { slug: "old-style", name: "Old Style" };
+    expect(await (await get("generations")).json()).toEqual({ nextCursor: null, generations: [
+      { id: failed, style, status: "failed", createdAt: 1765130000200, hasResult: false }, { id: unknown, style, status: "failed", createdAt: 1765130000100, hasResult: false }] });
+    expect(await (await get(`generations/${failed}`)).json()).toEqual({ status: "failed", styleId: 1, errorCode: "provider_rejected_422", expiresAt: null });
+    expect(await (await get(`generations/${unknown}`)).json()).toEqual({ status: "unknown", styleId: 1, errorCode: "submission_outcome_unknown", expiresAt: null });
+    for (const id of [failed, unknown]) expect(await status(`generations/${id}/preview`)).toBe(404);
+    expect(await settled()).toEqual({ [failed]: "released", [unknown]: "reserved" });
+    expect({ posts, gets, renders, sent }).toEqual(nothing);
+  });
+});
+
 describe("running stories", () => {
   const model = { plan: "/openrouter/router", music: "/fal-ai/ace-step" } as Record<string, string>;
   const edit = "/openai/gpt-image-2.5/flare/edit", create = "/openai/gpt-image-2.5/flare/text-to-image", music = "/fal-ai/ace-step/prompt-to-audio";
@@ -429,6 +470,21 @@ describe("running portraits", () => {
     expect(await rows("SELECT model_id FROM portrait_generations")).toEqual([{ model_id: "gpt-image-2.5-flare-low" }]);
     expect(await settled()).toEqual({ [id]: "committed" });
     expect((await keys(env.PORTRAITS)).filter(name => name.startsWith("input/"))).toEqual([]);
+  });
+});
+
+describe("interrupted portraits", () => {
+  it("ends a portrait that stopped while submitting as uncertain, and never sends it again", async () => {
+    const id = uuid(1), started = Date.now() - 600_000;
+    await sql(`INSERT INTO portrait_generations (id, user_id, idempotency_key, style_id, model_id, status, input_key, input_type, lease_until, created_at, updated_at)
+      VALUES ('${id}', 'owner', 'owner:a', 1, 'gpt-image-2.5-flare-low', 'submitting', 'input/${id}', 'image/jpeg', ${started + 120_000}, ${started}, ${started})`);
+    await sql(`INSERT INTO credit_reservations (generation_id, user_id, month, status, created_at, updated_at) VALUES ('${id}', 'owner', '2026-12', 'reserved', 1, 1)`);
+    await env.PORTRAITS.put(`input/${id}`, "photo");
+    for (let runs = 0; runs < 3; runs++) expect(await deliver({ id })).toBe("ack");
+    expect({ posts, gets }).toEqual({ posts: [], gets: [] });
+    expect(await (await get(`generations/${id}`)).json()).toEqual({ status: "unknown", styleId: 1, errorCode: "submission_outcome_unknown", expiresAt: null });
+    expect(await settled()).toEqual({ [id]: "reserved" }); // it may have been paid for
+    expect(await keys(env.PORTRAITS)).toEqual([]);
   });
 });
 

@@ -205,6 +205,19 @@ describe("story pipeline", () => {
     } finally { await mf.dispose(); }
   });
 
+  it("refuses a story when the monthly credits are spent", async () => {
+    const { mf, env, post } = await setup();
+    try {
+      env.MONTHLY_CREDITS = "5";
+      expect((await post(fixture("comicBook"))).status).toBe(202);
+      // As when the first story finishes.
+      await env.DB.prepare("UPDATE story_jobs SET status='ready'").run();
+      await env.DB.prepare("UPDATE credit_reservations SET status='committed'").run();
+      expect((await post(fixture("comicBook"))).status).toBe(402);
+      expect(await credits(env.DB).balance("owner")).toMatchObject({ available: 0, reserved: 0, spent: 5 });
+    } finally { await mf.dispose(); }
+  });
+
   it("settles legacy credit rows only when the terminal state write succeeds", async () => {
     const { mf, env, post, status, expedite } = await setup();
     try {
@@ -1002,6 +1015,199 @@ describe("plan regeneration", () => {
   }, 20_000);
 });
 
+describe("provider answers and worker leases", () => {
+  type Call = { method: string; url: string; redirect?: string; signal?: unknown };
+  let test: Awaited<ReturnType<typeof setup>>;
+  let id: string;
+  let input: ReturnType<typeof fixture>;
+  let calls: Call[];
+  /** Overrides the provider's reply to one request; without it, requests are accepted and stay in progress. */
+  let answer: ((call: Call) => Response | Promise<Response> | undefined) | undefined;
+  let spies: { mockRestore(): void }[];
+
+  beforeEach(async () => {
+    test = await setup();
+    [calls, answer] = [[], undefined];
+    const original = globalThis.fetch;
+    spies = [
+      spyOn(console, "error").mockImplementation(() => undefined), spyOn(console, "info").mockImplementation(() => undefined),
+      spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async (arg, init) => {
+        const url = arg instanceof Request ? arg.url : String(arg);
+        if (["localhost", "127.0.0.1"].includes(new URL(url).hostname)) return original(arg, init);
+        const { redirect, signal, method = "GET" } = arg instanceof Request ? arg : init ?? {};
+        const call: Call = { method, url, redirect, signal };
+        calls.push(call);
+        return await answer?.(call) ?? Response.json(method === "POST" ? { request_id: `request-${posts()}` } : { status: "IN_PROGRESS" });
+      }),
+    ];
+    input = fixture("comicBook");
+    id = input.id;
+    expect((await test.post(input)).status).toBe(202);
+  });
+  afterEach(async () => { spies.forEach(spy => spy.mockRestore()); await test.mf.dispose(); });
+
+  const posts = () => calls.filter(call => call.method === "POST").length;
+  /** One delivery, once the job is due or its lease has run out. */
+  const run = async () => { await test.expedite(id); await processStory(test.env, id); };
+  const outcome = async () => {
+    const { reserved, spent } = await credits(test.env.DB).balance("owner");
+    return { status: (await test.status(id))?.status, posts: posts(), reserved, spent };
+  };
+  /** Starts a delivery and stops it at the provider's answer to the next matching request. */
+  async function stopAt(method: string, late: () => Response) {
+    const reached = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+    answer = async call => {
+      if (call.method !== method) return undefined as unknown as Response;
+      answer = undefined;
+      reached.resolve();
+      await resume.promise;
+      return late();
+    };
+    await test.expedite(id);
+    const worker = processStory(test.env, id);
+    await Promise.race([reached.promise, worker]);
+    expect(answer).toBeUndefined(); // the request was made
+    return { finish: () => { resume.resolve(); return worker; } };
+  }
+
+  const refusals: [string, () => Response, "unknown" | "failed"][] = [
+    ["a network error", () => { throw new TypeError("connection lost"); }, "unknown"],
+    ["status 500", () => new Response(null, { status: 500 }), "unknown"],
+    ["status 408", () => new Response(null, { status: 408 }), "unknown"],
+    ["no request ID", () => Response.json({}), "unknown"],
+    ["an unreadable body", () => new Response("<html>"), "unknown"],
+    ["status 422", () => new Response(null, { status: 422 }), "failed"],
+    ["status 429", () => new Response(null, { status: 429 }), "failed"],
+  ];
+  for (const [name, reply, status] of refusals) it(`ends as ${status} after a submission is answered with ${name}, and never sends it again`, async () => {
+    answer = call => call.method === "POST" ? reply() : undefined;
+    for (let deliveries = 0; deliveries < 3; deliveries++) await run();
+    expect(await outcome()).toEqual({ status, posts: 1, reserved: 0, spent: 0 });
+  }, 20_000);
+
+  it("does not restart a story that was submitted while a repeated request was being handled", async () => {
+    // The first request stopped after saving its input.
+    await test.env.DB.prepare("UPDATE story_jobs SET status='uploading' WHERE id=?").bind(id).run();
+    const send = (env: StoryBindings) => test.routes.request("/api/stories", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) }, env);
+    let submission: Awaited<ReturnType<typeof stopAt>> | undefined;
+    const slow = new Proxy(test.env.STORIES, { get(bucket, name) {
+      const value = Reflect.get(bucket, name);
+      if (typeof value !== "function") return value;
+      if (name !== "head") return value.bind(bucket);
+      // Between this request's reads and its write, another one queues the story and a worker submits it.
+      return async (key: string) => {
+        const saved = await bucket.head(key);
+        expect((await send(test.env)).status).toBe(202);
+        submission = await stopAt("POST", () => Response.json({ request_id: "first" }));
+        return saved;
+      };
+    } });
+    expect((await send({ ...test.env, STORIES: slow })).status).toBe(202);
+    expect(submission).toBeDefined();
+    expect((await test.status(id))?.status).toBe("submitting");
+    await processStory(test.env, id); // the repeated request's own queue message
+    await submission!.finish();
+    expect(await outcome()).toEqual({ status: "processing", posts: 1, reserved: 5, spent: 0 });
+  }, 20_000);
+
+  it("keeps the credits of a running story when a worker that lost its lease sees a failure", async () => {
+    await run();
+    const stale = await stopAt("GET", () => Response.json({ status: "CANCELLED" }));
+    await run(); // the current worker sees the request in progress
+    await stale.finish();
+    expect(await outcome()).toEqual({ status: "processing", posts: 1, reserved: 5, spent: 0 });
+  }, 20_000);
+
+  it("does not revive a story that ended as uncertain when its submission is accepted late", async () => {
+    const stale = await stopAt("POST", () => Response.json({ request_id: "late" }));
+    await run(); // the lease ran out and there is no receipt
+    expect(await outcome()).toEqual({ status: "unknown", posts: 1, reserved: 0, spent: 0 });
+    await stale.finish();
+    await run();
+    expect(await outcome()).toEqual({ status: "unknown", posts: 1, reserved: 0, spent: 0 });
+  }, 20_000);
+
+  it("does not submit when its lease runs out before the POST, even if no other worker took over", async () => {
+    const real = Date.now;
+    let elapsed = 0, reads = 0;
+    const clock = spyOn(Date, "now").mockImplementation(() => real() + elapsed);
+    const slow = new Proxy(test.env.STORIES, { get(bucket, name) {
+      const value = Reflect.get(bucket, name);
+      if (typeof value !== "function") return value;
+      if (name !== "get") return value.bind(bucket);
+      return async (key: string) => { reads++; elapsed = 200_000; return bucket.get(key); }; // longer than the three-minute lease
+    } });
+    try { await processStory({ ...test.env, STORIES: slow }, id); } finally { clock.mockRestore(); }
+    expect(reads).toBeGreaterThan(0);
+    expect(posts()).toBe(0);
+    await run();
+    expect(await outcome()).toEqual({ status: "processing", posts: 1, reserved: 5, spent: 0 });
+  }, 20_000);
+
+  it("keeps the first receipt when another submission of the same task is accepted", async () => {
+    const stale = await stopAt("POST", () => Response.json({ request_id: "second" }));
+    await test.env.STORIES.put(storyKey(id, "plan-request"), "first");
+    await stale.finish();
+    await run();
+    expect(calls.filter(call => call.method === "GET").map(call => call.url)).toEqual(["https://queue.fal.run/openrouter/router/requests/first/status"]);
+  }, 20_000);
+
+  it("fails a story without a request when paid generation is switched off", async () => {
+    test.env.FAL_DAILY_LIMIT = "0";
+    await run();
+    expect(await outcome()).toEqual({ status: "failed", posts: 0, reserved: 0, spent: 0 });
+  }, 20_000);
+
+  it("fails a story as soon as its request ends with any other status than completed", async () => {
+    await run();
+    answer = () => Response.json({ status: "CANCELLED" });
+    await run();
+    expect(await outcome()).toEqual({ status: "failed", posts: 1, reserved: 0, spent: 0 });
+  }, 20_000);
+
+  it("gives up after five failed attempts to read the same request", async () => {
+    await run();
+    answer = () => new Response(null, { status: 503 });
+    for (let attempt = 1; attempt <= 4; attempt++) await run();
+    expect(await outcome()).toEqual({ status: "pending", posts: 1, reserved: 5, spent: 0 });
+    await run();
+    expect(await outcome()).toEqual({ status: "failed", posts: 1, reserved: 0, spent: 0 });
+  }, 20_000);
+
+  /** Moves the story to its reference sheet, whose finished request offers the image at `url`. */
+  async function offerImage(url: string) {
+    await test.env.STORIES.put(storyKey(id, "plan"), JSON.stringify(direction("comicBook")));
+    await test.env.DB.prepare("UPDATE story_jobs SET stage=1,attempts=0 WHERE id=?").bind(id).run();
+    answer = call => call.method === "POST" ? undefined
+      : call.url.endsWith("/status") ? Response.json({ status: "COMPLETED" })
+      : call.url.startsWith("https://queue.fal.run/") ? Response.json({ images: [{ url }] })
+      : new Response("image");
+  }
+  const reference = async () => (await test.env.STORIES.get(storyKey(id, "reference")))?.text();
+
+  it("downloads media only from the provider's own storage, over HTTPS", async () => {
+    const trusted = "https://storage.googleapis.com/falserverless/a.png";
+    await offerImage(trusted);
+    await run();
+    for (const url of ["https://images.example/a.png", "https://fal.media.example/a.png", "https://notfal.media/a.png", "http://v3.fal.media/a.png", "https://storage.googleapis.com/another-bucket/a.png", trusted]) {
+      await offerImage(url);
+      calls = [];
+      await run();
+      const queue = "https://queue.fal.run/openai/gpt-image-2.5/requests/request-1";
+      expect(calls.map(call => call.url)).toEqual([`${queue}/status`, queue, ...(url === trusted ? [url] : [])]);
+      expect(await reference()).toBe(url === trusted ? "image" : undefined);
+    }
+  }, 20_000);
+
+  it("refuses redirects and sets a time limit on every request to the provider", async () => {
+    await offerImage("https://v3.fal.media/a.png");
+    await run(); await run();
+    expect(await reference()).toBe("image");
+    expect(calls.map(call => [call.method, new URL(call.url).hostname])).toEqual([["POST", "queue.fal.run"], ["GET", "queue.fal.run"], ["GET", "queue.fal.run"], ["GET", "v3.fal.media"]]);
+    for (const call of calls) expect(call).toMatchObject({ redirect: "error", signal: expect.any(AbortSignal) });
+  }, 20_000);
+});
+
 describe("interceptD1", () => {
   it("wraps a raw query and the same Drizzle query in every way of running them, and leaves the rest real", async () => {
     const { mf, env } = await setup();
@@ -1034,9 +1240,12 @@ describe("interceptD1", () => {
 
       expect(await raw("2026-01-02").first<unknown>()).toEqual({ submissions: 8 });
       expect(await built("2026-01-02").get()).toEqual({ submissions: 8 });
-      const batch = await db.batch([raw("2026-01-01"), raw("2026-01-02")]);
-      expect(batch.map(({ results }) => results)).toEqual([[{ submissions: 9 }], [{ submissions: 8 }]]);
-      expect(await getDb(db).batch([built("2026-01-01"), built("2026-01-02")])).toEqual([[{ submissions: 9 }], [{ submissions: 8 }]]);
+      const batch = await db.batch([raw("2026-01-02"), raw("2026-01-02")]);
+      expect(batch.map(({ results }) => results)).toEqual([[{ submissions: 8 }], [{ submissions: 8 }]]);
+      expect(await getDb(db).batch([built("2026-01-02"), built("2026-01-02")])).toEqual([[{ submissions: 8 }], [{ submissions: 8 }]]);
+      // A test that means to hold a batched statement must not pass without holding it.
+      await expect(db.batch([raw("2026-01-02"), raw("2026-01-01")])).rejects.toThrow("inside a batch");
+      await expect((async () => getDb(db).batch([built("2026-01-02"), built("2026-01-01")]))()).rejects.toThrow("inside a batch");
       expect(calls).toEqual([]);
     } finally { await mf.dispose(); }
   });

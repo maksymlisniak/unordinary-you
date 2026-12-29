@@ -20,7 +20,8 @@ function override<T extends object>(target: T, replace: (name: string | symbol, 
 /**
  * A database that hands every execution of a matching statement to `around`, which decides when `run` executes it.
  * Drizzle binds values that handwritten SQL may write inline, so `matches` gets both the SQL and the bound values.
- * Statements that do not match stay real D1 statements, and `batch` runs even matching ones without `around`.
+ * Statements that do not match stay real D1 statements. A matching one cannot be held inside a `batch`, so that throws
+ * instead of running unnoticed. A statement run without `bind` is never matched; Drizzle always binds outside a batch.
  */
 export function interceptD1(
   db: D1Database,
@@ -28,19 +29,25 @@ export function interceptD1(
   around: (run: () => Promise<unknown>) => Promise<unknown>,
 ): D1Database {
   const originals = new WeakMap<D1PreparedStatement, D1PreparedStatement>();
+  const matched = new WeakSet<D1PreparedStatement>();
   const wrap = (statement: D1PreparedStatement, replace: Parameters<typeof override>[1]) => {
     const wrapped = override(statement, replace);
     originals.set(wrapped, statement);
     return wrapped;
   };
   return override(db, (method, call) => {
-    if (method === "batch") return (statements: D1PreparedStatement[]) => db.batch(statements.map(item => originals.get(item) ?? item));
+    if (method === "batch") return async (statements: D1PreparedStatement[]) => {
+      if (statements.some(item => matched.has(item))) throw new Error("interceptD1 cannot intercept a statement inside a batch");
+      return db.batch(statements.map(item => originals.get(item) ?? item));
+    };
     if (method !== "prepare") return;
     return (sql: string) => wrap(db.prepare(sql), (name, bind) => name === "bind" ? (...values: unknown[]) => {
       const bound = (bind as D1PreparedStatement["bind"])(...values);
       if (!matches(normalise(sql), values)) return bound;
-      return wrap(bound, (execution, execute) => executions.includes(String(execution))
+      const intercepted = wrap(bound, (execution, execute) => executions.includes(String(execution))
         ? (...args: never[]) => around(async () => execute(...args)) : undefined);
+      matched.add(intercepted);
+      return intercepted;
     } : undefined);
   });
 }

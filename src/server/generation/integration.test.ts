@@ -377,6 +377,19 @@ describe("generation integration", () => {
       expect(await credits(env.DB).balance("user")).toMatchObject({ available: 0, reserved: 10, spent: 0 });
     } finally { await mf.dispose(); }
   });
+  it("rejects creation when the monthly credits are spent", async () => {
+    const { mf, db, env } = await setup();
+    try {
+      env.PORTRAIT_CREDITS = "10";
+      const lifecycle = generationLifecycle(env);
+      const input = { userId: "user", idempotencyKey: "spends-all", styleId: 1, image: testImage, contentType: "image/jpeg" };
+      await lifecycle.create(input);
+      await db.prepare("UPDATE credit_reservations SET status='committed'").run(); // as when the portrait completes
+      env.PORTRAIT_CREDITS = "1";
+      await expect(lifecycle.create({ ...input, idempotencyKey: "one-more" })).rejects.toThrow("insufficient_credits");
+      expect(await credits(db).balance("user")).toMatchObject({ available: 0, reserved: 0, spent: 10 });
+    } finally { await mf.dispose(); }
+  });
   it("persists a job, processes a result, deletes its input and keeps its outputs", async () => {
     const { mf, db, bucket, env, messages } = await setup();
     try {
