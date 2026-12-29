@@ -1,12 +1,24 @@
-import { and, asc, desc, eq, lt, lte, notInArray, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lt, lte, notInArray, or, sql } from "drizzle-orm";
 import type { D1Database } from "@cloudflare/workers-types";
 import type { StoryFormat } from "../../shared/story";
 import { getDb, withD1Errors } from "../db/db";
-import { storyJobs } from "../db/schema";
+import { creditReservations, storyJobs } from "../db/schema";
 import type { PageQuery } from "../pagination";
 
+/** What a worker leaves behind when it gives up its lease. */
+type Change = { advance: boolean; dueAt: number; providerId: string | null; attempts: number };
+export type StepStatus = "pending" | "processing";
+export type FinalStatus = "ready" | "failed" | "unknown";
+const finalStatuses: FinalStatus[] = ["ready", "failed", "unknown"];
+
+/** Every change of a leased job names its lease, so a worker that lost it changes nothing. Changes return whether they happened. */
 export function storyRepository(database: D1Database) {
   const db = getDb(database);
+  const leased = (id: string, lease: string) => and(eq(storyJobs.id, id), eq(storyJobs.leaseId, lease));
+  const move = (id: string, lease: string, status: StepStatus | FinalStatus, { advance, dueAt, providerId, attempts }: Change) =>
+    // The stage counts up in the database, never from a value read earlier.
+    db.update(storyJobs).set({ status, stage: sql`${storyJobs.stage} + ${Number(advance)}`, dueAt, providerId, attempts, leaseId: null })
+      .where(leased(id, lease));
   return {
     findRequest(id: string, userId: string) {
       return withD1Errors(db.select({ id: storyJobs.id, status: storyJobs.status, format: storyJobs.format, mood: storyJobs.mood })
@@ -34,9 +46,52 @@ export function storyRepository(database: D1Database) {
     /** Unfinished stories whose next step is due, longest wait first. */
     async dueIds(timestamp: number) {
       const rows = await withD1Errors(db.select({ id: storyJobs.id }).from(storyJobs)
-        .where(and(notInArray(storyJobs.status, ["ready", "failed", "unknown"]), lte(storyJobs.dueAt, timestamp)))
+        .where(and(notInArray(storyJobs.status, finalStatuses), lte(storyJobs.dueAt, timestamp)))
         .orderBy(asc(storyJobs.dueAt)).limit(30).all());
       return rows.map(row => row.id);
+    },
+    /** Gives a due, unfinished job to one worker for three minutes. Undefined when another worker has it or nothing is due. */
+    async claim(id: string, lease: string, timestamp: number) {
+      const job = await withD1Errors(db.update(storyJobs).set({ leaseId: lease, dueAt: timestamp + 180_000 })
+        .where(and(eq(storyJobs.id, id), lte(storyJobs.dueAt, timestamp), notInArray(storyJobs.status, finalStatuses)))
+        .returning({
+          id: storyJobs.id, format: storyJobs.format, stage: storyJobs.stage, status: storyJobs.status,
+          providerId: storyJobs.providerId, attempts: storyJobs.attempts,
+        }).get());
+      return job && { ...job, format: job.format as StoryFormat };
+    },
+    async queueUploaded(id: string, userId: string, timestamp: number) {
+      const { meta } = await withD1Errors(db.update(storyJobs).set({ status: "pending", dueAt: timestamp })
+        .where(and(eq(storyJobs.id, id), eq(storyJobs.userId, userId), eq(storyJobs.status, "uploading"))).run());
+      return meta.changes > 0;
+    },
+    /** Must succeed right before a paid request, with the time at that moment: a worker whose lease ran out may not send one. */
+    async markSubmitting(id: string, lease: string, task: string, timestamp: number) {
+      const { meta } = await withD1Errors(db.update(storyJobs).set({ status: "submitting", providerId: task })
+        .where(and(leased(id, lease), gt(storyJobs.dueAt, timestamp))).run());
+      return meta.changes > 0;
+    },
+    async markProcessing(id: string, lease: string) {
+      const { meta } = await withD1Errors(db.update(storyJobs).set({ status: "processing", providerId: null }).where(leased(id, lease)).run());
+      return meta.changes > 0;
+    },
+    async transition(id: string, lease: string, { status, ...change }: Change & { status: StepStatus }) {
+      const { meta } = await withD1Errors(move(id, lease, status, change).run());
+      return meta.changes > 0;
+    },
+    /** Ends the job and settles its credits together. Credits go first: ending the job clears the lease that both check. */
+    async finish(id: string, lease: string, { status, settledAt, ...change }: Change & { status: FinalStatus; settledAt: number }) {
+      const [, { meta }] = await withD1Errors(db.batch([
+        db.update(creditReservations).set({ status: status === "ready" ? "committed" : "released", updatedAt: settledAt })
+          .where(and(
+            eq(creditReservations.status, "reserved"),
+            // The glob includes unit reservations created before weighted pricing.
+            or(eq(creditReservations.generationId, `story:${id}`), sql`${creditReservations.generationId} glob ${`story:${id}:[0-9]*`}`),
+            eq(creditReservations.userId, db.select({ userId: storyJobs.userId }).from(storyJobs).where(leased(id, lease))),
+          )),
+        move(id, lease, status, change),
+      ]));
+      return meta.changes > 0;
     },
   };
 }

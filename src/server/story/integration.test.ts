@@ -1247,6 +1247,19 @@ describe("provider answers and worker leases", () => {
     expect(await outcome()).toEqual({ status: "processing", posts: 1, reserved: 5, spent: 0 });
   }, 20_000);
 
+  it("refuses a repeated request whose story ended while it was being handled", async () => {
+    await test.env.DB.prepare("UPDATE story_jobs SET status='uploading' WHERE id=?").bind(id).run();
+    const slow = new Proxy(test.env.STORIES, { get(bucket, name) {
+      const value = Reflect.get(bucket, name);
+      if (typeof value !== "function") return value;
+      if (name !== "head") return value.bind(bucket);
+      return async (key: string) => { await test.env.DB.prepare("UPDATE story_jobs SET status='failed' WHERE id=?").bind(id).run(); return bucket.head(key); };
+    } });
+    const response = await test.routes.request("/api/stories", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) }, { ...test.env, STORIES: slow });
+    expect(response.status).toBe(409);
+    expect((await test.status(id))?.status).toBe("failed");
+  }, 20_000);
+
   it("keeps the credits of a running story when a worker that lost its lease sees a failure", async () => {
     await run();
     const stale = await stopAt("GET", () => Response.json({ status: "CANCELLED" }));
@@ -1279,6 +1292,46 @@ describe("provider answers and worker leases", () => {
     expect(posts()).toBe(0);
     await run();
     expect(await outcome()).toEqual({ status: "processing", posts: 1, reserved: 5, spent: 0 });
+  }, 20_000);
+
+  for (const [name, stage, artifact, end] of [["a stage", 0, "plan", "pending"], ["the last stage", stages.comicBook.length - 1, "export", "ready"]] as const) {
+    it(`counts up from the stage in the database when ${name} is finished, not from one read earlier`, async () => {
+      await test.env.STORIES.put(storyKey(id, artifact), "finished");
+      await test.env.DB.prepare("UPDATE story_jobs SET stage=? WHERE id=?").bind(stage, id).run();
+      let writes = 0;
+      const moveStage = async () => { writes++; await test.env.DB.prepare("UPDATE story_jobs SET stage=40 WHERE id=?").bind(id).run(); };
+      // A finished story is written in a batch, every other step on its own.
+      const db = end === "ready" ? new Proxy(test.env.DB, { get(database, method) {
+        const value = Reflect.get(database, method);
+        if (method === "batch") return async (statements: Parameters<typeof database.batch>[0]) => { await moveStage(); return database.batch(statements); };
+        return typeof value === "function" ? value.bind(database) : value;
+      } }) : interceptD1(test.env.DB, sql => /^update story_jobs set (?:(?! where ).)*\bstage\b/.test(sql), async run => { await moveStage(); return run(); });
+      await test.expedite(id);
+      await processStory({ ...test.env, DB: db }, id);
+      expect(writes).toBe(1);
+      expect(await test.status(id)).toMatchObject({ status: end, stage: 41 });
+    }, 20_000);
+  }
+
+  it("charges the owner of the finished story, not of another one that has the same lease", async () => {
+    await test.env.STORIES.put(storyKey(id, "export"), "finished");
+    await test.env.DB.prepare("UPDATE story_jobs SET stage=? WHERE id=?").bind(stages.comicBook.length - 1, id).run();
+    // The other row comes first, so a lookup by lease alone finds it.
+    await test.env.DB.prepare(`INSERT INTO story_jobs (rowid,id,user_id,format,mood,status,stage,attempts,lease_id,due_at,created_at)
+      VALUES (0,'other','stranger','comicBook','newsprint-pop','processing',0,0,'same-lease',9e15,0)`).run();
+    const lease = spyOn(crypto, "randomUUID").mockReturnValue("same-lease" as ReturnType<typeof crypto.randomUUID>);
+    try { await run(); } finally { lease.mockRestore(); }
+    expect(await outcome()).toEqual({ status: "ready", posts: 0, reserved: 0, spent: 5 });
+    expect((await test.status("other"))?.status).toBe("processing");
+  }, 20_000);
+
+  it("does not report a lost lease when a story without credits to settle is finished", async () => {
+    await test.env.STORIES.put(storyKey(id, "export"), "finished");
+    await test.env.DB.prepare("UPDATE story_jobs SET stage=? WHERE id=?").bind(stages.comicBook.length - 1, id).run();
+    await test.env.DB.prepare("DELETE FROM credit_reservations").run();
+    await run();
+    expect(await outcome()).toEqual({ status: "ready", posts: 0, reserved: 0, spent: 0 });
+    expect(errors).not.toHaveBeenCalled();
   }, 20_000);
 
   it("keeps the first receipt when another submission of the same task is accepted", async () => {
@@ -1422,6 +1475,23 @@ describe("provider answers and worker leases", () => {
       expect(await plannedBy()).toEqual(inTenSeconds);
       expect(await plannedBy()).toEqual(inTenSeconds);
       expect(posts()).toBe(1);
+    });
+
+    it("counts the wait and dates the credits from the end of a slow run, not from its start", async () => {
+      answer = () => { time += 60_000; return undefined; };
+      expect(await plannedBy()).toEqual({ status: "processing", dueIn: 10_000, sent: [followUp(10)] });
+      answer = () => { time += 60_000; return Response.json({ status: "CANCELLED" }); };
+      expect(await plannedBy()).toEqual({ status: "failed", dueIn: 0, sent: [] });
+      expect(await test.env.DB.prepare("SELECT status, updated_at FROM credit_reservations").first()).toEqual({ status: "released", updated_at: time });
+    });
+
+    it("plans nothing more after it lost its lease", async () => {
+      await run();
+      const stale = await stopAt("GET", () => Response.json({ status: "IN_PROGRESS" }));
+      await run(); // the current worker
+      sent = [];
+      await stale.finish();
+      expect(sent).toEqual([]);
     });
 
     it("waits ten seconds longer after each failed attempt", async () => {

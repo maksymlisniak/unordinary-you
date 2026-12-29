@@ -1,12 +1,11 @@
 import type { D1Database, R2Bucket, Queue, ImagesBinding } from "@cloudflare/workers-types";
 import { limits, type LimitsEnv } from "../limits";
-import type { StoryFormat } from "../../shared/story";
 import type { GenerationCostEnv } from "../credits/config";
 import { errorFields, logFailure, logMilestone } from "../log";
 import { createProviders, ProviderError, type ProviderEnv } from "../providers";
 import { StoryError } from "./log";
 import { parsePlan, pictureCount, receiptModels, stages, submission, usesReference, type StoryInput } from "./pipeline";
-import { storyRepository } from "./repository";
+import { storyRepository, type FinalStatus, type StepStatus } from "./repository";
 
 export type StoryMessage = { id: string; kind: "story" };
 export type StoryBindings = GenerationCostEnv & LimitsEnv & ProviderEnv & {
@@ -15,13 +14,11 @@ export type StoryBindings = GenerationCostEnv & LimitsEnv & ProviderEnv & {
   MONTHLY_CREDITS?: string;
   STORY_RENDERER_URL?: string; STORY_RENDERER_TOKEN?: string;
 };
-type Job = { id: string; format: StoryFormat; stage: number; status: string; provider_id: string | null; attempts: number };
 
 const now = () => Date.now();
 const limitBytes = 16 * 1024 * 1024;
 const prefix = (id: string) => `stories/${id}/`;
 export const storyKey = (id: string, stage: string) => prefix(id) + stage;
-const terminal = ["ready", "unknown", "failed"];
 /** A rejected plan is asked for again under the next name, so each paid submission keeps its own `<name>-request` receipt. */
 const planAttempts = ["plan", "plan-2", "plan-3"];
 
@@ -53,37 +50,23 @@ export async function maintainStories(env: StoryBindings) {
 }
 
 export async function processStory(env: StoryBindings, id: string) {
+  const repo = storyRepository(env.DB);
   const lease = crypto.randomUUID();
   const started = now();
-  const job = await env.DB.prepare(`UPDATE story_jobs SET lease_id=?, due_at=?
-    WHERE id=? AND due_at<=? AND status NOT IN ('ready','failed','unknown')
-    RETURNING id,format,stage,status,provider_id,attempts`)
-    .bind(lease, started + 180_000, id, started).first<Job>();
+  const job = await repo.claim(id, lease, started);
   if (!job) return;
   const group = stages[job.format][job.stage];
   const last = job.stage === stages[job.format].length - 1;
   const context = { jobId: id, format: job.format, stage: job.stage };
   let task = group[0];
-  async function save(status: string, delay = 0, advance = false, submittingTask: string | null = null, attempts = job!.attempts): Promise<boolean> {
-    const applied = (write: { meta: { changes: number } }) => {
-      if (!write.meta.changes) logFailure("story_lease_lost", { ...context, status });
-      return write.meta.changes > 0;
-    };
-    const transition = env.DB.prepare(`UPDATE story_jobs SET status=?,stage=stage+?,due_at=?,provider_id=?,attempts=?,lease_id=NULL
-      WHERE id=? AND lease_id=?`).bind(status, Number(advance), now() + delay * 1000, submittingTask, attempts, id, lease);
-    if (terminal.includes(status)) {
-      // The glob includes unit reservations created before weighted pricing.
-      const [, write] = await env.DB.batch([
-        env.DB.prepare(`UPDATE credit_reservations SET status=?,updated_at=? WHERE status='reserved'
-          AND (generation_id=? OR generation_id GLOB ?)
-          AND user_id=(SELECT user_id FROM story_jobs WHERE id=? AND lease_id=?)`)
-          .bind(status === "ready" ? "committed" : "released", now(), `story:${id}`, `story:${id}:[0-9]*`, id, lease),
-        transition,
-      ]);
-      return applied(write);
-    }
-    const saved = applied(await transition.run());
-    if (saved && delay <= 43_200) await nudgeStory(env, id, delay);
+  async function save(status: StepStatus | FinalStatus, delay = 0, advance = false, submittingTask: string | null = null, attempts = job!.attempts): Promise<boolean> {
+    const change = { advance, dueAt: now() + delay * 1000, providerId: submittingTask, attempts };
+    const final = status !== "pending" && status !== "processing";
+    const saved = final
+      ? await repo.finish(id, lease, { ...change, status, settledAt: now() })
+      : await repo.transition(id, lease, { ...change, status });
+    if (!saved) logFailure("story_lease_lost", { ...context, status });
+    if (saved && !final && delay <= 43_200) await nudgeStory(env, id, delay);
     return saved;
   }
   async function done() {
@@ -95,7 +78,7 @@ export async function processStory(env: StoryBindings, id: string) {
   const key = (name: string) => storyKey(id, name);
   // While a submission is in flight, provider_id names its task; without that task's receipt the request may have been paid for.
   if (job.status === "submitting") {
-    task = job.provider_id ?? group[0];
+    task = job.providerId ?? group[0];
     if (!await env.STORIES.head(key(`${task}-request`))) return end("unknown", "submission_receipt_missing");
     logFailure("story_submission_recovered", { ...context, task });
     return void await save("processing", 0, false, null, 0);
@@ -171,9 +154,7 @@ export async function processStory(env: StoryBindings, id: string) {
           if (await save("pending", delay)) logFailure("story_daily_limit_deferred", { ...context, task, limit: limit.daily, delaySeconds: delay });
           return;
         }
-        const marked = await env.DB.prepare("UPDATE story_jobs SET status='submitting',provider_id=? WHERE id=? AND lease_id=? AND due_at>?")
-          .bind(task, id, lease, now()).run();
-        if (!marked.meta.changes) return logFailure("story_lease_lost", { ...context, task, status: "submitting" });
+        if (!await repo.markSubmitting(id, lease, task, now())) return logFailure("story_lease_lost", { ...context, task, status: "submitting" });
         submissionStarted = true;
         let acceptedId: string;
         try {
@@ -193,7 +174,7 @@ export async function processStory(env: StoryBindings, id: string) {
         logMilestone("story_submission_accepted", { ...context, task, model, requestId: acceptedId });
         // The receipt lets a later run poll this request instead of paying for another POST.
         await env.STORIES.put(key(`${task}-request`), acceptedId, { onlyIf: { etagDoesNotMatch: "*" } });
-        await env.DB.prepare("UPDATE story_jobs SET status='processing',provider_id=NULL WHERE id=? AND lease_id=?").bind(id, lease).run();
+        await repo.markProcessing(id, lease);
         submissionStarted = false;
         waiting = true;
         continue;

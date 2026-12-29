@@ -56,9 +56,7 @@ export async function createStory(env: StoryBindings, user: string, input: Story
   }
   if (existing && existing.status !== "uploading") return { body: { id: existing.id }, status: 202 as const };
   const queueUploadedStory = async () => {
-    const queued = await env.DB.prepare("UPDATE story_jobs SET status='pending', due_at=? WHERE id=? AND user_id=? AND status='uploading'")
-      .bind(Date.now(), id, user).run();
-    if (!queued.meta.changes) {
+    if (!await storyRepository(env.DB).queueUploaded(id, user, Date.now())) {
       const current = await findRequest();
       if (!current || current.status === "failed") {
         return { body: { error: "The upload expired. Go back and start a new request." }, status: 409 as const };
