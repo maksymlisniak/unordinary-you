@@ -40,10 +40,12 @@ describe("Visualize your story", () => {
     expect(keyless.queryByRole("link", { name: /story studio/i })).toBeNull();
   });
 
-  it("has one h1 and two sections of the same system", () => {
+  it("has a hero with the h1 and a link to each of two sections of the same system", () => {
     const view = dom.render(<StoryWorkspace getToken={getToken} restoreDraft={false} />);
-    expect(view.getAllByRole("heading", { level: 1 }).map(item => item.textContent)).toEqual(["Visualize your story."]);
-    expect(view.getAllByRole("heading", { level: 2 }).map(item => item.textContent)).toEqual(["Create your portrait."]);
+    expect(view.getAllByRole("heading", { level: 1 }).map(item => item.textContent)).toEqual(["Your ideas and photos, illustrated."]);
+    expect(view.getByRole("link", { name: "Create a story" }).getAttribute("href")).toBe("#story");
+    expect(view.getByRole("link", { name: "Create a portrait" }).getAttribute("href")).toBe("#portrait");
+    expect(view.getAllByRole("heading", { level: 2 }).map(item => item.textContent)).toEqual(["Visualize your story.", "Create your portrait."]);
     for (const name of [/^Visualize your story/, /^Create your portrait/]) expect(dom.within(view.getByRole("region", { name })).getAllByRole("listitem")).toHaveLength(3);
   });
 
