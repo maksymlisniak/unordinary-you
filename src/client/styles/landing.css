@@ -1,3 +1,25 @@
+/* The landing page: two equal sections, one heading pattern, one grid and one card. */
+.landing { padding-top: clamp(.5rem, 2.5vw, 2rem); }
+.landing-section { scroll-margin-top: 1.5rem; }
+/* Here the header takes two lines while it loads and one (28px less) once the account status is known, which is after the browser has scrolled to `/#portrait`. */
+@media (width < 27.5em) { .landing-section { scroll-margin-top: 3.25rem; } }
+.landing-section + .landing-section { margin-top: clamp(3.25rem, 7vw, 5.5rem); }
+.story-studio .landing-title { margin: 0; font-family: "Bricolage Grotesque", sans-serif; font-size: clamp(2.1rem, 6vw, 4.75rem); font-weight: 800; line-height: 1; letter-spacing: -.035em; }
+.landing-title span { color: var(--studio-accent); }
+.landing-intro { margin: .75rem 0 clamp(1.25rem, 3vw, 2rem); color: var(--studio-muted); font-size: clamp(1rem, 2vw, 1.2rem); }
+/* The optional link stands between the introduction and the cards. */
+.landing-intro:has(+ .landing-link) { margin-bottom: .35rem; }
+.landing-link { display: inline-flex; align-items: center; gap: .4rem; min-height: 2.75rem; margin-bottom: clamp(.6rem, 1.8vw, 1.15rem); color: var(--studio-accent); font-size: 1rem; font-weight: 700; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .26em; }
+.landing-link svg { flex: none; transition: transform .22s; }
+.landing-link:focus-visible { border-radius: .3rem; }
+@media (hover: hover) {
+  .landing-link:hover { text-decoration-thickness: 2px; }
+  .landing-link:hover svg { transform: translateX(3px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing-link svg { transition: none; }
+  .landing-link:hover svg { transform: none; }
+}
 /* Cards. One column (below 20em), rows with the picture on the left (20em to 48em), three columns (from 48em).
    The picture area has one fixed ratio per layout and its content is out of flow, so neither a picture nor a wrapped title can change it. */
 .landing-cards { display: grid; grid-auto-rows: 1fr; gap: .75rem; }

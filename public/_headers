@@ -3,3 +3,7 @@
 
 /images/optimized/*
   Cache-Control: public, max-age=3600
+
+# Only the files of a story: `/examples/*` would also match the page `/examples/`.
+/examples/:slug/*
+  Cache-Control: public, max-age=3600

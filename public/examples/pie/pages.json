@@ -1,0 +1,26 @@
+{
+  "format": "childrensBook",
+  "title": "Who Ate My Pie?",
+  "language": "en",
+  "pages": [
+    {
+      "kind": "cover"
+    },
+    {
+      "kind": "book",
+      "text": "Bear baked a blueberry pie and set it on the windowsill. When he came back, one slice was missing.\n\"Who ate my pie?\" he growled."
+    },
+    {
+      "kind": "book",
+      "text": "\"Not me,\" squeaked a voice from inside the clock.\nBear looked at the clock. The clock ticked innocently.\nBear had an idea. He put on his grandmother's flowered dress and big hat, sat down by the window and said in a high voice, \"Oh dear, who will help an old lady finish this pie?\""
+    },
+    {
+      "kind": "book",
+      "text": "The little door of the clock flew open and out tumbled Mole, with a napkin already tied around his neck.\n\"I will, madam!\" he said. Then he saw Bear's furry feet."
+    },
+    {
+      "kind": "book",
+      "text": "Bear took off the hat and laughed until the dress split. They ate the rest of the pie together, down to the last crumb. Then Bear put the empty dish on the windowsill, and Mole climbed back into the clock to tell him when it was time for supper."
+    }
+  ]
+}

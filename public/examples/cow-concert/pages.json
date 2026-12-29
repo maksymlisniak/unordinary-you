@@ -1,0 +1,62 @@
+{
+  "format": "comicBook",
+  "title": "The Cow Who Wanted a Concert",
+  "language": "en",
+  "pages": [
+    {
+      "kind": "cover"
+    },
+    {
+      "kind": "comic",
+      "balloons": [
+        {
+          "panel": 1,
+          "side": "left",
+          "text": "Who moves a piano?",
+          "at": 0.16
+        },
+        {
+          "panel": 2,
+          "side": "left",
+          "text": "Follow me!",
+          "at": 0.32
+        },
+        {
+          "panel": 3,
+          "side": "left",
+          "text": "Did you steal it?",
+          "at": 0.2
+        },
+        {
+          "panel": 3,
+          "side": "right",
+          "text": "I borrowed it. My cow Clementine will not give milk without music. But I can't play.",
+          "at": 0.7
+        }
+      ]
+    },
+    {
+      "kind": "comic",
+      "balloons": [
+        {
+          "panel": 2,
+          "side": "left",
+          "text": "It's nearly eight. Should we carry the piano back?",
+          "at": 0.17
+        },
+        {
+          "panel": 2,
+          "side": "right",
+          "text": "Why? The concert has already found its hall.",
+          "at": 0.31
+        },
+        {
+          "panel": 3,
+          "side": "left",
+          "text": "“Same time next week? Clementine is asking.”",
+          "at": 0.45
+        }
+      ]
+    }
+  ]
+}

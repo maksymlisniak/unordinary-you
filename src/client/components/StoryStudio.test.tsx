@@ -40,6 +40,20 @@ describe("Visualize your story", () => {
     expect(keyless.queryByRole("link", { name: /story studio/i })).toBeNull();
   });
 
+  it("has one h1 and two sections of the same system", () => {
+    const view = dom.render(<StoryWorkspace getToken={getToken} restoreDraft={false} />);
+    expect(view.getAllByRole("heading", { level: 1 }).map(item => item.textContent)).toEqual(["Visualize your story."]);
+    expect(view.getAllByRole("heading", { level: 2 }).map(item => item.textContent)).toEqual(["Create your portrait."]);
+    for (const name of [/^Visualize your story/, /^Create your portrait/]) expect(dom.within(view.getByRole("region", { name })).getAllByRole("listitem")).toHaveLength(3);
+  });
+
+  it("links to the finished examples from the story section only", () => {
+    const view = dom.render(<StoryWorkspace getToken={getToken} restoreDraft={false} />);
+    const link = view.getByRole("link", { name: "See finished examples" });
+    expect(link.getAttribute("href")).toBe("/examples");
+    expect(view.getByRole("region", { name: /^Visualize your story/ }).contains(link)).toBe(true);
+  });
+
   it("shows every story format as one card with its picture, title and detail", () => {
     const view = dom.render(<StoryWorkspace getToken={getToken} restoreDraft={false} />);
     const cards = [...view.container.querySelectorAll("button.landing-card")];

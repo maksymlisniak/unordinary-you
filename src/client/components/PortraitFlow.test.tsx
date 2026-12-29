@@ -182,7 +182,7 @@ describe("landing portrait section", () => {
   it("chooses the style on the landing page: each card opens the Photo step, without a separate call to action", () => {
     window.history.replaceState(null, "", "/");
     const view = dom.render(<StoryWorkspace getToken={getToken} restoreDraft={false} requestSignIn={signIn} />);
-    const section = view.getByRole("region", { name: "Or turn your photo into a portrait" });
+    const section = view.getByRole("region", { name: /^Create your portrait/ });
     expect(section.id).toBe("portrait");
     const links = dom.within(section).getAllByRole("link").map(link => link.getAttribute("href"));
     expect(links).toEqual(portraitStyles.map(style => `/portrait?style=${style.slug}&step=photo`));
