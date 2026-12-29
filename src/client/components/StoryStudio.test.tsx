@@ -40,6 +40,17 @@ describe("Visualize your story", () => {
     expect(keyless.queryByRole("link", { name: /story studio/i })).toBeNull();
   });
 
+  it("shows every story format as one card with its picture, title and detail", () => {
+    const view = dom.render(<StoryWorkspace getToken={getToken} restoreDraft={false} />);
+    const cards = [...view.container.querySelectorAll("button.landing-card")];
+    expect(cards.map(card => card.querySelector("strong")?.textContent)).toEqual(["Comic book", "Children’s book", "Motion story"]);
+    for (const card of cards) {
+      expect(card.querySelector(".landing-card-picture > img")?.getAttribute("alt")).toBe("");
+      expect(card.querySelector(".landing-card-detail")?.textContent).not.toBe("");
+      expect(card.querySelector(".landing-card-arrow svg")?.getAttribute("aria-hidden")).toBe("true");
+    }
+  });
+
   it("chooses the format on the landing page, shows it with a change link and moves through the steps in the URL with back/forward", () => {
     const view = dom.render(<StoryWorkspace getToken={getToken} restoreDraft={false} />);
     expect(view.queryByRole("list", { name: "Story progress" })).toBeNull();

@@ -2,9 +2,19 @@
 
 The language of creating portraits and illustrated stories.
 
-## Language
+## Shared terms
 
 **Reference photo**: The person's source photograph used to guide the appearance of a **Portrait** or **Story**.
+
+**Credit**: A unit of a user's monthly allowance reserved for a creation and spent when it succeeds.
+
+**Credit reservation**: The original cost held while a portrait or story job is being resolved.
+
+**Credit period**: A UTC calendar month for which a user receives an allowance of **Credits**.
+
+**My creations**: The signed-in library of a user's portraits and stories.
+
+## Portraits
 
 **Portrait style**: A named artistic direction that guides the appearance of a **Portrait**.
 
@@ -16,16 +26,52 @@ The language of creating portraits and illustrated stories.
 
 **Watermarked portrait**: A version of a **Portrait** bearing the Unordinary You watermark, available to its owner.
 
-**Credit**: A unit of a user's monthly allowance reserved for a creation and spent when it succeeds.
+## Stories
 
-**Credit reservation**: The original cost held while a portrait or story job is being resolved.
+**Story**: An illustrated adaptation of text supplied by a user, made in one **Story format**.
 
-**Credit period**: A UTC calendar month for which a user receives an allowance of **Credits**.
+**Story format**: The type of story a user chooses: **Comic book**, **Children's book** or **Motion story**.
 
-**Story**: An illustrated adaptation of text supplied by a user, created as a comic book, children's book or motion story.
+**Theme**: An optional short text from the user about what the **Story** is about.
 
-**Story format**: The selected structure and output type, either comic book PDF, children's book PDF or motion story MP4.
+**Mood**: The feeling a user chooses for a **Story**. Each format offers two, and each mood has its own drawn or crafted look.
 
-**Story export**: The finished PDF or MP4 produced by the story renderer.
+**Story plan**: The written breakdown of a **Story** into its **Cast** and its pictures in order, made before anything is drawn.
 
-**My creations**: The signed-in library of a user's portraits and stories.
+**Cast**: The recurring or speaking characters of a **Story**, main character first, each with a name and a usual look.
+
+**Reference sheet**: One image of the **Cast**, their clothes and key props, used to keep every later picture consistent. Users never see it. A **Reference photo** guides only this sheet.
+
+**Cover**: The title picture of a **Comic book** or **Children's book**. A **Motion story** has none.
+
+**Storyboard**: One image holding all the pictures of a **Children's book** or **Motion story**, later cut into separate pictures. Users never see it.
+
+**Story export**: The finished file of a **Story**: a PDF for a comic book or children's book, an MP4 for a motion story.
+
+### Comic book
+
+**Comic book**: A **Story** told in drawn strips with speech: a **Cover** and two **Comic pages**.
+
+**Comic page**: A page of three **Strips**, read from top to bottom.
+
+**Strip**: One full-width picture on a **Comic page**, showing a single moment. Also called: panel.
+
+**Balloon**: The words a character says in a **Strip**, at most two balloons per strip. Also called: speech bubble.
+
+**Tail**: The pointed part of a **Balloon** that shows who is speaking.
+
+**Unseen voice**: A speaker the reader can't see. A *hidden* voice comes from something in the picture, such as a closed door; an *outside* voice comes from beyond its edge.
+
+### Children's book
+
+**Children's book**: A **Story** told in pictures and prose: a **Cover** and four **Book pages**.
+
+**Book page**: One illustration with a short passage of the story below it.
+
+### Motion story
+
+**Motion story**: A **Story** told as a short film with music and no spoken words: six **Shots**, 12 seconds in total. Films made earlier have four shots and last 16 seconds. Also called: film.
+
+**Shot**: One picture of a **Motion story**, shown for a few seconds with a slow camera movement.
+
+**Film music**: The instrumental track made for one **Motion story**. It has no voices.

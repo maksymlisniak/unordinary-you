@@ -97,15 +97,13 @@
   }
 }
 
-/* Wooden easel shared by the landing style cards and the portrait canvas. */
-.portrait-easel-card { margin: 0; }
+/* Wooden easel of the portrait flow. */
 .portrait-easel { position: relative; isolation: isolate; display: block; padding: 4% 6% 2%; background: linear-gradient(#efe6d7, #e6dac6); border-radius: .35rem; transition: transform .18s ease; }
 .portrait-easel-stand { position: relative; z-index: -1; display: block; width: 100%; aspect-ratio: 100 / 150; height: auto; }
 .portrait-easel-frame { position: relative; display: block; }
 /* Art spans x 15–85 of the stand; its bottom edge rests on the ledge top (y 114.6 of 150). */
-.portrait-easel-card img { position: absolute; left: 15%; width: 70%; height: auto; aspect-ratio: 3 / 4; object-fit: cover; object-position: 50% 20%; bottom: 23.6%; border-radius: 1px; box-shadow: 1px 0 0 #d9cdb8, 2px 1px 0 #c3b59d, 3px 4px 8px #3a2a1c38; }
 @media (prefers-reduced-motion: reduce) { .portrait-easel { transition: none; } }
-/* The portrait canvas: 3:4 like the 960 × 1280 output and the landing previews, resting on the ledge like the landing artworks. */
+/* The portrait canvas: 3:4 like the 960 × 1280 output, resting on the ledge. */
 .portrait-easel--canvas { padding: 3% 5% 1%; }
 .portrait-easel-canvas {
   position: absolute;
