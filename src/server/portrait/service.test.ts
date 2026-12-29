@@ -7,7 +7,7 @@ import { getDb } from "../db/db";
 import { seedPortraitStyles } from "../db/seed";
 import { portraitGenerations } from "../db/schema";
 import { portraitLifecycle, type PortraitEnv } from "./service";
-import type { PortraitProvider } from "../providers";
+import type { Providers } from "../providers";
 
 const testDb = useTestDatabase();
 function environment() {
@@ -28,7 +28,7 @@ describe("portrait generation", () => {
     const id = await portraitLifecycle(env).create(input);
     expect(await portraitLifecycle(env).create(input)).toBe(id);
     let submissions = 0;
-    const provider: PortraitProvider = { async submit() { submissions++; return "request-1"; }, async result() { return { state: "pending" }; } };
+    const provider: Providers["image"] = { async submit() { submissions++; return { outcome: "accepted", ref: "ref of request-1", requestId: "request-1" }; }, async result() { return { state: "pending" }; } };
     expect(await portraitLifecycle(env).process(id, provider)).toBe(true);
     expect(await portraitLifecycle(env).process(id, provider)).toBe(true);
     expect(submissions).toBe(1);
@@ -38,7 +38,7 @@ describe("portrait generation", () => {
     const { env, objects } = environment();
     const id = await portraitLifecycle(env).create({ userId: "user", idempotencyKey: "two", styleId: 1, image: new Uint8Array([1]).buffer, contentType: "image/png" });
     let submissions = 0;
-    const provider: PortraitProvider = { async submit() { submissions++; throw new Error("network"); }, async result() { return { state: "pending" }; } };
+    const provider: Providers["image"] = { async submit() { submissions++; throw new Error("unexpected"); }, async result() { return { state: "pending" }; } };
     await portraitLifecycle(env).process(id, provider);
     await portraitLifecycle(env).process(id, provider);
     const row = await getDb(testDb.database).select().from(portraitGenerations).where(eq(portraitGenerations.id, id)).get();

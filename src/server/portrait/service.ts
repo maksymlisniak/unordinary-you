@@ -3,8 +3,9 @@ import { credits } from "../credits";
 import { portraitRepository } from "./repository";
 import { portraitStorage, portraitQueue, portraitInputKey } from "./storage";
 import { portraitRetention, PROCESSING_TIMEOUT_MS, PROCESSING_LEASE_MS } from "./retention";
-import { createPortraitProvider, ProviderRejectedError, type PortraitProvider, type ProviderEnv } from "../providers";
-import { selectedPortraitModel } from "./config";
+import { createProviders, ProviderError, type ProviderEnv, type Providers, type Submission } from "../providers";
+import { errorFields, logFailure } from "../log";
+import { getPortraitModel, selectedPortraitModel } from "./config";
 import { limits, type LimitsEnv } from "../limits";
 import { prepareReferenceImage } from "../image-processing/reference";
 import { watermarkPortrait } from "../watermark";
@@ -12,6 +13,7 @@ import { generationCostsFromEnv, type GenerationCostEnv } from "../credits/confi
 import { composePortraitPrompt, loadPromptRegistry } from "../prompts/registry";
 
 export type PortraitEnv = ProviderEnv & GenerationCostEnv & LimitsEnv & { DB: D1Database; PORTRAITS: R2Bucket; STORIES?: R2Bucket; GENERATION_QUEUE: Queue<{ id: string }>; PORTRAIT_MODEL_ID?: string; MONTHLY_CREDITS?: string; IMAGES: ImagesBinding };
+type ImageChannel = Providers["image"];
 const now = () => Date.now();
 const knownSubmissionFailure = (errorCode: string | null) =>
   errorCode === "paid_generation_disabled" || errorCode === "fal_daily_limit_reached" || /^provider_rejected_\d+$/.test(errorCode ?? "");
@@ -58,7 +60,7 @@ async function createGeneration(env: PortraitEnv, input: { userId: string; idemp
   return id;
 }
 
-async function processGeneration(env: PortraitEnv, id: string, provider?: PortraitProvider, watermark = watermarkPortrait): Promise<boolean> {
+async function processGeneration(env: PortraitEnv, id: string, channel?: ImageChannel, watermark = watermarkPortrait): Promise<boolean> {
   const repo = portraitRepository(env.DB); const timestamp = now();
   const row = await repo.get(id);
   if (!row) return false;
@@ -91,7 +93,10 @@ async function processGeneration(env: PortraitEnv, id: string, provider?: Portra
     if (changed) { await portraitStorage(env.PORTRAITS).delete(row.inputKey); }
     return false;
   }
-  provider ??= createPortraitProvider(row.modelId, env);
+  const preset = getPortraitModel(row.modelId);
+  const providers = createProviders(env);
+  if (!channel && !providers.isConfigured(preset.model)) throw new Error("fal_key_not_configured");
+  const images = channel ?? providers.image;
   if (row.status === "queued") {
     const object = await portraitStorage(env.PORTRAITS).get(row.inputKey);
     let prompt: string | undefined;
@@ -117,17 +122,26 @@ async function processGeneration(env: PortraitEnv, id: string, provider?: Portra
       if (changed) await portraitStorage(env.PORTRAITS).delete(row.inputKey);
       return false;
     }
-    let requestId: string;
-    try { requestId = await provider.submit({ prompt, image, contentType: row.inputType }); }
-    catch (error) {
-      const rejected = error instanceof ProviderRejectedError;
-      const changed = rejected
-        ? await failSubmission(`provider_rejected_${error.status}`)
+    let submission: Submission;
+    try {
+      submission = await images.submit(preset.model, {
+        prompt, references: [`data:${row.inputType};base64,${new Uint8Array(image).toBase64()}`],
+        size: preset.outputSize, quality: preset.quality, format: preset.outputFormat,
+      });
+    }
+    // An unexpected error may come after the request was sent.
+    catch (error) { submission = { outcome: "uncertain", code: errorFields(error).errorCode }; }
+    if (submission.outcome !== "accepted") {
+      const { outcome, status: httpStatus } = submission;
+      const errorCode = submission.outcome === "rejected" ? `provider_rejected_${submission.status}` : submission.code;
+      logFailure("generation_submission_failed", { generationId: id, stage: "submission", outcome, errorCode, httpStatus });
+      const changed = outcome === "rejected"
+        ? await failSubmission(errorCode)
         : await repo.transition(id, "submitting", { status: "unknown", errorCode: "submission_outcome_unknown", updatedAt: now() });
       if (changed) await portraitStorage(env.PORTRAITS).delete(row.inputKey);
       return false;
     }
-    await repo.transition(id, "submitting", { status: "processing", providerRequestId: requestId, leaseUntil: null, updatedAt: now() });
+    await repo.transition(id, "submitting", { status: "processing", providerRequestId: submission.requestId, leaseUntil: null, updatedAt: now() });
     return true;
   }
   if (row.status !== "processing" || !row.providerRequestId) return false;
@@ -140,14 +154,18 @@ async function processGeneration(env: PortraitEnv, id: string, provider?: Portra
       const changed = await repo.finish(id, "processing", { status: "failed", errorCode: "processing_timeout", leaseToken: null, leaseUntil: null, updatedAt: now() }, { leaseToken: token });
       if (changed) { await portraitStorage(env.PORTRAITS).delete(row.inputKey); } return false;
     }
-    const result = await provider.result(row.providerRequestId);
+    const saved = row.providerRequestId;
+    // Only the request ID is saved today; a full ref comes from a later version.
+    const result = await images.result(saved.startsWith("{") ? saved : providers.legacyRef(preset.model, saved));
     if (result.state === "pending") return true;
+    if (result.state === "failed") throw new ProviderError(result.code); // retried until the processing timeout
+    const { data: image, contentType } = result.value;
     stage = "watermark";
-    const preview = await watermark(env.IMAGES, result.image);
+    const preview = await watermark(env.IMAGES, image);
     stage = "output_storage";
     const outputKey = `output/${id}/${token}/original`;
     const watermarkedKey = `output/${id}/${token}/watermarked`;
-    await portraitStorage(env.PORTRAITS).put(outputKey, result.image, result.contentType);
+    await portraitStorage(env.PORTRAITS).put(outputKey, image, contentType ?? "image/webp");
     await portraitStorage(env.PORTRAITS).put(watermarkedKey, preview, "image/webp");
     const completedAt = now();
     const completed = await repo.finish(id, "processing", { status: "completed", errorCode: null, outputKey, watermarkedKey, expiresAt: null, leaseToken: null, leaseUntil: null, updatedAt: completedAt }, { leaseToken: token });
@@ -185,7 +203,7 @@ async function maintainGenerations(env: PortraitEnv) {
 export function portraitLifecycle(env: PortraitEnv) {
   return {
     create: (input: Parameters<typeof createGeneration>[1]) => createGeneration(env, input),
-    process: (id: string, provider?: PortraitProvider, watermark?: typeof watermarkPortrait) => processGeneration(env, id, provider, watermark),
+    process: (id: string, channel?: ImageChannel, watermark?: typeof watermarkPortrait) => processGeneration(env, id, channel, watermark),
     maintain: () => maintainGenerations(env),
     async getForUser(id: string, userId: string) {
       const row = await portraitRepository(env.DB).get(id);
@@ -197,10 +215,10 @@ export function portraitLifecycle(env: PortraitEnv) {
       if (!row || row.userId !== userId || row.status !== "completed" || !row.watermarkedKey) return null;
       return portraitStorage(env.PORTRAITS).get(row.watermarkedKey);
     },
-    async handleQueue(batch: MessageBatch<{ id: string }>, provider?: PortraitProvider, watermark?: typeof watermarkPortrait) {
+    async handleQueue(batch: MessageBatch<{ id: string }>, channel?: ImageChannel, watermark?: typeof watermarkPortrait) {
       for (const message of batch.messages) {
         try {
-          const pending = await processGeneration(env, message.body.id, provider, watermark);
+          const pending = await processGeneration(env, message.body.id, channel, watermark);
           if (pending) await portraitQueue(env.GENERATION_QUEUE).enqueue(message.body.id, 10);
           message.ack();
         }

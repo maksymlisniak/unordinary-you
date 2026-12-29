@@ -7,7 +7,7 @@ import type { AppEnv } from "../middlewares/auth";
 import { credits } from "../credits";
 import { testImagesBinding } from "../../../test/images";
 import { interceptD1 } from "../../../test/intercept-d1";
-import { describe, expect, it, spyOn } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { eq } from "drizzle-orm";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { migrate } from "drizzle-orm/d1/migrator";
@@ -22,7 +22,7 @@ import { portraitRepository } from "./repository";
 import { portraitStorage, portraitInputKey } from "./storage";
 import { portraitPromptFixture } from "../../../test/portrait-prompts";
 import { composePortraitPrompt, registryKey } from "../prompts/registry";
-import { createPortraitProvider, ProviderRejectedError, type PortraitProvider } from "../providers";
+import { createProviders, type Providers } from "../providers";
 
 async function setup(deliverQueue = false) {
   const mf = new Miniflare(convertV4MiniflareOptions({
@@ -49,6 +49,10 @@ async function setup(deliverQueue = false) {
 }
 const testImage = new Uint8Array(await Bun.file(`${import.meta.dir}/../../../test/fixtures/reference.jpg`).arrayBuffer()).buffer;
 
+/** Answers of a fake image channel. */
+const accepted = (requestId: string) => ({ outcome: "accepted" as const, ref: `ref of ${requestId}`, requestId });
+const completed = (bytes: number[]) => ({ state: "completed" as const, value: { data: new Uint8Array(bytes).buffer, contentType: "image/webp" } });
+
 const testWatermark = async (_images: PortraitEnv["IMAGES"], image: ArrayBuffer) => new Uint8Array([99, ...new Uint8Array(image)]).buffer;
 
 describe("generation integration", () => {
@@ -69,8 +73,8 @@ describe("generation integration", () => {
       expect(await lifecycle.create(request)).toBe(id);
       const next = await lifecycle.create({ ...request, idempotencyKey: "another-portrait" });
       const sent: string[] = [];
-      const provider: PortraitProvider = {
-        async submit({ prompt }) { sent.push(prompt); return "provider-id"; },
+      const provider: Providers["image"] = {
+        async submit(_model, { prompt }) { sent.push(prompt); return accepted("provider-id"); },
         async result() { return { state: "pending" }; },
       };
       await lifecycle.process(id, provider);
@@ -101,8 +105,8 @@ describe("generation integration", () => {
       });
       const outcomes: string[] = [];
       let submissions = 0;
-      const provider: PortraitProvider = {
-        async submit() { submissions++; return "provider-id"; },
+      const provider: Providers["image"] = {
+        async submit() { submissions++; return accepted("provider-id"); },
         async result() { return { state: "pending" }; },
       };
       const message = { body: { id }, ack() { outcomes.push("ack"); }, retry() { outcomes.push("retry"); } };
@@ -142,8 +146,8 @@ describe("generation integration", () => {
       await bucket.put(legacyInput, testImage);
       await bucket.put(row.inputKey, testImage);
       const sent: string[] = [];
-      const provider: PortraitProvider = {
-        async submit({ prompt }) { sent.push(prompt); return "provider-id"; },
+      const provider: Providers["image"] = {
+        async submit(_model, { prompt }) { sent.push(prompt); return accepted("provider-id"); },
         async result() { return { state: "pending" }; },
       };
       await lifecycle.process(newer, provider);
@@ -170,7 +174,7 @@ describe("generation integration", () => {
       const duplicate = await routes.request("/api/generations", { method: "POST", headers, body: form() }, env);
       expect((await duplicate.json() as { id: string }).id).toBe(id);
       const lifecycle = portraitLifecycle(env);
-      const provider: PortraitProvider = { async submit() { return "test-request"; }, async result() { return { state: "completed", image: new Uint8Array([1, 2, 3]).buffer, contentType: "image/webp" }; } };
+      const provider: Providers["image"] = { async submit() { return accepted("test-request"); }, async result() { return completed([1, 2, 3]); } };
       await lifecycle.process(id, provider, testWatermark);
       await lifecycle.process(id, provider, testWatermark);
       const stranger = { "X-Test-User": "stranger" };
@@ -247,8 +251,8 @@ describe("generation integration", () => {
       const bad = await lifecycle.create({ userId: "user", idempotencyKey: "credit-failure", styleId: 1, image: testImage, contentType: "image/jpeg" });
       expect(await credits(env.DB).balance("user")).toMatchObject({ available: 4, reserved: 6, spent: 0 });
       env.PORTRAIT_CREDITS = "1";
-      const ok: PortraitProvider = { async submit() { return "req-1"; }, async result() { return { state: "completed", image: new Uint8Array([1]).buffer, contentType: "image/webp" }; } };
-      const rejected: PortraitProvider = { async submit() { throw new ProviderRejectedError(400); }, async result() { return { state: "pending" }; } };
+      const ok: Providers["image"] = { async submit() { return accepted("req-1"); }, async result() { return completed([1]); } };
+      const rejected: Providers["image"] = { async submit() { return { outcome: "rejected", status: 400 }; }, async result() { return { state: "pending" }; } };
       await lifecycle.process(good, ok, testWatermark);
       await lifecycle.process(good, ok, testWatermark);
       await lifecycle.process(good, ok, testWatermark);
@@ -261,7 +265,7 @@ describe("generation integration", () => {
     try {
       const lifecycle = portraitLifecycle(env);
       const id = await lifecycle.create({ userId: "user", idempotencyKey: "credit-unknown", styleId: 1, image: testImage, contentType: "image/jpeg" });
-      const provider: PortraitProvider = { async submit() { throw new Error("network"); }, async result() { return { state: "pending" }; } };
+      const provider: Providers["image"] = { async submit() { return { outcome: "uncertain", code: "provider_submit_network_error" }; }, async result() { return { state: "pending" }; } };
       await lifecycle.process(id, provider, testWatermark);
       await lifecycle.maintain();
       expect((await lifecycle.getForUser(id, "user"))?.status).toBe("unknown");
@@ -275,7 +279,7 @@ describe("generation integration", () => {
       const id = await portraitLifecycle(env).create({ userId: "user", idempotencyKey: "credit-recovery", styleId: 1, image: testImage, contentType: "image/jpeg" });
       await realDb.prepare(`CREATE TRIGGER test_fail_finish BEFORE UPDATE ON portrait_generations
         WHEN NEW.status = 'completed' BEGIN SELECT RAISE(ABORT, 'test finish failure'); END`).run();
-      const provider: PortraitProvider = { async submit() { return "req-1"; }, async result() { return { state: "completed", image: new Uint8Array([1]).buffer, contentType: "image/webp" }; } };
+      const provider: Providers["image"] = { async submit() { return accepted("req-1"); }, async result() { return completed([1]); } };
       const lifecycle = portraitLifecycle(env);
       await lifecycle.process(id, provider, testWatermark);
       await expect(lifecycle.process(id, provider, testWatermark)).rejects.toThrow();
@@ -297,7 +301,7 @@ describe("generation integration", () => {
       await realDb.prepare(`CREATE TRIGGER test_fail_finish BEFORE UPDATE ON portrait_generations
         WHEN NEW.status = 'failed' BEGIN SELECT RAISE(ABORT, 'test finish failure'); END`).run();
       let submissions = 0;
-      const provider: PortraitProvider = { async submit() { submissions++; throw new ProviderRejectedError(400); }, async result() { return { state: "pending" }; } };
+      const provider: Providers["image"] = { async submit() { submissions++; return { outcome: "rejected", status: 400 }; }, async result() { return { state: "pending" }; } };
       const lifecycle = portraitLifecycle(env);
       await expect(lifecycle.process(id, provider, testWatermark)).rejects.toThrow();
       expect((await lifecycle.getForUser(id, "user"))?.status).toBe("submitting");
@@ -316,8 +320,8 @@ describe("generation integration", () => {
       const lifecycle = portraitLifecycle(env);
       const create = (userId: string) => lifecycle.create({ userId, idempotencyKey: "quota-retry", styleId: 1, image: testImage, contentType: "image/jpeg" });
       let submissions = 0;
-      const provider: PortraitProvider = {
-        async submit() { submissions++; return "request"; },
+      const provider: Providers["image"] = {
+        async submit() { submissions++; return accepted("request"); },
         async result() { return { state: "pending" }; },
       };
       await lifecycle.process(await create("first"), provider);
@@ -396,7 +400,7 @@ describe("generation integration", () => {
     try {
       const id = await portraitLifecycle(env).create({ userId: "integration-user", idempotencyKey: "one", styleId: 1, image: testImage, contentType: "image/jpeg" });
       expect(messages).toEqual([{ id }]);
-      const provider: PortraitProvider = { async submit() { return "test-request"; }, async result() { return { state: "completed", image: new Uint8Array([82,73,70,70]).buffer, contentType: "image/webp" }; } };
+      const provider: Providers["image"] = { async submit() { return accepted("test-request"); }, async result() { return completed([82,73,70,70]); } };
       expect(await portraitLifecycle(env).process(id, provider, testWatermark)).toBe(true);
       expect(await portraitLifecycle(env).process(id, provider, testWatermark)).toBe(false);
       let row = await getDb(db).select().from(portraitGenerations).where(eq(portraitGenerations.id, id)).get();
@@ -423,7 +427,7 @@ describe("generation integration", () => {
       let release!: () => void; let started!: () => void;
       const entered = new Promise<void>((resolve) => { started = resolve; });
       const hold = new Promise<void>((resolve) => { release = resolve; });
-      const provider: PortraitProvider = { async submit() { count++; started(); await hold; return "req-1"; }, async result() { return { state: "pending" }; } };
+      const provider: Providers["image"] = { async submit() { count++; started(); await hold; return accepted("req-1"); }, async result() { return { state: "pending" }; } };
       const first = lifecycle.process(id, provider, testWatermark);
       await entered;
       await lifecycle.process(id, provider, testWatermark);
@@ -441,7 +445,7 @@ describe("generation integration", () => {
       let started!: () => void;
       const entered = new Promise<void>((resolve) => { started = resolve; });
       const hold = new Promise<void>((resolve) => { release = resolve; });
-      const provider: PortraitProvider = { async submit() { return "req-1"; }, async result() { polls++; started(); await hold; return { state: "pending" }; } };
+      const provider: Providers["image"] = { async submit() { return accepted("req-1"); }, async result() { polls++; started(); await hold; return { state: "pending" }; } };
       await portraitLifecycle(env).process(id, provider, testWatermark);
       const first = portraitLifecycle(env).process(id, provider, testWatermark);
       await entered;
@@ -454,7 +458,7 @@ describe("generation integration", () => {
     const { mf, db, bucket, env } = await setup();
     try {
       const id = await portraitLifecycle(env).create({ userId: "user", idempotencyKey: "rejected", styleId: 1, image: testImage, contentType: "image/jpeg" });
-      const provider: PortraitProvider = { async submit() { throw new ProviderRejectedError(401); }, async result() { return { state: "pending" }; } };
+      const provider: Providers["image"] = { async submit() { return { outcome: "rejected", status: 401 }; }, async result() { return { state: "pending" }; } };
       await portraitLifecycle(env).process(id, provider, testWatermark);
       const row = await getDb(db).select().from(portraitGenerations).where(eq(portraitGenerations.id, id)).get();
       expect(row?.status).toBe("failed");
@@ -530,7 +534,7 @@ describe("generation integration", () => {
       let release!: () => void; let started!: () => void;
       const entered = new Promise<void>((resolve) => { started = resolve; });
       const hold = new Promise<void>((resolve) => { release = resolve; });
-      const provider: PortraitProvider = { async submit() { return "req-1"; }, async result() { started(); await hold; return { state: "completed", image: new Uint8Array([1]).buffer, contentType: "image/webp" }; } };
+      const provider: Providers["image"] = { async submit() { return accepted("req-1"); }, async result() { started(); await hold; return completed([1]); } };
       await portraitLifecycle(env).process(id, provider, testWatermark);
       const processing = portraitLifecycle(env).process(id, provider, testWatermark);
       await entered;
@@ -609,9 +613,9 @@ describe("generation integration", () => {
         if (!failedSend) { failedSend = true; throw new Error("queue unavailable"); }
         deliveries.push(options.delaySeconds);
       } } as unknown as PortraitEnv["GENERATION_QUEUE"];
-      const provider: PortraitProvider = {
-        async submit() { submits++; return "request"; },
-        async result() { polls++; return polls === 1 ? { state: "pending" } : { state: "completed", image: new Uint8Array([1]).buffer, contentType: "image/webp" }; },
+      const provider: Providers["image"] = {
+        async submit() { submits++; return accepted("request"); },
+        async result() { polls++; return polls === 1 ? { state: "pending" } : completed([1]); },
       };
       const message = { body: { id }, ack() { outcomes.push("ack"); }, retry(options: { delaySeconds: number }) { outcomes.push(`retry:${options.delaySeconds}`); } };
       const batch = { messages: [message] } as unknown as MessageBatch<{ id: string }>;
@@ -647,7 +651,7 @@ describe("generation integration", () => {
     try {
       const id = await portraitLifecycle(env).create({ userId: "user", idempotencyKey: "download", styleId: 1, image: testImage, contentType: "image/jpeg" });
       let submits = 0; let polls = 0;
-      const provider: PortraitProvider = { async submit() { submits++; return "req-1"; }, async result() { if (++polls === 1) throw new Error("download failed"); return { state: "completed", image: new Uint8Array([1]).buffer, contentType: "image/webp" }; } };
+      const provider: Providers["image"] = { async submit() { submits++; return accepted("req-1"); }, async result() { if (++polls === 1) throw new Error("download failed"); return completed([1]); } };
       await portraitLifecycle(env).process(id, provider, testWatermark);
       await expect(portraitLifecycle(env).process(id, provider, testWatermark)).rejects.toThrow("download failed");
       await portraitLifecycle(env).process(id, provider, testWatermark);
@@ -687,7 +691,7 @@ describe("generation integration", () => {
       const first = await lifecycle.create({ userId: "user-a", idempotencyKey: "one", styleId: 1, image: testImage, contentType: "image/jpeg" });
       const second = await lifecycle.create({ userId: "user-b", idempotencyKey: "two", styleId: 1, image: testImage, contentType: "image/jpeg" });
       let calls = 0;
-      const provider: PortraitProvider = { async submit() { calls++; return "req-1"; }, async result() { return { state: "pending" }; } };
+      const provider: Providers["image"] = { async submit() { calls++; return accepted("req-1"); }, async result() { return { state: "pending" }; } };
       await lifecycle.process(first, provider);
       await lifecycle.process(first, provider);
       await lifecycle.process(second, provider);
@@ -704,7 +708,7 @@ describe("generation integration", () => {
       const lifecycle = portraitLifecycle(env);
       const id = await lifecycle.create({ userId: "user", idempotencyKey: "malformed-limit", styleId: 1, image: testImage, contentType: "image/jpeg" });
       let submissions = 0;
-      const provider: PortraitProvider = { async submit() { submissions++; return "req-1"; }, async result() { return { state: "pending" }; } };
+      const provider: Providers["image"] = { async submit() { submissions++; return accepted("req-1"); }, async result() { return { state: "pending" }; } };
       const used = () => db.prepare("SELECT submissions FROM fal_daily_usage").first<number>("submissions");
       env.FAL_DAILY_LIMIT = "many";
       await expect(lifecycle.process(id, provider)).rejects.toThrow("invalid_fal_daily_limit");
@@ -718,7 +722,7 @@ describe("generation integration", () => {
     const { mf, db, env } = await setup();
     try {
       const id = await portraitLifecycle(env).create({ userId: "user", idempotencyKey: "claim-first", styleId: 1, image: testImage, contentType: "image/jpeg" });
-      const provider: PortraitProvider = { async submit() { return "req-1"; }, async result() { return { state: "pending" }; } };
+      const provider: Providers["image"] = { async submit() { return accepted("req-1"); }, async result() { return { state: "pending" }; } };
       const whenReserving: unknown[] = [];
       const intercepted = interceptD1(db, sql => sql.includes("fal_daily_usage"), async run => {
         whenReserving.push((await portraitRepository(db).get(id))?.status);
@@ -750,7 +754,7 @@ describe("generation integration", () => {
       const lifecycle = portraitLifecycle(env);
       const id = await lifecycle.create({ userId: "user", idempotencyKey: "watermark-failure", styleId: 1, image: testImage, contentType: "image/jpeg" });
       let submits = 0;
-      const provider: PortraitProvider = { async submit() { submits++; return "req-1"; }, async result() { return { state: "completed", image: new Uint8Array([1, 2]).buffer, contentType: "image/webp" }; } };
+      const provider: Providers["image"] = { async submit() { submits++; return accepted("req-1"); }, async result() { return completed([1, 2]); } };
       await lifecycle.process(id, provider, testWatermark);
       await expect(lifecycle.process(id, provider, async () => { throw new Error("images unavailable"); })).rejects.toThrow("images unavailable");
       let row = await getDb(db).select().from(portraitGenerations).where(eq(portraitGenerations.id, id)).get();
@@ -789,12 +793,122 @@ describe("generation integration", () => {
       expect(row?.inputType).toBe("image/jpeg");
       expect((await bucket.get(row!.inputKey))?.httpMetadata?.contentType).toBe("image/jpeg");
       let received = "";
-      const provider: PortraitProvider = { async submit(input) { received = input.contentType; return "req-1"; }, async result() { return { state: "pending" }; } };
+      const provider: Providers["image"] = { async submit(_model, input) { received = /^data:([^;]+);base64,/.exec(input.references[0])![1]; return accepted("req-1"); }, async result() { return { state: "pending" }; } };
       await lifecycle.process(id, provider, testWatermark);
       expect(received).toBe("image/jpeg");
     } finally { await mf.dispose(); }
   });
 
+});
+
+describe("portraits through the real provider module", () => {
+  type Call = { method: string; url: string; authorization: string | null };
+  let test: Awaited<ReturnType<typeof setup>>;
+  let calls: Call[];
+  /** What the provider answers; a thrown error is a network failure. */
+  let answer: (url: string) => Response;
+  let logs: unknown[];
+  let spies: { mockRestore(): void }[];
+
+  beforeEach(async () => {
+    test = await setup();
+    test.env.FAL_KEY = "test";
+    [calls, logs] = [[], []];
+    spies = [
+      spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async (input, init) => {
+        calls.push({ method: init?.method ?? "GET", url: String(input), authorization: new Headers(init?.headers).get("authorization") });
+        return answer(String(input));
+      }),
+      spyOn(console, "error").mockImplementation(entry => { logs.push(entry); }),
+    ];
+  });
+  afterEach(async () => { spies.forEach(spy => spy.mockRestore()); await test.mf.dispose(); });
+
+  const create = () => portraitLifecycle(test.env).create({ userId: "user", idempotencyKey: "real-provider", styleId: 1, image: testImage, contentType: "image/jpeg" });
+  const process = (id: string) => portraitLifecycle(test.env).process(id, undefined, testWatermark);
+  const row = async (id: string) => (await portraitRepository(test.db).get(id))!;
+  const balance = () => credits(test.db).balance("user");
+  const posts = () => calls.filter(call => call.method === "POST");
+  /** A portrait whose submission was accepted earlier and saved as `providerRequestId`. */
+  const submitted = async (providerRequestId = "saved-id") => {
+    const id = await create();
+    await getDb(test.db).update(portraitGenerations).set({ status: "processing", providerRequestId }).where(eq(portraitGenerations.id, id));
+    return id;
+  };
+  const imageUrl = "https://v3.fal.media/image";
+  const finished = (url = imageUrl) => (requested: string) => requested.endsWith("/status") ? Response.json({ status: "COMPLETED" })
+    : requested === url ? new Response(new Uint8Array([1, 2])) : Response.json({ images: [{ url }] });
+
+  it("fails a portrait the provider refuses for too many requests and releases its credit", async () => {
+    answer = () => Response.json({ detail: "private words" }, { status: 429 });
+    const id = await create();
+    for (let delivery = 0; delivery < 2; delivery++) expect(await process(id)).toBe(false);
+    expect(await row(id)).toMatchObject({ status: "failed", errorCode: "provider_rejected_429" });
+    expect(await balance()).toMatchObject({ available: 10, reserved: 0, spent: 0 });
+    expect(posts()).toHaveLength(1);
+    expect(logs).toEqual([{ event: "generation_submission_failed", generationId: id, stage: "submission", outcome: "rejected", errorCode: "provider_rejected_429", httpStatus: 429 }]);
+  });
+
+  const unclear: [string, () => Response, object][] = [
+    ["a server error", () => new Response("private words", { status: 503 }), { errorCode: "provider_submit_failed", httpStatus: 503 }],
+    ["a lost connection", () => { throw new TypeError("private words"); }, { errorCode: "provider_submit_network_error" }],
+    ["an answer without an ID", () => Response.json({}), { errorCode: "provider_invalid_response" }],
+  ];
+  for (const [name, reply, fields] of unclear) it(`never sends a portrait again after ${name}, and keeps its credit reserved`, async () => {
+    answer = reply;
+    const id = await create();
+    for (let delivery = 0; delivery < 3; delivery++) expect(await process(id)).toBe(false);
+    expect(await row(id)).toMatchObject({ status: "unknown", errorCode: "submission_outcome_unknown", providerRequestId: null });
+    expect(await balance()).toMatchObject({ available: 9, reserved: 1, spent: 0 });
+    expect(await test.bucket.head(portraitInputKey(id))).toBeNull();
+    expect(posts()).toHaveLength(1);
+    expect(logs).toEqual([expect.objectContaining({ event: "generation_submission_failed", generationId: id, outcome: "uncertain", ...fields })]);
+  });
+
+  it("submits with FAL_API_KEY when FAL_KEY is empty", async () => {
+    Object.assign(test.env, { FAL_KEY: "", FAL_API_KEY: "second" });
+    answer = () => Response.json({ request_id: "abc-123" });
+    const id = await create();
+    expect(await process(id)).toBe(true);
+    expect(calls.map(call => call.authorization)).toEqual(["Key second"]);
+    // The preset name and the bare ID, which older code can also read.
+    expect(await row(id)).toMatchObject({ status: "processing", modelId: "gpt-image-2.5-flare-low", providerRequestId: "abc-123" });
+  });
+
+  it("collects a saved bare request ID at the URL it always had", async () => {
+    answer = finished();
+    const id = await submitted();
+    expect(await process(id)).toBe(false);
+    const url = "https://queue.fal.run/openai/gpt-image-2.5/requests/saved-id";
+    expect(calls.map(call => call.url)).toEqual([`${url}/status`, url, imageUrl]);
+    const { status, outputKey } = await row(id);
+    expect(status).toBe("completed");
+    // The provider sent no media type.
+    expect((await test.bucket.head(outputKey!))?.httpMetadata?.contentType).toBe("image/webp");
+  });
+
+  it("collects a saved full ref where the ref says", async () => {
+    answer = () => Response.json({ status: "IN_QUEUE" });
+    expect(await process(await submitted(JSON.stringify({ v: 1, provider: "fal", namespace: "other/model", id: "full-id" })))).toBe(true);
+    expect(calls.map(call => call.url)).toEqual(["https://queue.fal.run/other/model/requests/full-id/status"]);
+  });
+
+  const unusable: [string, (url: string) => Response, string][] = [
+    ["a request the provider did not complete", () => Response.json({ status: "CANCELLED" }), "provider_invalid_status"],
+    ["a result in the provider's secondary storage", finished("https://storage.googleapis.com/falserverless/image"), "provider_invalid_image_url"],
+  ];
+  for (const [name, reply, errorCode] of unusable) it(`retries ${name} until the time limit, without a new submission`, async () => {
+    answer = reply;
+    const id = await submitted();
+    for (let delivery = 0; delivery < 2; delivery++) await expect(process(id)).rejects.toThrow(errorCode);
+    expect(await row(id)).toMatchObject({ status: "processing", errorCode, leaseToken: null });
+    expect(calls.every(call => call.url.startsWith("https://queue.fal.run/"))).toBe(true);
+    await getDb(test.db).update(portraitGenerations).set({ createdAt: Date.now() - 25 * 3_600_000 }).where(eq(portraitGenerations.id, id));
+    expect(await process(id)).toBe(false);
+    expect(await row(id)).toMatchObject({ status: "failed", errorCode: "processing_timeout" });
+    expect(await balance()).toMatchObject({ available: 10, reserved: 0, spent: 0 });
+    expect(posts()).toEqual([]);
+  });
 });
 
 describe.if(process.env.RUN_PAID_FAL_TEST === "1")("paid fal end-to-end", () => {
@@ -804,7 +918,7 @@ describe.if(process.env.RUN_PAID_FAL_TEST === "1")("paid fal end-to-end", () => 
     try {
       await env.STORIES!.put(registryKey, await Bun.file("src/server/prompts/prompts.private.json").text());
       const id = await portraitLifecycle(env).create({ userId: "paid-test", idempotencyKey: crypto.randomUUID(), styleId: 1, image: testImage, contentType: "image/jpeg" });
-      const provider = createPortraitProvider((await getDb(db).select().from(portraitGenerations).where(eq(portraitGenerations.id, id)).get())!.modelId, env);
+      const provider = createProviders(env).image;
       await portraitLifecycle(env).process(id, provider, testWatermark);
       const deadline = Date.now() + 240000;
       while (Date.now() < deadline) {
