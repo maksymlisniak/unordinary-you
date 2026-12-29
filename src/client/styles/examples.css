@@ -1,0 +1,70 @@
+/* The examples page. Its viewer is the product's (story-studio.css); the larger page and the turn buttons beside it apply only here. */
+.examples { padding-top: clamp(.5rem, 2.5vw, 2rem); }
+.story-studio .examples-heading { margin: 0; font-family: "Bricolage Grotesque", sans-serif; font-size: clamp(2.1rem, 6vw, 4.75rem); font-weight: 800; line-height: 1; letter-spacing: -.035em; }
+.examples-heading span { color: var(--studio-accent); }
+.examples-intro { margin-top: .75rem; color: var(--studio-muted); font-size: clamp(1rem, 2vw, 1.2rem); }
+.examples-section { margin-top: clamp(3.25rem, 7vw, 5.5rem); }
+.examples-intro + .examples-section { margin-top: clamp(2rem, 4.5vw, 3.5rem); }
+.story-studio .examples-title { margin: 0; font-size: clamp(1.75rem, 3.6vw, 2.75rem); line-height: 1; }
+.examples-detail { margin: .5rem 0 clamp(1rem, 2vw, 1.5rem); color: var(--studio-muted); font-size: 1rem; }
+.examples-grid { display: grid; gap: 1.25rem; }
+.example-card { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid var(--studio-line); border-radius: 1rem; background: #fffaf0; }
+/* The product's viewer, set into the card's picture area: the card already has the line and the corners. */
+.example-card .story-viewer { padding-inline: .75rem; border: 0; border-bottom: 1px solid var(--studio-line); border-radius: 1rem 1rem 0 0; }
+/* At 200% zoom on a phone the page and its buttons shrink instead of being cut off. */
+.example-card .story-viewer { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 19.99em) {
+  .example-card .viewer-controls { max-width: 100%; }
+  .example-card .viewer-controls button { flex: none; }
+  .example-card .viewer-controls p { min-width: 0; }
+}
+/* The viewer's place while its pages load. */
+.example-waiting .viewer-stage { border-radius: .3rem; background: #faf4e9; }
+.example-waiting .viewer-controls { min-height: 2.75rem; }
+.example-card .story-viewer:focus-visible { outline-offset: -4px; }
+.example-card video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 1rem 1rem 0 0; background: #211d19; }
+.example-card video:focus-visible { outline-offset: -4px; }
+.example-copy { padding: 1rem 1rem .8rem; }
+.example-copy h3 { font-family: "Bricolage Grotesque", sans-serif; font-size: clamp(1.25rem, 2.2vw, 1.75rem); font-weight: 700; letter-spacing: -.04em; line-height: 1.05; text-wrap: balance; }
+.example-mood { margin-top: .3rem; color: var(--studio-muted); font-size: .88rem; line-height: 1.4; }
+.example-card details { margin-top: auto; border-top: 1px solid var(--studio-line); }
+.example-card summary { display: flex; align-items: center; justify-content: space-between; gap: .75rem; min-height: 3rem; padding: .6rem 1rem; border-radius: 0 0 1rem 1rem; font-size: .94rem; font-weight: 700; list-style: none; cursor: pointer; }
+.example-card summary::-webkit-details-marker { display: none; }
+.example-card summary svg { flex: none; color: var(--studio-accent); transition: transform .22s; }
+.example-card details[open] summary { border-radius: 0; }
+.example-card details[open] summary svg { transform: rotate(180deg); }
+.example-card summary:focus-visible { outline-offset: -4px; }
+.example-source { display: grid; gap: .6rem; max-width: 62ch; padding: .5rem 1rem 1.25rem; font-size: 1rem; line-height: 1.55; }
+.examples-section > .studio-primary { margin-top: 1.25rem; }
+@media (hover: hover) { .example-card summary:hover { color: var(--studio-accent); } }
+@media (max-width: 29.99em) { .examples-section > .studio-primary { width: 100%; } }
+/* From tablets up: the page is as wide as its height allows on this screen, but never so narrow that balloon text drops below 12 px.
+   The turn buttons stand beside it and stay in the middle of the screen, so they never cost height and never scroll away. */
+@media (min-width: 48em) {
+  .example-card { --page: clamp(30rem, (100vh - 3rem) * 2 / 3, 38rem); overflow: clip; }
+  .example-card .story-viewer { grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem; column-gap: .75rem; row-gap: .4rem; padding: .75rem .75rem .5rem; }
+  .example-card .viewer-stage { grid-area: 1 / 2; width: min(100%, var(--page)); }
+  .example-card .viewer-controls { display: contents; }
+  .example-card .viewer-controls button { position: sticky; top: calc(50vh - 1.375rem); align-self: start; margin-block: 9rem; }
+  .example-card .viewer-controls button:first-child { grid-area: 1 / 1; }
+  .example-card .viewer-controls button:last-child { grid-area: 1 / 3; }
+  .example-card .viewer-controls p { grid-area: 2 / 2; }
+}
+/* From 64em a 12 px page, its buttons and a readable column fit side by side. */
+@media (min-width: 64em) {
+  .examples-grid { gap: 1.5rem; }
+  .example-card { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: clamp(1.25rem, 2.2vw, 2rem); overflow: visible; border: 0; border-radius: 0; background: none; }
+  .example-card > :first-child { grid-row: 1 / 3; min-width: 0; }
+  .example-card .story-viewer { border: 1px solid var(--studio-line); border-radius: 1rem; }
+  .example-card video { border-radius: 1rem; }
+  .example-copy { padding: .75rem 0 1rem; }
+  .example-copy h3 { font-size: clamp(1.75rem, 2.6vw, 2.25rem); }
+  .example-mood { margin-top: .5rem; font-size: 1rem; }
+  .example-card details { margin: 0; border-bottom: 1px solid var(--studio-line); align-self: start; }
+  .example-card summary { padding-inline: 0; }
+  .example-card summary:focus-visible { outline-offset: 2px; }
+  /* A long story scrolls in its own column and never makes the row taller. */
+  .example-source { max-height: calc(var(--page) * 1.5 - 11rem); overflow-y: auto; padding: .6rem .75rem 1rem 0; }
+  .example-card:has(video) .example-source { max-height: 15rem; }
+}
+@media (prefers-reduced-motion: reduce) { .example-card summary svg { transition: none; } }

@@ -1,0 +1,26 @@
+{
+  "format": "childrensBook",
+  "title": "Little Red Riding Hood",
+  "language": "en",
+  "pages": [
+    {
+      "kind": "cover"
+    },
+    {
+      "kind": "book",
+      "text": "Red was taking a basket of food to her grandmother when she met a wolf in the woods.\n“Where are you going?” he asked.\n“To Grandma’s house,” said Red.\nThe wolf raced ahead, shut Grandma in a cupboard, and climbed into her bed wearing her nightgown."
+    },
+    {
+      "kind": "book",
+      "text": "When Red arrived, she stared at him.\n“Grandma, what big ears you have!”\n“All the better to hear you with.”\n“What big eyes you have!”\n“All the better to see you with.”"
+    },
+    {
+      "kind": "book",
+      "text": "“And what big teeth you have!”\nThe wolf grinned. “All the better to—”\n“RED!” shouted Grandma from the cupboard. “THAT’S A WOLF!”\nRed grabbed a broom and chased him out of the house."
+    },
+    {
+      "kind": "book",
+      "text": "Then she let Grandma out, and they shared the food from the basket.\n“I knew something was wrong,” Red said. “You’d never wear a nightgown with muddy paws.”\nGrandma looked down at her slippers.\n“Of course not,” she said, quietly tucking them under the table."
+    }
+  ]
+}
