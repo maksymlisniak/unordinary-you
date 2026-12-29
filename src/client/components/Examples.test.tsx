@@ -60,6 +60,27 @@ describe("Examples page", () => {
     expect(dom.within(book).getByRole("img", { name: "Illustration for page 1" })).toBeDefined();
   });
 
+  it("cuts a comic page into its three strips, so that balloons stand above the pictures", async () => {
+    // A page with white gutters at one and two thirds of its height, as the browser would decode and draw it.
+    const pixels = new Uint8ClampedArray(512 * 768 * 4).fill(40);
+    for (const top of [250, 506]) pixels.fill(255, top * 512 * 4, (top + 12) * 512 * 4);
+    const originalImage = Object.getOwnPropertyDescriptor(globalThis, "Image");
+    Object.defineProperty(globalThis, "Image", { configurable: true, value: class { src = ""; naturalWidth = 1024; naturalHeight = 1536; async decode() {} } });
+    const context = { drawImage() {}, getImageData: () => ({ data: pixels }) };
+    const canvas = spyOn(window.HTMLCanvasElement.prototype, "getContext").mockImplementation((() => context) as never);
+    try {
+      const view = dom.render(<ExamplesPage />);
+      comeNear(view.getByRole("region", { name: "Comic book" }));
+      const comic = await view.findByRole("region", { name: "The Cow Who Wanted a Concert" });
+      dom.fireEvent.click(dom.within(comic).getByRole("button", { name: "Next page" }));
+      expect(comic.querySelectorAll(".viewer-strip")).toHaveLength(3);
+      expect(dom.within(comic).getByText("Follow me!").closest(".viewer-strip")).not.toBeNull();
+    } finally {
+      canvas.mockRestore();
+      if (originalImage) Object.defineProperty(globalThis, "Image", originalImage); else Reflect.deleteProperty(globalThis, "Image");
+    }
+  });
+
   it("says so when a story's pages cannot load, and still shows the other one", async () => {
     requests.mock.mockRestore();
     requests = mockFetch(path => path.includes("cow-concert") ? new Response("", { status: 404 }) : publicFile(path));
@@ -76,6 +97,7 @@ describe("Examples page", () => {
       ["/examples/postman/film.mp4", "/examples/postman/poster.webp", "none", null, "The postman"],
       ["/examples/dandelion/film.mp4", "/examples/dandelion/poster.webp", "none", null, "The dandelion"],
     ]);
+    for (const film of films) expect(["controls", "playsinline"].filter(name => !film.hasAttribute(name))).toEqual([]);
     const paused: string[] = [];
     films.forEach(film => { film.pause = () => { paused.push(film.getAttribute("aria-label")!); }; });
     dom.fireEvent.play(films[1]);

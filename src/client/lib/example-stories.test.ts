@@ -25,6 +25,14 @@ describe("example stories", () => {
     expect(files.filter(file => file.endsWith(".webp")).reduce((sum, file) => sum + statSync(root + file).size, 0)).toBeLessThan(3_000_000);
   });
 
+  it("caches the files of the stories for an hour, but not the page itself", async () => {
+    const rules = (await Bun.file(new URL("../../../public/_headers", import.meta.url)).text()).split(/\n(?=\/)/).filter(rule => rule.includes("Cache-Control: public, max-age=3600")).map(rule => rule.split("\n")[0]);
+    // Cloudflare's patterns: `:name` is one path segment, `*` is anything, also nothing.
+    const cached = (path: string) => rules.some(rule => new RegExp(`^${rule.replace(/:\w+/g, "[^/]+").replaceAll("*", ".*")}$`).test(path));
+    expect(files.filter(file => !cached(`/examples/${file}`))).toEqual([]);
+    expect(["/examples", "/examples/", "/examples/index.html"].filter(cached)).toEqual([]);
+  });
+
   it("publishes only the page data the viewer shows", async () => {
     const allowed = { manifest: ["format", "language", "pages", "title"], cover: ["kind"], comic: ["balloons", "kind"], book: ["kind", "text"], balloon: ["at", "hidden", "outside", "panel", "side", "text"] };
     for (const { slug, format, title } of exampleStories.filter(story => story.format !== "motionStory")) {
