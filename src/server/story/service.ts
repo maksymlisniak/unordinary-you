@@ -10,6 +10,7 @@ import { prepareReferenceImage } from "../image-processing/reference";
 import { createProviders } from "../providers";
 import { requiredModels, stages, type StoryInput } from "./pipeline";
 import { DEFAULT_PAGE_SIZE, toPage, type PageQuery } from "../pagination";
+import { storyRepository } from "./repository";
 
 type StoryRequest = { story?: unknown; format?: unknown; mood?: unknown; id?: unknown; theme?: unknown; photo?: unknown } | null;
 
@@ -39,8 +40,7 @@ export async function createStory(env: StoryBindings, user: string, input: Story
     return { body: { error: `Choose a mood and enter ${min}–${max} characters.` }, status: 400 as const };
   }
   const id = input.id;
-  const findRequest = () => env.DB.prepare("SELECT id,status,format,mood FROM story_jobs WHERE id=? AND user_id=?")
-    .bind(id, user).first<{ id: string; status: string; format: string; mood: string }>();
+  const findRequest = () => storyRepository(env.DB).findRequest(id, user);
   const findConflict = () => env.DB.prepare(`SELECT id FROM story_jobs WHERE id=? OR
     (user_id=? AND status IN ('uploading','pending','submitting','processing'))
     UNION ALL SELECT generation_id FROM credit_reservations WHERE generation_id=? LIMIT 1`)
@@ -126,19 +126,15 @@ export const storyPreview = (story: string) => { const chars = [...story.trim()]
 
 export async function listStories(env: StoryBindings, user: string, page: PageQuery = { limit: DEFAULT_PAGE_SIZE }) {
   if (!env.DB) logFailure("story_list_unavailable", { errorCode: "not_configured" });
-  const after = page.cursor ? " AND (created_at < ? OR (created_at = ? AND id < ?))" : "";
-  const binds: (string | number)[] = page.cursor ? [user, page.cursor.createdAt, page.cursor.createdAt, page.cursor.id, page.limit + 1] : [user, page.limit + 1];
-  const rows = await env.DB?.prepare(`SELECT id,format,mood,status,stage,created_at AS createdAt,theme,story_preview AS storyPreview,has_photo AS hasPhoto FROM story_jobs WHERE user_id=?${after} ORDER BY created_at DESC, id DESC LIMIT ?`)
-    .bind(...binds).all<{ id: string; format: StoryFormat; mood: string; status: string; stage: number; createdAt: number; theme: string | null; storyPreview: string | null; hasPhoto: number | null }>();
-  const { items, nextCursor } = toPage(rows?.results ?? [], page.limit);
-  return { jobs: items.map(({ hasPhoto, ...job }) => ({ ...job, hasPhoto: hasPhoto === null ? null : Boolean(hasPhoto), total: stages[job.format].length })), nextCursor };
+  const rows = env.DB ? await storyRepository(env.DB).listPage(user, page) : [];
+  const { items, nextCursor } = toPage(rows, page.limit);
+  return { jobs: items.map(job => ({ ...job, total: stages[job.format].length })), nextCursor };
 }
 
 export async function getStoryFile(env: StoryBindings, user: string, id: string) {
-  const job = await env.DB?.prepare("SELECT format FROM story_jobs WHERE id=? AND user_id=? AND status='ready'")
-    .bind(id, user).first<{ format: StoryFormat }>();
-  if (!job) return;
+  const format = env.DB && await storyRepository(env.DB).readyFormat(id, user);
+  if (!format) return;
   const file = await env.STORIES?.get(storyKey(id, "export"));
   if (!file) return void logFailure("story_artifact_missing", { jobId: id, artifact: "export" });
-  return { body: await file.arrayBuffer(), type: job.format === "motionStory" ? "video/mp4" : "application/pdf" };
+  return { body: await file.arrayBuffer(), type: format === "motionStory" ? "video/mp4" : "application/pdf" };
 }

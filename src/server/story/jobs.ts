@@ -6,6 +6,7 @@ import { errorFields, logFailure, logMilestone } from "../log";
 import { createProviders, ProviderError, type ProviderEnv } from "../providers";
 import { StoryError } from "./log";
 import { parsePlan, pictureCount, receiptModels, stages, submission, usesReference, type StoryInput } from "./pipeline";
+import { storyRepository } from "./repository";
 
 export type StoryMessage = { id: string; kind: "story" };
 export type StoryBindings = GenerationCostEnv & LimitsEnv & ProviderEnv & {
@@ -47,9 +48,8 @@ export async function nudgeStory(env: StoryBindings, id: string, delaySeconds = 
 }
 
 export async function maintainStories(env: StoryBindings) {
-  const rows = await env.DB.prepare("SELECT id FROM story_jobs WHERE status NOT IN ('ready','failed','unknown') AND due_at <= ? ORDER BY due_at LIMIT 30")
-    .bind(now()).all<{ id: string }>();
-  await Promise.all(rows.results.map(row => nudgeStory(env, row.id)));
+  const ids = await storyRepository(env.DB).dueIds(now());
+  await Promise.all(ids.map(id => nudgeStory(env, id)));
 }
 
 export async function processStory(env: StoryBindings, id: string) {
