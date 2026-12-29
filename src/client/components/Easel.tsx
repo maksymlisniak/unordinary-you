@@ -22,15 +22,7 @@ export function EaselStand() {
   </svg>;
 }
 
-/** An artwork on a wooden easel, cropped to the 3:4 of the generated portraits, over a beige panel, with the style name below. */
-export function Easel({ image, name, eager = false }: { image: string; name: string; eager?: boolean }) {
-  return <figure className="portrait-easel-card">
-    <span className="portrait-easel"><span className="portrait-easel-frame"><EaselStand /><img src={image} alt={`${name} portrait example`} width={480} height={709} loading={eager ? "eager" : "lazy"} /></span></span>
-    <figcaption>{name}</figcaption>
-  </figure>;
-}
-
-/** The same easel holding a 3:4 canvas (the portrait model outputs 960 × 1280) for the photo, the work in progress and the result. */
+/** The easel holding a 3:4 canvas (the portrait model outputs 960 × 1280) for the photo, the work in progress and the result. */
 export function EaselCanvas({ children, className = "", ...events }: { children: ReactNode; className?: string } & Pick<HTMLAttributes<HTMLDivElement>, "onDragOver" | "onDragLeave" | "onDrop">) {
   return <span className="portrait-easel portrait-easel--canvas"><span className="portrait-easel-frame"><EaselStand /><div className={`portrait-easel-canvas ${className}`} {...events}>{children}</div></span></span>;
 }
