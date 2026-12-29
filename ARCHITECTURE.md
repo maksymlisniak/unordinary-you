@@ -64,7 +64,7 @@ The Cloud Run renderer currently splits storyboards and assembles PDFs and video
 
 ## Credits and privacy
 
-The default allowance is 10 credits per UTC month. The default generation costs are 1 for a portrait, 5 for a comic book, 4 for a children's book and 6 for a motion story. The Worker exposes the current prices in `GET /api/credits`. D1 records each month's original allowance and each reservation's original amount. Changing the prices affects new requests. Changing the monthly allowance affects new periods. Existing jobs and reservations keep their original values. The daily fal submission cap applies across users sharing the database.
+The default allowance is 10 credits per UTC month. The default generation costs are 1 for a portrait, 5 for a comic book, 4 for a children's book and 4 for a motion story. The Worker exposes the current prices in `GET /api/credits`. D1 records each month's original allowance and each reservation's original amount. Changing the prices affects new requests. Changing the monthly allowance affects new periods. Existing jobs and reservations keep their original values. The daily fal submission cap applies across users sharing the database.
 
 Owner checks protect creation data and files. Asset responses use private, non-cacheable headers. Deletion removes the job's objects and row. Account deletion via Clerk webhook also clears the credit ledger. fal receives generation inputs, and Cloud Run receives only the artifacts it needs to render. Their HTTP calls, queue delivery, and R2 writes are separate from D1 transactions.
 
