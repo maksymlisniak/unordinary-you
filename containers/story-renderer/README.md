@@ -32,8 +32,13 @@ against its Chromium and FFmpeg binaries:
 
 ```sh
 docker build -t unordinary-story-renderer:local -f containers/story-renderer/Dockerfile .
-docker run --rm --init -v "$PWD/containers/story-renderer/test_renderer.py:/app/test_renderer.py:ro" \
-  --entrypoint /usr/bin/python3 unordinary-story-renderer:local -m unittest -v test_renderer
+docker run --rm --init \
+  -v "$PWD/containers/story-renderer/test_app.py:/app/test_app.py:ro" \
+  -v "$PWD/containers/story-renderer/test_comic.py:/app/test_comic.py:ro" \
+  -v "$PWD/containers/story-renderer/test_film.py:/app/test_film.py:ro" \
+  -v "$PWD/containers/story-renderer/test_pdf.py:/app/test_pdf.py:ro" \
+  -v "$PWD/containers/story-renderer/test_storyboard.py:/app/test_storyboard.py:ro" \
+  --entrypoint /usr/bin/python3 unordinary-story-renderer:local -m unittest -v
 ```
 
 ## Deploy the renderer to Cloud Run

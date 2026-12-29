@@ -4,7 +4,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --create-home renderer
 WORKDIR /app
-COPY containers/story-renderer/app.py /app/app.py
+COPY containers/story-renderer/app.py containers/story-renderer/comic.py containers/story-renderer/common.py \
+    containers/story-renderer/film.py containers/story-renderer/pdf.css containers/story-renderer/pdf.py \
+    containers/story-renderer/storyboard.py /app/
 COPY containers/story-renderer/fonts/ /app/fonts/
 USER renderer
 ENV PORT=8080 PYTHONUNBUFFERED=1
