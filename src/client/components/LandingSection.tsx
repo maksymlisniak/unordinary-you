@@ -1,7 +1,7 @@
 import type { ReactNode, Ref } from "react";
 import { ArrowRight } from "lucide-react";
 
-/** One landing section: heading, one-line introduction, an optional link and its list of `LandingCard` items (`<li>`). The first section is the page's `h1`. */
+/** One landing section: heading, short introduction (what it makes and what you do), an optional link and its list of `LandingCard` items (`<li>`). The first section is the page's `h1`. */
 export function LandingSection({ id, level, title, intro, link, headingRef, children }: {
   id: string; level: 1 | 2; title: string; intro: string; link?: { href: string; text: string }; headingRef?: Ref<HTMLHeadingElement>; children: ReactNode;
 }) {

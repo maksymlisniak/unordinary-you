@@ -248,7 +248,7 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
 
     {initial.library ? null : <>
       {step === 0 && <div className="landing studio-enter">
-        <LandingSection id="story" level={1} title="Visualize your story" intro="Choose how you’d like to tell it." link={{ href: "/examples", text: "See finished examples" }} headingRef={heading}>
+        <LandingSection id="story" level={1} title="Visualize your story" intro="Write a few lines about something that happened or something you imagined, and get it back as a finished comic, children’s book or short film to download and share. Add a photo of yourself and the main character will look like you." link={{ href: "/examples", text: "See finished examples" }} headingRef={heading}>
           {(Object.keys(formats) as StoryFormat[]).map(key => <li key={key}><LandingCard title={storyFormats[key].label} detail={storyFormats[key].detail} onSelect={() => selectFormat(key)}
             picture={<img src={`/images/story/${formats[key].art}.webp`} alt="" style={{ objectPosition: formats[key].crop }} />} /></li>)}
         </LandingSection>
