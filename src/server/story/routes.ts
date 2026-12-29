@@ -3,7 +3,7 @@ import { bodyLimit } from "hono/body-limit";
 import { storyPhotoLimit } from "../../shared/story";
 import type { AppEnv } from "../middlewares/auth";
 import type { StoryBindings } from "./jobs";
-import { errorFields, logFailure, requestJobId } from "./log";
+import { errorFields, logFailure, requestJobId } from "../log";
 import { createStory, getStoryFile, listStories } from "./service";
 import { getStoryPage, getStoryPages, getStoryThumbnail } from "./pages";
 import { deleteStory, type DeletionEnv } from "../deletion";

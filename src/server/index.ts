@@ -1,16 +1,16 @@
 import { clerkMiddleware, getAuth } from "@clerk/hono";
 import { Hono } from "hono";
 
-import { generationLifecycle, type GenerationEnv } from "./generation/service";
+import { portraitLifecycle, type PortraitEnv } from "./portrait/service";
 import type { MessageBatch } from "@cloudflare/workers-types";
 import { authenticateWithClerk, checkAuthConfig, requireUser, type AppEnv } from "./middlewares/auth";
 import { createCreditRoutes } from "./credits/routes";
-import { createGenerationRoutes } from "./generation/routes";
+import { createPortraitRoutes } from "./portrait/routes";
 import { portraitQuiz } from "./styles/quiz";
 import { createStylesRoutes } from "./styles";
 
 import { maintainStories, processStory, type StoryBindings } from "./story/jobs";
-import { errorFields, logFailure } from "./story/log";
+import { errorFields, logFailure } from "./log";
 import { storyRoutes } from "./story/routes";
 import { createClerkWebhookRoutes } from "./webhooks/clerk";
 import { handlePurgeMessage, type DeletionEnv, type PurgeMessage } from "./deletion";
@@ -35,7 +35,7 @@ app.get("/api/me", (c) => {
 app.use("/api/credits/*", checkAuthConfig, authenticateWithClerk, requireUser);
 app.route("/api/credits", createCreditRoutes());
 app.use("/api/generations/*", checkAuthConfig, authenticateWithClerk, requireUser);
-app.route("/api/generations", createGenerationRoutes());
+app.route("/api/generations", createPortraitRoutes());
 app.use("/api/stories/*", checkAuthConfig, authenticateWithClerk, requireUser);
 app.route("/api/stories", storyRoutes);
 // Signed by Svix, not by a Clerk session: intentionally outside the auth middleware.
@@ -43,7 +43,7 @@ app.route("/api/webhooks/clerk", createClerkWebhookRoutes());
 app.route("/api/styles", createStylesRoutes());
 app.get("/api/portrait-quiz", (c) => c.json(portraitQuiz));
 
-type WorkerEnv = GenerationEnv & Partial<Pick<StoryBindings, "STORIES">> & Omit<StoryBindings, "STORIES"> & { CLERK_WEBHOOK_SIGNING_SECRET?: string };
+type WorkerEnv = PortraitEnv & Partial<Pick<StoryBindings, "STORIES">> & Omit<StoryBindings, "STORIES"> & { CLERK_WEBHOOK_SIGNING_SECRET?: string };
 type QueueMessage = { id: string; kind?: "story" | "purge"; sweep?: PurgeMessage["sweep"] };
 
 export { app };
@@ -52,7 +52,7 @@ export default {
   async queue(batch: MessageBatch<QueueMessage>, env: WorkerEnv) {
     const portraits = batch.messages.filter(message => !message.body.kind) as unknown as MessageBatch<{ id: string }>["messages"];
     await Promise.all([
-      portraits.length ? generationLifecycle(env).handleQueue({ ...batch, messages: portraits }) : undefined,
+      portraits.length ? portraitLifecycle(env).handleQueue({ ...batch, messages: portraits }) : undefined,
       ...batch.messages.filter(message => message.body.kind === "purge").map(async message => {
         try { await handlePurgeMessage(env as unknown as DeletionEnv, message.body as PurgeMessage); message.ack(); }
         catch { console.error({ event: "account_purge_failed" }); message.retry({ delaySeconds: 60 }); }
@@ -70,6 +70,6 @@ export default {
     ]);
   },
   async scheduled(_event: unknown, env: WorkerEnv) {
-    await Promise.all([generationLifecycle(env).maintain(), env.STORIES ? maintainStories({ ...env, STORIES: env.STORIES }) : undefined]);
+    await Promise.all([portraitLifecycle(env).maintain(), env.STORIES ? maintainStories({ ...env, STORIES: env.STORIES }) : undefined]);
   },
 };

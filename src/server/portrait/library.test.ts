@@ -8,7 +8,7 @@ import { seedPortraitStyles } from "../db/seed";
 import { portraitGenerations } from "../db/schema";
 import type { AppEnv } from "../middlewares/auth";
 import { app } from "../index";
-import { createGenerationRoutes } from "./routes";
+import { createPortraitRoutes } from "./routes";
 
 describe("GET /api/generations", () => {
   it("requires sign-in", async () => {
@@ -36,7 +36,7 @@ describe("GET /api/generations", () => {
       ]);
       const routes = new Hono<AppEnv>();
       routes.use("*", async (c, next) => { c.set("userId", c.req.header("X-Test-User") ?? "owner"); await next(); });
-      routes.route("/api/generations", createGenerationRoutes());
+      routes.route("/api/generations", createPortraitRoutes());
       const response = await routes.request("/api/generations", {}, { DB: db });
       expect(response.status).toBe(200);
       expect(response.headers.get("cache-control")).toBe("private, no-store");

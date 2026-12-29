@@ -22,7 +22,7 @@ function matches(id: string, from: Generation["status"], guard?: Guard) {
 }
 
 /** Atomic transitions are conditional on the observed state and, for leased work, ownership. */
-export function generationRepository(database: D1Database) {
+export function portraitRepository(database: D1Database) {
   const db = getDb(database);
   function settlement(id: string, status: FinalState, condition: ReturnType<typeof matches>) {
     return db.update(creditReservations)
@@ -59,4 +59,4 @@ export function generationRepository(database: D1Database) {
   };
 }
 
-export type PortraitRepository = ReturnType<typeof generationRepository>;
+export type PortraitRepository = ReturnType<typeof portraitRepository>;
