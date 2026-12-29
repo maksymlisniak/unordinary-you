@@ -31,7 +31,8 @@ export async function createStory(env: StoryBindings, user: string, input: Story
   }
   const format = input.format as StoryFormat;
   const { min, max, moods } = storyFormats[format];
-  const story = input.story.trim();
+  // Browsers send multipart line breaks as CRLF; count and store them as LF, like the form does.
+  const story = input.story.replace(/\r\n?/g, "\n").trim();
   if (storyLength(story) < min || storyLength(story) > max || !Object.hasOwn(moods, input.mood)) {
     return { body: { error: `Choose a mood and enter ${min}–${max} characters.` }, status: 400 as const };
   }
