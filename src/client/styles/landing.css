@@ -1,6 +1,8 @@
 /* The landing page: two equal sections, one heading pattern, one grid and one card. */
 .landing { padding-top: clamp(.5rem, 2.5vw, 2rem); }
 .landing-section { scroll-margin-top: 1.5rem; }
+/* Here the header takes two lines while it loads and one (28px less) once the account status is known, which is after the browser has scrolled to `/#portrait`. */
+@media (width < 27.5em) { .landing-section { scroll-margin-top: 3.25rem; } }
 .landing-section + .landing-section { margin-top: clamp(3.25rem, 7vw, 5.5rem); }
 .story-studio .landing-title { margin: 0; font-family: "Bricolage Grotesque", sans-serif; font-size: clamp(2.1rem, 6vw, 4.75rem); font-weight: 800; line-height: 1; letter-spacing: -.035em; }
 .landing-title span { color: var(--studio-accent); }
