@@ -1,67 +1,43 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
 const h2 = "font-display-zine text-xl font-bold text-[#181513]";
-const h3 = "pt-2 font-semibold text-[#181513]";
-const link = "underline underline-offset-4";
+const name = "font-semibold text-[#181513]";
 ---
 <BaseLayout themeClass="theme-zine" title="Privacy — Unordinary You" description="How Unordinary You handles your stories, photos and portraits.">
   <main class="mx-auto min-h-[65vh] max-w-3xl px-5 py-16 text-[#181513] sm:px-8">
     <a href="/" class="text-sm font-semibold text-[#7a1c24] underline underline-offset-4">← Back to the studio</a>
     <h1 class="font-display-zine mt-8 text-5xl font-extrabold tracking-tight">Privacy</h1>
+    <p class="mt-4 text-lg text-[#524a42]">What we collect, who we share it with, and how you can delete it.</p>
     <div class="mt-8 space-y-10 text-base leading-relaxed text-[#524a42]">
       <section class="space-y-3">
-        <h2 class={h2}>Your account</h2>
-        <p>Clerk handles sign-in and keeps your account information. In our database, your stories, portraits and credits are connected to your Clerk user ID.</p>
+        <h2 class={h2}>What we collect</h2>
+        <p>We store your account ID, the stories you write, the photos you add, the stories and portraits we create for you, and a record of the credits you use. Other users cannot see your creations, and we don’t publish them.</p>
+        <p>A photo you add for a portrait is deleted from our storage once the portrait is finished. A photo you add to a story is kept with that story.</p>
+        <p>Like most websites, ours keeps request logs. They can include your IP address and browser details.</p>
       </section>
       <section class="space-y-3">
-        <h2 class={h2}>What we store</h2>
-        <p>We keep stories and portraits until you delete them or your account, and credit records until you delete your account. We don’t publish your creations: the <a class={link} href="/examples">examples</a> on this site are our own.</p>
-        <h3 class={h3}>Stories</h3>
-        <p>We keep your story text, theme, reference photo, intermediate work and finished file in private Cloudflare storage. The photo is a resized copy.</p>
-        <p>So that My creations can list your stories, our Cloudflare database also keeps the format, mood, theme, the first 300 characters of the story, whether you added a photo, the status and the date.</p>
-        <h3 class={h3}>Portraits</h3>
-        <p>We keep a prepared copy of your photo in private Cloudflare storage only while your portrait is being made. It is deleted once the portrait is finished or the request has ended without a result.</p>
-        <p>We keep the generated portrait and a copy with an Unordinary You watermark. Only you can view and download the watermarked copy while signed in. The copy without the watermark is never shown or sent to anyone. Our database keeps the style, status and dates.</p>
-        <p>Older portraits that expired under our earlier 24-hour limit stay listed as “Expired”, without images.</p>
-        <h3 class={h3}>Credits</h3>
-        <p>We keep your monthly credit balance and a record of the credits each creation used: your user ID, the amount, the month, the status, dates and the creation’s ID. If we cannot confirm whether a portrait request went through, its credits stay reserved.</p>
+        <h2 class={h2}>Who we share it with</h2>
+        <p>We use these services to run Unordinary You:</p>
+        <ul class="list-disc space-y-2 pl-5">
+          <li><strong class={name}>Clerk</strong> handles sign-in and your account details.</li>
+          <li><strong class={name}>Cloudflare</strong> hosts the site and your data, and prepares your images.</li>
+          <li><strong class={name}>fal</strong> receives your story text and photos to create your stories and portraits with AI. It also uses OpenRouter to plan stories.</li>
+          <li><strong class={name}>Google</strong> turns the finished artwork and text into your PDF or video, and provides the fonts on this site, so it can see your IP address.</li>
+        </ul>
+        <p>Avoid adding private information you don’t want to share with them. Each service has its own privacy policy.</p>
       </section>
       <section class="space-y-3">
-        <h2 class={h2}>How we process it</h2>
-        <p>Cloudflare Images converts each photo to a JPEG of at most 1024 × 1024 pixels. We store and send only this prepared copy, not the original file.</p>
-        <h3 class={h3}>Stories</h3>
-        <p>We send your story, theme and choices to fal, where AI models plan the story and create the artwork and, for films, the music. The planning step uses a language model that fal reaches through OpenRouter. If you add a photo, we also send its prepared copy to fal to draw the main character.</p>
-        <p>Our renderer on Google Cloud Run receives the artwork, the text for your pages and the music needed to build your PDF or video. It works in temporary storage and returns the finished file to us.</p>
-        <h3 class={h3}>Portraits</h3>
-        <p>We send the prepared photo and our instructions for the chosen style to fal, which creates the portrait. Cloudflare Images then adds the watermark.</p>
+        <h2 class={h2}>Cookies and your browser</h2>
+        <p>Clerk uses cookies to keep you signed in. If you sign in while making something, your browser temporarily saves your draft, including your photo, so you can continue. It also remembers the portrait you are working on.</p>
       </section>
       <section class="space-y-3">
-        <h2 class={h2}>In your browser</h2>
-        <p>Clerk sets cookies that sign-in needs to work. Your browser also requests fonts from Google Fonts, so Google can see your IP address.</p>
-        <p>If you sign in in the middle of a story or portrait, your browser saves a draft so you can continue: the step you were on, the format or style, the mood, theme and story text, and the photo you selected. The draft stays in this browser’s site storage and is tied to this tab. It is not sent to us until you create something.</p>
-        <p>The draft is removed once it has been restored after sign-in, when you start a story or portrait, or when you start over. If the page switches to another account, the draft is discarded. It expires after 30 minutes, but if you close the page first, a copy may remain until you next save or restore a draft. You can also clear it in your browser’s site data settings.</p>
-        <p>After you start a portrait, this tab also remembers its ID and your user ID so it can show the result again. It forgets them when you start over or close the tab.</p>
-      </section>
-      <section class="space-y-3">
-        <h2 class={h2}>Deleting your creations</h2>
-        <p>Open My creations, choose Delete on a story or portrait, then confirm. We immediately delete its entry and everything we stored for it: the text, photo, intermediate work and finished files, including both copies of a portrait. Something still being made can be deleted once it has finished.</p>
-        <p>Credits already used stay used, and we keep the credit record until you delete your account.</p>
-      </section>
-      <section class="space-y-3">
-        <h2 class={h2}>Deleting your account</h2>
-        <p>When you delete your account, Clerk tells us, and we delete all of your portraits, stories and credit records. This cannot be undone, so download your creations first if you want to keep them.</p>
-        <p>Deletion is not always instant. Large accounts are cleared in batches, usually within minutes, and anything that was still being made is checked again about 15 minutes later. Failed steps are retried, which can take longer.</p>
+        <h2 class={h2}>Deleting your data</h2>
+        <p>You can delete a story or portrait in My creations, or delete your whole account. Deleting your account removes your stories, portraits, photos and credit records. It cannot be undone, so download your creations first if you want to keep them.</p>
+        <p>Deletion usually starts within minutes, but some files can take longer to remove. If you delete only a story or portrait, the record of the credits it used stays until you delete your account.</p>
       </section>
       <section class="space-y-3">
         <h2 class={h2}>What stays after deletion</h2>
-        <p>Cloudflare keeps backups of our database for up to 30 days. Deleted data can remain in those backups until they expire.</p>
-        <p>Cloudflare keeps logs of requests to our site for up to 7 days. They can include the address requested, your IP address and browser details. Our own log entries identify creations by ID and do not contain your user ID, text or photos.</p>
-        <p>The total number of AI requests per day stays, but does not show who made them.</p>
-        <p>Deleting a creation or your account here does not delete what fal has already received. By default, fal keeps the inputs and outputs of each request for up to 90 days, including your story text and prepared photo. Files that fal generated may be kept longer.</p>
-      </section>
-      <section class="space-y-3">
-        <h2 class={h2}>Hosting and providers</h2>
-        <p>Cloudflare hosts the site, database, files and background work, and prepares images. Clerk provides sign-in. fal runs or reaches the AI models, including through OpenRouter. Google Cloud Run builds the finished PDFs and videos, and Google Fonts provides fonts. These providers process information under their own privacy policies.</p>
+        <p>Deleted data can remain in backups for up to 30 days, and logs are kept for up to 7 days. We also keep daily usage totals that do not show who you are. We cannot delete what fal has already received. By default, it keeps your story text and photos for up to 90 days, and may keep the images and other files it creates for longer.</p>
       </section>
     </div>
   </main>
