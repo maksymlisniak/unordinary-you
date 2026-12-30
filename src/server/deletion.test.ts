@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { Hono } from "hono";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { migrate } from "drizzle-orm/d1/migrator";
-import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
+import type { D1Database, R2Bucket, R2ListOptions } from "@cloudflare/workers-types";
 import { getDb } from "./db/db";
 import { seedPortraitStyles } from "./db/seed";
 import type { AppEnv } from "./middlewares/auth";
@@ -235,6 +235,113 @@ describe("what a deletion touches", () => {
     expect([await items(), await stored()]).toEqual([[uuid(99)], [uuid(99)]]);
     expect(await ledger()).toEqual(credit.filter(row => row.user_id === "other"));
     expect(test.sent).toHaveLength(1);
+  });
+
+  it("deletes every page of an item's files, and none of an item whose ID starts the same", async () => {
+    const paged = (bucket: R2Bucket) => new Proxy(bucket, { get(target, name) {
+      const value = Reflect.get(target, name);
+      if (typeof value !== "function") return value;
+      return name === "list" ? (options: R2ListOptions) => target.list({ ...options, limit: 2 }) : value.bind(target);
+    } });
+    const env = { ...test.env, PORTRAITS: paged(test.env.PORTRAITS), STORIES: paged(test.env.STORIES) };
+    for (const act of [
+      async () => { await deletePortrait(env, "owner", "p1"); await deleteStory(env, "owner", "s1"); },
+      () => handlePurgeMessage(env, purge),
+      () => handlePurgeMessage(env, { ...purge, sweep: { portraits: ["p1"], stories: ["s1"] } }),
+    ]) {
+      await test.portrait("p1", "owner"); await test.story("s1", "owner");
+      await test.portrait("p10", "other"); await test.story("s10", "other");
+      for (let index = 0; index < 5; index++) await test.env.PORTRAITS.put(`output/p1/late/${index}`, png);
+      await act();
+      expect(await items()).toEqual(["p10", "s10"]);
+      expect((await test.keysIn(test.env.PORTRAITS)).toSorted()).toEqual(["input/p10", "output/p10/t/original", "output/p10/t/watermarked"]);
+      expect((await test.keysIn(test.env.STORIES)).toSorted()).toEqual(["cover", "cover-request", "export", "input", "plan"].map(name => `stories/s10/${name}`));
+      for (const table of ["portrait_generations", "story_jobs"]) await test.env.DB.prepare(`DELETE FROM ${table}`).run();
+    }
+  });
+
+  it("sends the sweep of both kinds and the next batch as two messages, the sweep first and later", async () => {
+    for (let index = 0; index < PURGE_BATCH; index++) await test.portrait(uuid(index), "owner", index ? "completed" : "processing");
+    await test.story("running", "owner", "pending"); await test.story("done", "owner");
+    await handlePurgeMessage(test.env, purge);
+    expect(test.sent).toEqual([
+      { body: { ...purge, sweep: { portraits: [uuid(0)], stories: ["running"] } }, delaySeconds: 900 },
+      { body: purge, delaySeconds: undefined },
+    ]);
+  });
+
+  for (const kind of ["portrait", "story"] as const) it(`sends both messages for exactly one full batch of the user's ${kind} items with one in progress`, async () => {
+    for (let index = 0; index < PURGE_BATCH; index++) await test[kind](uuid(index), "owner", index ? "failed" : "processing");
+    await addCredits("owner");
+    const credit = await ledger();
+    await handlePurgeMessage(test.env, purge);
+    const sweep = { portraits: [] as string[], stories: [] as string[], [kind === "portrait" ? "portraits" : "stories"]: [uuid(0)] };
+    expect(test.sent.map(item => item.body)).toEqual([{ ...purge, sweep }, purge]);
+    expect([await items(), await stored(), await ledger()]).toEqual([[], [], credit]);
+  });
+
+  it("finishes in one run when neither kind fills a batch, however many items there are together", async () => {
+    for (let index = 0; index < PURGE_BATCH - 1; index++) { await test.portrait(uuid(index), "owner"); await test.story(`s${index}`, "owner"); }
+    await addCredits("owner");
+    await handlePurgeMessage(test.env, purge);
+    expect([await items(), await stored(), await ledger(), test.sent]).toEqual([[], [], [], []]);
+  });
+
+  it("sweeps late files of exactly the named items, under old and new keys, and then rows that came back", async () => {
+    const late = async (id: string) => {
+      for (const key of [`input/${id}`, portraitInputKey(id), `output/${id}/late/original`]) await test.env.PORTRAITS.put(key, png);
+      for (const name of ["input", "cover"]) await test.env.STORIES.put(`stories/${id}/${name}`, png);
+    };
+    for (const id of ["p1", "p2", "s1", "s2", "kept"]) await late(id);
+    await test.story("back", "owner"); await test.story("theirs", "other");
+    await handlePurgeMessage(test.env, { ...purge, sweep: { portraits: ["p1", "p2"], stories: ["s1", "s2"] } });
+    const owners = async (bucket: R2Bucket) => [...new Set((await test.keysIn(bucket)).map(key => key.split("/")[1]))].sort();
+    expect(await owners(test.env.PORTRAITS)).toEqual(["kept", "s1", "s2"]);
+    expect(await owners(test.env.STORIES)).toEqual(["kept", "p1", "p2", "theirs"]);
+    expect(await items()).toEqual(["theirs"]);
+  });
+
+  describe("without a binding", () => {
+    beforeEach(async () => {
+      await test.portrait(uuid(1), "owner"); await test.story("s1", "owner");
+      await addCredits("owner");
+    });
+
+    it("purges portraits, then stories, then credits, and stops at the first it has no storage for", async () => {
+      const credit = await ledger();
+      await expect(handlePurgeMessage({ ...test.env, PORTRAITS: undefined }, purge)).rejects.toThrow("portrait_storage_unavailable");
+      expect([await items(), await stored(), await ledger()]).toEqual([[uuid(1), "s1"], [uuid(1), "s1"], credit]);
+      await expect(handlePurgeMessage({ ...test.env, STORIES: undefined }, purge)).rejects.toThrow("story_storage_unavailable");
+      expect([await items(), await stored(), await ledger()]).toEqual([["s1"], ["s1"], credit]);
+    });
+
+    it("keeps a single item it has no storage for", async () => {
+      await expect(deletePortrait({ ...test.env, PORTRAITS: undefined }, "owner", uuid(1))).rejects.toThrow("portrait_storage_unavailable");
+      await expect(deleteStory({ ...test.env, STORIES: undefined }, "owner", "s1")).rejects.toThrow("story_storage_unavailable");
+      expect([await items(), await stored()]).toEqual([[uuid(1), "s1"], [uuid(1), "s1"]]);
+    });
+
+    it("skips the portrait sweep quietly and refuses the story sweep", async () => {
+      await deletePortrait(test.env, "owner", uuid(1));
+      await test.env.STORIES.put("stories/late/cover", png);
+      await handlePurgeMessage({ ...test.env, PORTRAITS: undefined }, { ...purge, sweep: { portraits: ["gone"], stories: ["late"] } });
+      expect([await items(), await stored(), await ledger()]).toEqual([[], [], []]);
+      await test.env.PORTRAITS.put("input/late", png);
+      await expect(handlePurgeMessage({ ...test.env, STORIES: undefined }, { ...purge, sweep: { portraits: ["late"], stories: ["late"] } })).rejects.toThrow("story_storage_unavailable");
+      expect(await stored()).toEqual([]); // The portraits were swept before.
+    });
+
+    it("needs the queue only when something is left to do", async () => {
+      const env = { ...test.env, GENERATION_QUEUE: undefined };
+      await handlePurgeMessage(env, purge);
+      expect([await items(), await ledger()]).toEqual([[], []]);
+      await test.portrait(uuid(2), "owner", "queued");
+      await expect(handlePurgeMessage(env, purge)).rejects.toThrow("purge_queue_unavailable");
+      await test.story("s2", "owner", "pending");
+      await expect(handlePurgeMessage(env, purge)).rejects.toThrow("purge_queue_unavailable");
+      for (let index = 0; index < PURGE_BATCH; index++) await test.story(`many-${index}`, "owner");
+      await expect(handlePurgeMessage(env, purge)).rejects.toThrow("purge_queue_unavailable");
+    });
   });
 
   describe("when it is interrupted", () => {
