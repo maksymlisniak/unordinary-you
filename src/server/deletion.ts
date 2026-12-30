@@ -1,6 +1,5 @@
 import type { D1Database, Queue, R2Bucket } from "@cloudflare/workers-types";
 import { credits } from "./credits";
-import { getDb, withD1Errors } from "./db/db";
 import * as portrait from "./portrait/deletion";
 import * as story from "./story/deletion";
 
@@ -26,9 +25,7 @@ export async function purgeUserBatch(env: DeletionEnv, userId: string) {
   const stories = await story.purgeBatch(env, userId, PURGE_BATCH);
   const sweep = { portraits: portraits.activeIds, stories: stories.activeIds };
   const more = portraits.count === PURGE_BATCH || stories.count === PURGE_BATCH;
-  if (!more) {
-    await withD1Errors(getDb(env.DB).batch(credits(env.DB).purgeStatements(userId)));
-  }
+  if (!more) await credits(env.DB).purge(userId);
   return { more, sweep };
 }
 

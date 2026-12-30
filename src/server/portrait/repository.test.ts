@@ -148,6 +148,16 @@ describe("ending a portrait", () => {
   });
 });
 
+describe("reading a portrait", () => {
+  const test = useTestDatabase();
+
+  it("reports a failure with D1's own error, without the values that were sent", async () => {
+    await test.database.prepare("DROP TABLE portrait_generations").run();
+    const error = await portraitRepository(test.database).get(id).then(() => undefined, (reason: unknown) => reason);
+    expect((error as Error).message).toStartWith("D1_ERROR: no such table");
+  });
+});
+
 describe("removing a portrait", () => {
   const test = useTestDatabase();
 

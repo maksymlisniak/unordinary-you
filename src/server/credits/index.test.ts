@@ -279,24 +279,33 @@ describe("credit records", () => {
   });
 
   it("removes one user's credit records", async () => {
-    const service = credits(testDb.database), db = getDb(testDb.database);
+    const service = credits(testDb.database);
     for (const user of ["alice", "bob"]) for (const month of ["2026-11", "2026-12"]) {
       await addPeriod(user, month, 10);
       await addReservation(`${user}-${month}`, user, month, "committed", 1);
     }
-    await db.batch(service.purgeStatements("alice"));
+    await service.purge("alice");
     for (const table of ["credit_reservations", "credit_periods"]) expect((await rows(table)).map(row => row.user_id)).toEqual(["bob", "bob"]);
   });
 
   it("removes a user's credits whatever became of them, and leaves another user's", async () => {
-    const service = credits(testDb.database), db = getDb(testDb.database);
+    const service = credits(testDb.database);
     for (const user of ["alice", "bob"]) {
       await addPeriod(user, "2026-12", 10);
       for (const status of ["reserved", "committed", "released"]) await addReservation(`${user}-${status}`, user, "2026-12", status, 1);
     }
-    await db.batch(service.purgeStatements("alice"));
+    await service.purge("alice");
     expect((await rows()).map(row => row.generation_id)).toEqual(["bob-committed", "bob-released", "bob-reserved"]);
     expect((await rows("credit_periods")).map(row => row.user_id)).toEqual(["bob"]);
+  });
+
+  it("removes both kinds of records or neither, and reports the database's own error", async () => {
+    await addPeriod("user_private", "2026-12", 10);
+    await addReservation("job", "user_private", "2026-12", "committed", 1);
+    await testDb.database.prepare("CREATE TRIGGER test_fail BEFORE DELETE ON credit_periods BEGIN SELECT RAISE(ABORT, 'planted'); END").run();
+    const error = await credits(testDb.database).purge("user_private").then(() => undefined, (reason: unknown) => reason);
+    expect((error as Error).message).toStartWith("D1_ERROR: planted");
+    expect([(await rows()).length, (await rows("credit_periods")).length]).toEqual([1, 1]);
   });
 
   it("refuses to work without a user, an ID or a whole positive amount", async () => {

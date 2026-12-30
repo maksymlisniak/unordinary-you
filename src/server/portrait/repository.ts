@@ -35,7 +35,7 @@ export function portraitRepository(database: D1Database) {
     });
   }
   return {
-    get(id: string) { return db.select().from(portraitGenerations).where(eq(portraitGenerations.id, id)).get(); },
+    get(id: string) { return withD1Errors(db.select().from(portraitGenerations).where(eq(portraitGenerations.id, id)).get()); },
     findByKey(key: string) { return db.select().from(portraitGenerations).where(eq(portraitGenerations.idempotencyKey, key)).get(); },
     getStyle(id: number) { return db.select().from(portraitStyles).where(eq(portraitStyles.id, id)).get(); },
     activeStyle(id: number) { return db.select().from(portraitStyles).where(and(eq(portraitStyles.id, id), eq(portraitStyles.isActive, true))).get(); },

@@ -1,13 +1,10 @@
 import type { D1Database, D1Result } from "@cloudflare/workers-types";
 import { and, eq, exists, gte, inArray, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
-import type { BatchItem } from "drizzle-orm/batch";
 import type { RunnableQuery } from "drizzle-orm/runnable-query";
 import { getDb, withD1Errors } from "../db/db";
 import { creditPeriods, creditReservations } from "../db/schema";
 import { monthlyCreditAllowance } from "./config";
 
-/** Built, not yet run. */
-type Statement = BatchItem<"sqlite">;
 /** Without `returning()`, so its result in a batch says whether it changed a row. */
 type Change = RunnableQuery<D1Result, "sqlite">;
 /** `guard` is the caller's own condition. The statement that reserves checks it, together with the balance. */
@@ -112,12 +109,12 @@ export function credits(database: D1Database, monthlyCredits?: string) {
         eq(creditReservations.userId, owner),
       ));
     },
-    /** Removes everything recorded about the user's credits. */
-    purgeStatements(userId: string): [Statement, Statement] {
-      return [
+    /** Removes everything recorded about the user's credits, in one batch. */
+    async purge(userId: string): Promise<void> {
+      await withD1Errors(db.batch([
         db.delete(creditReservations).where(eq(creditReservations.userId, userId)),
         db.delete(creditPeriods).where(eq(creditPeriods.userId, userId)),
-      ];
+      ]));
     },
   };
 }
