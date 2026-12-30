@@ -196,6 +196,9 @@ svg.viewer-tail { width: 3.4cqw; height: 2.83cqw; overflow: visible; fill: #fffc
   .studio-mood-grid .studio-format-copy { padding-right: .8rem; }
   .studio-mood-grid .studio-format-arrow { display: none; }
 }
+.studio-details { display: grid; justify-items: start; gap: .35rem; margin-top: 1.5rem; padding-top: 1.1rem; border-top: 1px solid var(--studio-line); color: var(--studio-muted); font-size: .9rem; line-height: 1.5; overflow-wrap: anywhere; }
+.studio-details-summary { white-space: pre-line; }
+.studio-details-summary[data-expanded="false"] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .studio-optional { color: var(--studio-muted); font-weight: 400; }
 .studio-credits { margin-top: 1.1rem; color: var(--studio-muted); font-size: .88rem; line-height: 1.5; }
 .studio-credits strong { color: var(--studio-ink); }

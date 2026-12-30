@@ -299,6 +299,56 @@ describe("Visualize your story", () => {
     } finally { fetchMock.mockRestore(); }
   });
 
+  describe("details of an opened story", () => {
+    const summary = "Grandma’s boat <b>floated</b> away.";
+    const open = async (job: Record<string, unknown>, heading: string) => {
+      const fetchMock = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async input =>
+        String(input) === "/api/stories" ? Response.json({ jobs: [{ id: "opened", format: "motionStory", ...job }] }) : new Response("video", { headers: { "Content-Type": "video/mp4" } }));
+      window.history.replaceState(null, "", "/story?format=motionStory&step=result&result=opened");
+      const view = dom.render(<StoryWorkspace getToken={getToken} isSignedIn restoreDraft={false} />);
+      await view.findByRole("heading", { name: heading });
+      return { view, close: () => { view.unmount(); fetchMock.mockRestore(); } };
+    };
+
+    it("shows mood, photo, theme and summary as plain text, with Show more only when the summary is cut off", async () => {
+      const prototype = window.HTMLElement.prototype;
+      let full = 60;
+      Object.defineProperty(prototype, "scrollHeight", { configurable: true, get: () => full });
+      Object.defineProperty(prototype, "clientHeight", { configurable: true, get: () => 60 });
+      const job = { status: "ready", mood: "clay-miniatures", hasPhoto: true, theme: selectedTheme, storyPreview: summary };
+      try {
+        const short = await open(job, "Your story is ready");
+        expect(short.view.getByText("Warm & cinematic · With photo")).toBeDefined();
+        expect(short.view.getByText(selectedTheme)).toBeDefined();
+        expect(short.view.getByText(summary)).toBeDefined();
+        expect(short.view.queryByRole("button", { name: "Show more" })).toBeNull();
+        short.close();
+        full = 200;
+        const long = await open(job, "Your story is ready");
+        const more = long.view.getByRole("button", { name: "Show more" });
+        expect(more.getAttribute("aria-expanded")).toBe("false");
+        expect(long.view.getByText(summary).id).toBe(more.getAttribute("aria-controls")!);
+        dom.fireEvent.click(more);
+        expect(long.view.getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");
+        long.close();
+      } finally {
+        Reflect.deleteProperty(prototype, "scrollHeight");
+        Reflect.deleteProperty(prototype, "clientHeight");
+      }
+    });
+
+    it("shows what a failed older story still has, and nothing without data or while in progress", async () => {
+      const partial = await open({ status: "failed", mood: "retired-mood", hasPhoto: null, theme: null, storyPreview: summary }, "Your story couldn’t be completed");
+      expect(partial.view.container.querySelector(".studio-details")?.textContent).toBe(summary);
+      partial.close();
+      for (const [job, heading] of [[{ status: "ready" }, "Your story is ready"], [{ status: "processing", mood: "clay-miniatures", theme: selectedTheme, storyPreview: summary }, "Your story is taking shape"]] as const) {
+        const { view, close } = await open(job, heading);
+        expect(view.container.querySelector(".studio-details")).toBeNull();
+        close();
+      }
+    });
+  });
+
   it("reads a finished comic page by page with balloons, keyboard and swipe, and still downloads the PDF", async () => {
     const urls: string[] = [];
     const fetchMock = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async (url, init) => {

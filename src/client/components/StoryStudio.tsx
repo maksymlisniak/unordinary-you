@@ -14,10 +14,11 @@ import { LandingCard } from "./LandingCard";
 import { LandingHero } from "./LandingHero";
 import { LandingSection } from "./LandingSection";
 import { OpenDoor, PhotoToHero, Voyage } from "./StoryArtwork";
+import { StoryDetails } from "./StoryDetails";
 import { PortraitTeaser } from "./PortraitTeaser";
 import { storyActive, type StoryJob } from "./CreationsLibrary";
 
-type Job = StoryJob;
+export type Job = StoryJob;
 type Preview = { id: string; url: string; video: boolean };
 const active = storyActive;
 const steps = ["Theme", "Mood", "Story", "Photo", "Result"] as const;
@@ -369,6 +370,7 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
         {result.status === "ready" && preview?.id !== result.id && !message && <p>Loading preview…</p>}
         {result.status === "failed" && config && <button className="studio-back" type="button" onClick={() => go(4)}><ArrowLeft size={17} /> Back to your draft</button>}
         {!active(result) && <a className="studio-back" href="/" onClick={startOver}><Check size={17} /> Start over</a>}
+        {!active(result) && <StoryDetails key={result.id} job={result} />}
       </section>}
     </>}
     {message && <p role="alert" className="studio-error">{message}</p>}
