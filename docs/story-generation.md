@@ -10,7 +10,7 @@ Browser ──POST /api/stories──► Worker (Hono) ──► D1 story_jobs +
                                    │
                                    └─► Queue message ──► processStory (one stage per run)
                                                             │
-                                     fal (LLM / image / audio)   story-renderer container
+                                     AI provider (text / image / audio)   story-renderer container
                                                             │
                                    R2 stage outputs ──► export (PDF or MP4) ──► GET /api/stories/:id/file
 ```
@@ -29,9 +29,9 @@ Browser ──POST /api/stories──► Worker (Hono) ──► D1 story_jobs +
    - Only one active story per user is allowed.
 2. **Processing.** Each queue delivery runs `processStory`, which leases the
    job and works on **one stage** and reschedules itself. A stage is a group of
-   tasks that depend only on earlier stages, so accepted fal jobs can run concurrently:
-   - **fal tasks**: every task in the group without a receipt is submitted in
-     the same run, and its fal request ID is stored as an R2 receipt
+   tasks that depend only on earlier stages, so the AI requests of a stage can run at the same time:
+   - **AI tasks**: every task in the group without a receipt is submitted through
+     `providers/` in the same run, and the provider's request ID is stored as an R2 receipt
      (`<task>-request`). Later runs (every ~10 s) poll all receipts and save each
      finished result. The stage advances when every task's output is in R2;
    - a **renderer call** (`/split` or `/render`) whose output is saved to R2.
@@ -44,15 +44,17 @@ Browser ──POST /api/stories──► Worker (Hono) ──► D1 story_jobs +
 
 ### Models and services
 
-| Role | Service |
+| Role | Model or service |
 | --- | --- |
-| Story planning | fal `openrouter/router/openai/v1/chat/completions` (OpenAI-compatible), model `anthropic/claude-sonnet-5.6` with medium reasoning |
-| Images | fal `openai/gpt-image-2.5/flare/text-to-image`, or `/edit` when a reference image or photo is attached |
-| Music | fal `fal-ai/ace-step/prompt-to-audio`, as long as the film, instrumental |
+| Story planning | `claude-sonnet-5.6`, medium reasoning |
+| Images | `gpt-image-2.5-flare`, medium quality, with or without a reference image |
+| Music | `ace-step`, as long as the film, instrumental |
 | Split, PDF, MP4 | `containers/story-renderer` (Flask + Pillow, headless Chromium, FFmpeg) |
 
-The model IDs and their settings are the `planner`, `images` and `music`
-constants in `src/server/story/pipeline.ts`.
+The `planner`, `images` and `music` constants in `src/server/story/pipeline.ts`
+name the models and hold their settings. `src/server/providers/models.ts` lists every
+model by name, with its provider, address and price. `src/server/providers/` sends the
+requests and reads the results. Story code does not know which provider serves a model.
 
 ### What a good story output looks like
 
@@ -80,7 +82,7 @@ plan: one square image (1536×1536) holding a full-body turnaround of the main
 character, expression close-ups, outfit and accessory details, secondary
 characters, key props, an environment study and palette swatches, with no text.
 The sheet is drawn from the plan's `cast`: every listed character or animal
-appears on it with its stated species, and nothing else is invented. It is attached to every later image request (via the `/edit` endpoint) so faces,
+appears on it with its stated species, and nothing else is invented. It is attached to every later image request so faces,
 clothes, props and palette stay consistent. When the user uploads a photo, it
 is attached **only** to the reference request, which translates the likeness
 (face shape, hairstyle, skin tone, distinguishing features) into the chosen
@@ -90,8 +92,8 @@ photo, so faces are not copied with photographic texture.
 ### The plan
 
 Every format starts with a `plan` stage. The request carries a strict JSON schema
-for the format (`planSchema`, sent as `response_format`) and is routed only to
-providers that support it. The planner describes **pictures**, not image prompts:
+for the format (`planSchema`), and `providers/` uses only services that support it.
+The planner describes **pictures**, not image prompts:
 
 - `title`, `language` (the story's language) and `visualIdentity` (shared art
   direction reused by every image so the look stays consistent);
@@ -129,7 +131,7 @@ asking again, the Worker writes a rejection marker (`plan-rejected`,
 `plan-2-rejected`, `plan-3-rejected`) holding a reason code. The first name
 without a marker is the current submission, so the markers are the durable count
 and a rejected result isn't read again. After the third rejection the job becomes
-`failed`. Every submission counts toward the daily fal limit; the user's credits
+`failed`. Every submission counts toward the daily limit; the user's credits
 are reserved once per story.
 
 ## Comic book: a cover and two comic pages
@@ -224,25 +226,35 @@ There is no cover; the plan's `music` field replaces it.
   becomes `unknown` instead of resubmitting paid work.
 - **Retries.** Non-submission errors retry with backoff up to 5 attempts, then
   `failed`. Polling and download errors reuse the same receipt and never submit
-  again; only a completed plan that fails validation leads to a new submission. fal 4xx responses other than 408 fail immediately. 408, 5xx and network errors can leave the submission `unknown`.
-- **Timeouts.** A fal request still queued after 2 hours fails.
-- **Daily fal limit.** `FAL_DAILY_LIMIT` caps submissions per UTC day across
-  all users. A job that reaches it waits until UTC midnight and keeps its
+  again; only a completed plan that fails validation leads to a new submission.
+  The provider module says how a submission ended. `rejected` (a 4xx other than 408) fails the story at once. `uncertain` (408, 5xx, a network error or an unreadable answer) makes it `unknown`, because it may have been paid for. Without a provider key, a story that has to submit fails without a request.
+- **Timeouts.** A story fails when an AI request has no result 2 hours after it was sent.
+- **Daily limit.** `src/server/limits/` counts AI requests per UTC day for all
+  users together. `FAL_DAILY_LIMIT` sets the maximum. A job that reaches it waits
+  until UTC midnight and keeps its
   stage; tasks already submitted keep being polled.
 - **Recovery.** The scheduled handler (every 5 min) picks up due jobs whose
   queue message was lost.
+- **Deletion.** `src/server/story/deletion.ts` deletes a story: first everything under
+  `stories/<id>/`, then the row. The owner cannot delete a story that is still being
+  made (409). Deleting an account removes stories in every state; see
+  [Deleting an account](../ARCHITECTURE.md#deleting-an-account).
 - **Privacy.** Inputs, the prompt snapshot and intermediate files stay in the
   private R2 bucket. The API serves finished exports and viewer assets only to their owner. Logs never contain request or response
   bodies.
 
 ### Logs
 
-`src/server/story/log.ts` writes structured events with the job ID, format, stage
+`src/server/log.ts` writes structured events with the job ID, format, stage
 and task. Start with `story_failed` or `story_unknown` and its `reason`, then
 follow the job ID back. `story_plan_rejected` with `finishReason: length` means a
 truncated answer. `story_unknown` means the submission's outcome is uncertain, so
-it is not resent. Only our own error codes are logged, because native messages can
-quote private text.
+it is not resent. With reason `submission_outcome_unknown`, the
+`story_submission_failed` event before it has the provider module's code. With
+reason `submission_receipt_missing` there may be no such event: the Worker
+stopped before it saved the outcome. `story_provider_request_error` means a completed AI request reported
+an error, and its `providerErrorType` is the provider's machine code. Only our own error codes
+and that machine code are logged, because native messages can quote private text.
 
 For deployment and Worker-to-renderer authentication, see the [Cloud Run runbook](../containers/story-renderer/README.md#deploy-the-renderer-to-cloud-run).
 

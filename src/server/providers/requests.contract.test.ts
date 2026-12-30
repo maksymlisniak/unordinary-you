@@ -5,7 +5,7 @@ import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { testImagesBinding } from "../../../test/images";
 import type { StoryFormat } from "../../shared/story";
 import { getDb } from "../db/db";
-import { generationLifecycle, type GenerationEnv } from "../generation/service";
+import { portraitLifecycle, type PortraitEnv } from "../portrait/service";
 import { processStory, type StoryBindings } from "../story/jobs";
 import { stages, type StoryInput } from "../story/pipeline";
 import recorded from "./__fixtures__/requests.json";
@@ -75,7 +75,7 @@ const savedComicPlan = {
 };
 
 let mf: Miniflare;
-let env: StoryBindings & GenerationEnv;
+let env: StoryBindings & PortraitEnv;
 let posts: { task: string; request: Post }[];
 let gets: string[];
 let planned: object;
@@ -208,7 +208,7 @@ async function portrait() {
   const read = () => env.DB.prepare("SELECT status FROM portrait_generations WHERE id=?").bind(id).first<string>("status");
   submitting = async () => { expect(await read()).toBe("submitting"); return "portrait"; };
   const finish = async () => {
-    const lifecycle = generationLifecycle(env);
+    const lifecycle = portraitLifecycle(env);
     for (let runs = 0; runs < 2; runs++) await lifecycle.process(id, undefined, async (_images, image) => image);
     expect(await read()).toBe("completed");
   };

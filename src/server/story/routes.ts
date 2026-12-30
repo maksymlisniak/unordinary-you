@@ -3,10 +3,10 @@ import { bodyLimit } from "hono/body-limit";
 import { storyPhotoLimit } from "../../shared/story";
 import type { AppEnv } from "../middlewares/auth";
 import type { StoryBindings } from "./jobs";
-import { errorFields, logFailure, requestJobId } from "./log";
+import { errorFields, logFailure, requestJobId } from "../log";
 import { createStory, getStoryFile, listStories } from "./service";
 import { getStoryPage, getStoryPages, getStoryThumbnail } from "./pages";
-import { deleteStory, type DeletionEnv } from "../deletion";
+import { remove, type StoryDeletionEnv } from "./deletion";
 import { parsePageQuery } from "../pagination";
 
 export const storyRoutes = new Hono<AppEnv>();
@@ -81,7 +81,7 @@ storyRoutes.delete("/:id", async c => {
     return c.json({ error: "Story storage is unavailable." }, 503);
   }
   try {
-    const result = await deleteStory(c.env as DeletionEnv, c.get("userId"), c.req.param("id"));
+    const result = await remove(c.env as StoryDeletionEnv, c.get("userId"), c.req.param("id"));
     if (result === "not_found") return c.json({ error: "not_found" }, 404);
     if (result === "in_progress") return c.json({ error: "in_progress" }, 409);
     return c.body(null, 204);

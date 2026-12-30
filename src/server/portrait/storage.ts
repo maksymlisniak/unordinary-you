@@ -4,7 +4,7 @@ import type { R2Bucket, Queue } from "@cloudflare/workers-types";
 export const portraitInputKey = (id: string) => `input/${id}/reference`;
 
 /** Private objects remain addressed by generation ID and, for outputs, lease token. */
-export function generationStorage(bucket: R2Bucket) {
+export function portraitStorage(bucket: R2Bucket) {
   return {
     put(key: string, value: ArrayBuffer, contentType: string, customMetadata?: Record<string, string>) {
       return bucket.put(key, value, { httpMetadata: { contentType }, customMetadata });
@@ -15,6 +15,6 @@ export function generationStorage(bucket: R2Bucket) {
   };
 }
 
-export function generationQueue(queue: Queue<{ id: string }>) {
+export function portraitQueue(queue: Queue<{ id: string }>) {
   return { enqueue(id: string, delaySeconds = 0) { return queue.send({ id }, { delaySeconds }); } };
 }

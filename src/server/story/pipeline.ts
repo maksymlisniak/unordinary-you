@@ -1,4 +1,5 @@
 import type { StoryFormat } from "../../shared/story";
+import type { AudioInput, AudioModel, ImageInput, ImageModel, TextInput, TextModel } from "../providers";
 import { comicLayout } from "./comic-layout";
 import { StoryError } from "./log";
 import { prompt, type PromptSnapshot } from "./registry";
@@ -19,7 +20,7 @@ export type Plan = {
   title: string; language: string; cover?: string; music?: string; visualIdentity: string; cast?: CastMember[]; coverFigures?: string[];
   scenes: { visual: string; text?: string; lettering?: Balloon[]; figures?: string[]; heads?: number[][] }[];
 };
-/** Each stage is a group of tasks that only depend on earlier stages, so a group's fal requests run in parallel. */
+/** Each stage is a group of tasks that only depend on earlier stages, so a group's AI requests run in parallel. */
 export const stages: Record<StoryFormat, string[][]> = {
   comicBook: [["plan"], ["reference"], ["cover", "page-1", "page-2"], ["export"]],
   childrensBook: [["plan"], ["reference"], ["cover", "storyboard"], ["split"], ["export"]],
@@ -80,22 +81,6 @@ export function planSchema(format: StoryFormat, count: number) {
     }), 1, 8),
     ...(comic ? { strips } : book ? { pages } : { shots }),
   });
-}
-
-type PlanResult = { output?: unknown; choices?: { finish_reason?: unknown; message?: { content?: unknown; refusal?: unknown } }[] } | null;
-/** The model's text from a completed plan request. Receipts issued before the chat completions endpoint hold it in `output`. */
-export function planOutput(result: PlanResult): string {
-  const output = result?.output ?? result?.choices?.[0]?.message?.content;
-  if (typeof output !== "string") throw new StoryError("Missing plan output");
-  return output;
-}
-
-const finishReasons = ["stop", "length", "content_filter", "tool_calls", "error"];
-/** Why the model stopped, as loggable values: a refusal or a cut-off answer looks like any other invalid plan otherwise. */
-export function planOutcome(result: PlanResult): { finishReason?: string; refused: boolean } {
-  if (result?.output != null) return { refused: false }; // this shape has no finish reason
-  const choice = result?.choices?.[0];
-  return { finishReason: finishReasons.find(reason => reason === choice?.finish_reason) ?? "unknown", refused: Boolean(choice?.message?.refusal) };
 }
 
 type Picture = { moment?: unknown; setting?: unknown; figures?: { name?: unknown; wearing?: unknown; missing?: unknown; doing?: unknown }[] };
@@ -249,11 +234,22 @@ export function parsePlan(raw: string, format: StoryFormat, shots?: number): Pla
 }
 
 /** Staging every picture with its clothes and voices needs a planner that reasons; `maxTokens` includes that reasoning. */
-const planner = { endpoint: "openrouter/router/openai/v1/chat/completions", model: "anthropic/claude-sonnet-5.6", effort: "medium", maxTokens: 20_000 };
-const images = { create: "openai/gpt-image-2.5/flare/text-to-image", edit: "openai/gpt-image-2.5/flare/edit", quality: "medium" };
-const music = { endpoint: "fal-ai/ace-step/prompt-to-audio" };
+const planner: { model: TextModel; effort: TextInput["reasoning"]; maxTokens: number } = { model: "claude-sonnet-5.6", effort: "medium", maxTokens: 20_000 };
+const images: { model: ImageModel; quality: ImageInput["quality"] } = { model: "gpt-image-2.5-flare", quality: "medium" };
+const music: { model: AudioModel } = { model: "ace-step" };
 
-export function submission(format: StoryFormat, stage: string, input: StoryInput, plan?: Plan, reference?: string) {
+/** The models that made the bare request IDs in saved receipts. Those receipts are read with these names, so changing a model above must not change them. */
+export const receiptModels = { text: "claude-sonnet-5.6", image: "gpt-image-2.5-flare", audio: "ace-step" } as const;
+
+/** Every model a story of this format asks for. The format may still be unchecked input. */
+export const requiredModels = (format: unknown) => [planner.model, images.model, ...(format === "motionStory" ? [music.model] : [])];
+
+type ModelRequest =
+  | { type: "text"; model: TextModel; input: TextInput }
+  | { type: "image"; model: ImageModel; input: ImageInput }
+  | { type: "audio"; model: AudioModel; input: AudioInput };
+
+export function submission(format: StoryFormat, stage: string, input: StoryInput, plan?: Plan, reference?: string): ModelRequest {
   const { registry, story } = input;
   const d = registry.directives;
   if (stage === "plan") {
@@ -268,18 +264,16 @@ export function submission(format: StoryFormat, stage: string, input: StoryInput
       : { ...base, outline: "the parts in order", cover: picture, visualIdentity: "art direction", cast, ...(format === "comicBook"
         ? { strips: times({ ...picture, dialogue: [{ speaker: "cast name", text: "words said aloud, at most 90 characters, never narration", heardFrom: "" }] }) }
         : { pages: times({ text: "localized prose", ...picture }) }) });
-    // OpenAI-compatible passthrough to OpenRouter: unlike `openrouter/router`, it accepts response_format.
-    return { endpoint: planner.endpoint, payload: {
-      model: planner.model, max_tokens: planner.maxTokens, reasoning: { effort: planner.effort },
-      messages: [{ role: "user", content: prompt(registry, "story.director", { format, count, rules: d[format], schema, story, theme: input.theme }) }],
-      response_format: { type: "json_schema", json_schema: { name: "story_plan", strict: true, schema: planSchema(format, count) } },
-      provider: { require_parameters: true }, // route only to providers that enforce the schema
+    return { type: "text", model: planner.model, input: {
+      prompt: prompt(registry, "story.director", { format, count, rules: d[format], schema, story, theme: input.theme }),
+      schema: { name: "story_plan", schema: planSchema(format, count) },
+      maxOutputTokens: planner.maxTokens, reasoning: planner.effort,
     } };
   }
   if (!plan) throw new StoryError("Missing plan");
   const film = films[plan.scenes.length === 6 ? 6 : 4];
-  if (stage === "music") return { endpoint: music.endpoint, payload: {
-    prompt: prompt(registry, "story.music", { direction: plan.music, seconds: film.seconds }), duration: film.seconds, instrumental: true,
+  if (stage === "music") return { type: "audio", model: music.model, input: {
+    prompt: prompt(registry, "story.music", { direction: plan.music, seconds: film.seconds }), durationSeconds: film.seconds, instrumental: true,
   } };
   const page = stage.startsWith("page-") ? plan.scenes[Number(stage.at(-1)) - 1] : undefined;
   const task = stage === "cover" ? d.cover : page ? d.comicPage : plan.scenes.length === 6 ? d.motionBoard : d.board;
@@ -300,12 +294,10 @@ export function submission(format: StoryFormat, stage: string, input: StoryInput
       content: stage === "cover" ? plan.cover : page ? page.visual : plan.scenes.map((item, index) => `${film.cells[index]}: ${item.visual}`).join("\n"),
       textRules: d.noText, photo: "", cast, speakers,
     });
-  const image_size = stage === "reference" ? { width: 1536, height: 1536 }
+  const size = stage === "reference" ? { width: 1536, height: 1536 }
     : stage !== "storyboard" ? { width: 1024, height: 1536 }
     : format === "motionStory" ? film.board : { width: 1536, height: 1536 };
   // The raw photo only feeds the reference sheet; later stages inherit the likeness in-style from it.
-  const imageUrls = (stage === "reference" ? [input.photo] : [reference, layout ? comicLayout(page!.heads!) : undefined]).filter((image): image is string => Boolean(image));
-  const endpoint = imageUrls.length ? images.edit : images.create;
-  return { endpoint, payload: { prompt: description, ...(imageUrls.length ? { image_urls: imageUrls } : {}),
-    image_size, num_images: 1, quality: images.quality, output_format: "png" } };
+  const references = (stage === "reference" ? [input.photo] : [reference, layout ? comicLayout(page!.heads!) : undefined]).filter((image): image is string => Boolean(image));
+  return { type: "image", model: images.model, input: { prompt: description, references, size, quality: images.quality, format: "png" } };
 }

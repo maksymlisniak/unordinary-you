@@ -1,7 +1,23 @@
-import type { D1Database } from "@cloudflare/workers-types";
+import type { D1Database, D1Result } from "@cloudflare/workers-types";
+import { and, eq, exists, gte, inArray, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import type { RunnableQuery } from "drizzle-orm/runnable-query";
+import { getDb, withD1Errors } from "../db/db";
+import { creditPeriods, creditReservations } from "../db/schema";
 import { monthlyCreditAllowance } from "./config";
-type ReservationStatus = "reserved" | "committed" | "released";
-type Reservation = { user_id: string; month: string; status: ReservationStatus };
+
+/** Without `returning()`, so its result in a batch says whether it changed a row. */
+type Change = RunnableQuery<D1Result, "sqlite">;
+/** `guard` is the caller's own condition. The statement that reserves checks it, together with the balance. */
+type Reservation = { userId: string; reservationId: string; amount: number; timestamp: number; guard?: SQL };
+type Settlement = {
+  reservationId: string;
+  /** GLOB for the unit reservations made before weighted pricing. D1 allows 50 bytes. */
+  legacyPattern?: string;
+  outcome: "committed" | "released";
+  timestamp: number;
+  /** A select of the user ID of the job that may settle, or of no row. */
+  owner: SQLWrapper;
+};
 
 function period(timestamp: number) {
   const date = new Date(timestamp);
@@ -12,79 +28,93 @@ function period(timestamp: number) {
 
 /** Account limits and reservations are independent of generation implementation. */
 export function credits(database: D1Database, monthlyCredits?: string) {
+  const db = getDb(database);
   async function ensurePeriod(userId: string, timestamp: number) {
     if (!userId) throw new Error("invalid_credit_user");
     const { month, resetsAt } = period(timestamp);
-    await database.prepare("INSERT OR IGNORE INTO credit_periods (user_id, month, allowance, created_at) VALUES (?, ?, ?, ?)")
-      .bind(userId, month, monthlyCreditAllowance(monthlyCredits), timestamp).run();
+    await withD1Errors(db.insert(creditPeriods).values({ userId, month, allowance: monthlyCreditAllowance(monthlyCredits), createdAt: timestamp })
+      .onConflictDoNothing().run());
     return { month, resetsAt };
   }
-  function reservationInsert(userId: string, generationId: string, month: string, timestamp: number, amount: number, job?: { kind: "story" | "portrait"; id: string }) {
-    if (!generationId || !Number.isSafeInteger(amount) || amount < 1) throw new Error("invalid_credit_reservation");
-    const jobGuard = job?.kind === "story" ? `AND NOT EXISTS (
-      SELECT 1 FROM story_jobs WHERE id = ? OR (user_id = ? AND status IN ('uploading','pending','submitting','processing'))
-    )` : job?.kind === "portrait" ? `AND EXISTS (
-      SELECT 1 FROM portrait_generations WHERE id = ? AND user_id = ? AND status = 'uploading'
-    )` : "";
-    return database.prepare(`INSERT INTO credit_reservations (generation_id, user_id, month, status, created_at, updated_at, amount)
-      SELECT ?, p.user_id, p.month, 'reserved', ?, ?, ? FROM credit_periods p
-      WHERE p.user_id = ? AND p.month = ? AND p.allowance - COALESCE(
-        (SELECT SUM(amount) FROM credit_reservations r WHERE r.user_id = p.user_id AND r.month = p.month AND r.status IN ('reserved', 'committed')), 0
-      ) >= ? ${jobGuard}
-      ON CONFLICT(generation_id) DO NOTHING`)
-      .bind(generationId, timestamp, timestamp, amount, userId, month, amount, ...(job ? [job.id, userId] : []));
+  function reservationInsert({ userId, reservationId, amount, timestamp, guard }: Reservation, month: string) {
+    if (!reservationId || !Number.isSafeInteger(amount) || amount < 1) throw new Error("invalid_credit_reservation");
+    const used = db.select({ amount: sql`sum(${creditReservations.amount})` }).from(creditReservations).where(and(
+      eq(creditReservations.userId, creditPeriods.userId), eq(creditReservations.month, creditPeriods.month),
+      inArray(creditReservations.status, ["reserved", "committed"]),
+    ));
+    // The balance is checked by the statement that reserves, so simultaneous requests cannot overspend.
+    return db.insert(creditReservations).select(db.select({
+      generationId: sql<string>`${reservationId}`.as("generation_id"), amount: sql<number>`${amount}`.as("amount"),
+      userId: creditPeriods.userId, month: creditPeriods.month, status: sql<"reserved">`${"reserved"}`.as("status"),
+      createdAt: sql<number>`${timestamp}`.as("created_at"), updatedAt: sql<number>`${timestamp}`.as("updated_at"),
+    }).from(creditPeriods).where(and(
+      eq(creditPeriods.userId, userId), eq(creditPeriods.month, month),
+      gte(sql`${creditPeriods.allowance} - coalesce(${used}, 0)`, amount), guard,
+    ))).onConflictDoNothing({ target: creditReservations.generationId });
   }
 
-  async function find(generationId: string) {
-    return database.prepare("SELECT user_id, month, status FROM credit_reservations WHERE generation_id = ?")
-      .bind(generationId).first<Reservation>();
-  }
-  async function reserve(userId: string, generationId: string, timestamp: number, amount: number, job?: "portrait"): Promise<"reserved" | "insufficient"> {
-    const { month } = await ensurePeriod(userId, timestamp);
-    const created = await reservationInsert(userId, generationId, month, timestamp, amount, job ? { kind: job, id: generationId } : undefined).run();
-    if (created.meta.changes) return "reserved";
-    const existing = await find(generationId);
-    if (!existing) return "insufficient";
-    if (existing.user_id !== userId) throw new Error("credit_reservation_owner_mismatch");
-    if (existing.status === "released") throw new Error("credit_reservation_released");
-    return "reserved";
+  async function find(reservationId: string) {
+    return withD1Errors(db.select({ userId: creditReservations.userId, status: creditReservations.status })
+      .from(creditReservations).where(eq(creditReservations.generationId, reservationId)).get());
   }
   return {
     async balance(userId: string, timestamp = Date.now()) {
       const { month, resetsAt } = await ensurePeriod(userId, timestamp);
-      const row = await database.prepare(`SELECT p.allowance,
-        COALESCE(SUM(CASE WHEN r.status = 'reserved' THEN r.amount END), 0) AS reserved,
-        COALESCE(SUM(CASE WHEN r.status = 'committed' THEN r.amount END), 0) AS spent
-        FROM credit_periods p LEFT JOIN credit_reservations r ON r.user_id = p.user_id AND r.month = p.month
-        WHERE p.user_id = ? AND p.month = ? GROUP BY p.user_id, p.month`)
-        .bind(userId, month).first<{ allowance: number; reserved: number; spent: number }>();
+      const total = (status: "reserved" | "committed") =>
+        sql<number>`coalesce(sum(case when ${creditReservations.status} = ${status} then ${creditReservations.amount} end), 0)`;
+      const row = await withD1Errors(db.select({ allowance: creditPeriods.allowance, reserved: total("reserved"), spent: total("committed") })
+        .from(creditPeriods)
+        .leftJoin(creditReservations, and(eq(creditReservations.userId, creditPeriods.userId), eq(creditReservations.month, creditPeriods.month)))
+        .where(and(eq(creditPeriods.userId, userId), eq(creditPeriods.month, month)))
+        .groupBy(creditPeriods.userId, creditPeriods.month).get());
       if (!row) throw new Error("credit_period_missing");
       return { month, allowance: row.allowance, reserved: row.reserved, spent: row.spent, available: row.allowance - row.reserved - row.spent, resetsAt };
     },
-    reserve(userId: string, generationId: string, timestamp = Date.now(), amount = 1) {
-      return reserve(userId, generationId, timestamp, amount);
-    },
-    reserveForPortrait(userId: string, id: string, timestamp: number, amount: number) {
-      return reserve(userId, id, timestamp, amount, "portrait");
-    },
-    async reserveForStory(userId: string, id: string, timestamp: number, amount: number, insertJob: (reservationId: string) => ReturnType<D1Database["prepare"]>) {
+    async reserve(reservation: Reservation): Promise<"reserved" | "insufficient"> {
+      const { userId, reservationId, timestamp } = reservation;
       const { month } = await ensurePeriod(userId, timestamp);
-      const reservationId = `story:${id}`;
-      // These inserts share a D1 transaction. The new job requires the newly inserted
-      // reservation, and the reservation checks the active-job and request-ID constraints.
-      const [, job] = await database.batch([
-        reservationInsert(userId, reservationId, month, timestamp, amount, { kind: "story", id }),
-        insertJob(reservationId),
-      ]);
-      return Boolean(job.meta.changes);
+      const created = await withD1Errors(reservationInsert(reservation, month).run());
+      if (created.meta.changes) return "reserved";
+      const existing = await find(reservationId);
+      if (!existing) return "insufficient";
+      if (existing.userId !== userId) throw new Error("credit_reservation_owner_mismatch");
+      if (existing.status === "released") throw new Error("credit_reservation_released");
+      return "reserved";
     },
-    async commit(generationId: string, timestamp = Date.now()) {
-      await database.prepare("UPDATE credit_reservations SET status = 'committed', updated_at = ? WHERE generation_id = ? AND status = 'reserved'")
-        .bind(timestamp, generationId).run();
+    /**
+     * Reserves and runs `statement` right after it in one D1 transaction. Returns whether `statement` changed a row.
+     * It must check the reservation itself: with `changes() = 1` that it was made now, and with `reservedCondition`.
+     */
+    async reserveWith({ statement, ...reservation }: Reservation & { statement: Change }) {
+      const { month } = await ensurePeriod(reservation.userId, reservation.timestamp);
+      const [, result] = await withD1Errors(db.batch([reservationInsert(reservation, month), statement]));
+      return Boolean(result.meta.changes);
     },
-    async release(generationId: string, timestamp = Date.now()) {
-      await database.prepare("UPDATE credit_reservations SET status = 'released', updated_at = ? WHERE generation_id = ? AND status = 'reserved'")
-        .bind(timestamp, generationId).run();
+    /** Whether the ID was ever reserved, by anyone and in any state. */
+    async hasReservation(reservationId: string) {
+      return Boolean(await find(reservationId));
+    },
+    /** True while the user's reservation is held. */
+    reservedCondition(reservationId: string, userId: string): SQL {
+      return exists(db.select({ id: creditReservations.generationId }).from(creditReservations).where(and(
+        eq(creditReservations.generationId, reservationId), eq(creditReservations.userId, userId), eq(creditReservations.status, "reserved"),
+      )));
+    },
+    /** Spends or returns what is still reserved. It belongs in the batch that ends the job, before `owner` stops matching. */
+    settlement({ reservationId, legacyPattern, outcome, timestamp, owner }: Settlement) {
+      const named = eq(creditReservations.generationId, reservationId);
+      return db.update(creditReservations).set({ status: outcome, updatedAt: timestamp }).where(and(
+        eq(creditReservations.status, "reserved"),
+        legacyPattern === undefined ? named : or(named, sql`${creditReservations.generationId} glob ${legacyPattern}`),
+        eq(creditReservations.userId, owner),
+      ));
+    },
+    /** Removes everything recorded about the user's credits, in one batch. */
+    async purge(userId: string): Promise<void> {
+      await withD1Errors(db.batch([
+        db.delete(creditReservations).where(eq(creditReservations.userId, userId)),
+        db.delete(creditPeriods).where(eq(creditPeriods.userId, userId)),
+      ]));
     },
   };
 }

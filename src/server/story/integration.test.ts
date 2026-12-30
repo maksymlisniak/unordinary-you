@@ -1,11 +1,12 @@
 import { credits } from "../credits";
-import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { inflateSync } from "node:zlib";
 import { Hono } from "hono";
 import { testImagesBinding } from "../../../test/images";
 import { interceptD1 } from "../../../test/intercept-d1";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { migrate } from "drizzle-orm/d1/migrator";
+import type { D1PreparedStatement } from "@cloudflare/workers-types";
 import { eq } from "drizzle-orm";
 import { getDb } from "../db/db";
 import { falDailyUsage } from "../db/schema";
@@ -13,7 +14,7 @@ import worker, { app } from "../index";
 import type { AppEnv } from "../middlewares/auth";
 import { storyFormats, storyLength, type StoryFormat } from "../../shared/story";
 import { maintainStories, processStory, storyKey, type StoryBindings } from "./jobs";
-import { parsePlan, planOutcome, planOutput, planSchema, stages, submission } from "./pipeline";
+import { parsePlan, planSchema, stages, submission } from "./pipeline";
 import { snapshotPrompts } from "./registry";
 import { parsePromptRegistry, registryKey } from "../prompts/registry";
 import { storyRoutes } from "./routes";
@@ -103,7 +104,7 @@ describe("story registry and plans", () => {
     const { format, mood } = fixture("comicBook");
     const prompts = snapshotPrompts(parsePromptRegistry(registry), format, mood);
     expect(() => snapshotPrompts({ ...parsePromptRegistry(registry), pipeline: {} }, format, mood)).toThrow();
-    expect(submission(format, "plan", { registry: prompts, story: "Луна & море" }).payload.messages![0].content)
+    expect(submission(format, "plan", { registry: prompts, story: "Луна & море" }).input.prompt)
       .toContain("Луна & море");
     const plan = direction(format);
     plan.scenes[0].lettering.push(plan.scenes[0].lettering[0]);
@@ -129,8 +130,8 @@ describe("story registry and plans", () => {
     for (const role of ["", "  "]) expect(parsePlan(withRole(role), format).cast).toEqual([{ name: "Я", look: "man" }]);
     expect(parsePlan(withRole("a".repeat(201)), format).cast![0].role!.length).toBeLessThanOrEqual(200);
     for (const role of [5, null]) expect(() => parsePlan(withRole(role), format)).toThrow("Invalid cast");
-    const page = submission(format, "page-1", { registry: prompts, story: "" }, parsed, "https://ref").payload.prompt;
-    const reference = submission(format, "reference", { registry: prompts, story: "" }, parsed).payload.prompt;
+    const page = submission(format, "page-1", { registry: prompts, story: "" }, parsed, "https://ref").input.prompt;
+    const reference = submission(format, "reference", { registry: prompts, story: "" }, parsed).input.prompt;
     expect(reference).toContain("Бурёнка: cow, black and white spots (cashier)");
     expect(page).toContain("Strip 1: Бурёнка speaks and stands on the left side");
     const book = direction("childrensBook");
@@ -262,8 +263,7 @@ describe("story pipeline", () => {
       const { id } = input;
       expect((await post(input)).status).toBe(202);
       await env.DB.prepare("DELETE FROM credit_reservations WHERE generation_id=?").bind(`story:${id}`).run();
-      await credits(env.DB).reserve("owner", `story:${id}:1`);
-      await credits(env.DB).reserve("owner", `story:${id}:2`);
+      for (const unit of [1, 2]) await credits(env.DB).reserve({ userId: "owner", reservationId: `story:${id}:${unit}`, amount: 1, timestamp: Date.now() });
       env.COMIC_BOOK_CREDITS = "7";
       await env.STORIES.put(storyKey(id, "export"), "finished");
       await env.DB.prepare("UPDATE story_jobs SET stage=?,attempts=4,due_at=0 WHERE id=?").bind(stages.comicBook.length - 1, id).run();
@@ -406,17 +406,15 @@ describe("story pipeline", () => {
       expect(JSON.parse(listed)).toMatchObject({ jobs: [{ id: input.id, mood: input.mood, theme, storyPreview: input.story, hasPhoto: true, createdAt: expect.any(Number) }] });
       for (const secret of ["registry", "data:image", "cGhvdG8=", "{{"]) expect(listed).not.toContain(secret);
       const storyPlan = submission(input.format, "plan", saved);
-      expect(storyPlan.payload.messages![0].content).toContain(theme);
+      expect(storyPlan.input.prompt).toContain(theme);
       expect(JSON.stringify(storyPlan)).not.toContain(saved.photo);
       const sheet = "data:image/png;base64,c2hlZXQ=";
       for (const format of formats) {
         const reference = submission(format, "reference", saved, direction(format));
-        expect(reference.endpoint).toEndWith("/edit");
-        expect(reference.payload).toHaveProperty("image_urls", [saved.photo]);
+        expect(reference).toMatchObject({ type: "image", input: { references: [saved.photo] } });
         for (const stage of stages[format].flat().filter(stage => stage === "cover" || stage === "storyboard" || stage.startsWith("page-"))) {
           const image = submission(format, stage, saved, direction(format), sheet);
-          expect(image.endpoint).toEndWith("/edit");
-          expect(image.payload).toHaveProperty("image_urls", [sheet]);
+          expect(image).toMatchObject({ type: "image", input: { references: [sheet] } });
           expect(JSON.stringify(image)).not.toContain(saved.photo);
         }
       }
@@ -552,9 +550,9 @@ describe("planned pictures", () => {
     expect(plan.scenes[0].lettering).toMatchObject([{ side: "right", at: 0.9, voice: "hidden" }, { side: "right", voice: "outside" }]);
     expect(plan.scenes[0].lettering![1]).not.toHaveProperty("at");
     expect(plan.scenes[0].visual).toContain("On the right side: a closed door.");
-    const { payload } = submission("comicBook", "page-1", { registry: prompts, story: "" }, plan, "data:sheet");
-    expect(payload.prompt).not.toContain("Bob");
-    expect(payload.prompt).toContain("Ann look");
+    const { input } = submission("comicBook", "page-1", { registry: prompts, story: "" }, plan, "data:sheet");
+    expect(input.prompt).not.toContain("Bob");
+    expect(input.prompt).toContain("Ann look");
   });
 
   it("aims every balloon at its speaker's planned head, or at whoever holds the thing a voice comes from", () => {
@@ -599,7 +597,7 @@ describe("planned pictures", () => {
 
   it("sends the layout guide with comic pages only when the prompt snapshot explains it", async () => {
     const plan = parsePlan(comic([]), "comicBook");
-    const urls = (stage: string, snapshot = prompts, of = plan) => (submission("comicBook", stage, { registry: snapshot, story: "" }, of, "data:sheet").payload as { image_urls: string[] }).image_urls;
+    const urls = (stage: string, snapshot = prompts, of = plan) => (submission("comicBook", stage, { registry: snapshot, story: "" }, of, "data:sheet").input as { references: string[] }).references;
     expect(urls("cover")).toEqual(["data:sheet"]);
     expect(urls("page-1", { ...prompts, directives: { ...prompts.directives, comicLayout: "" } })).toEqual(["data:sheet"]);
     expect(urls("page-1", prompts, parsePlan(JSON.stringify(direction("comicBook")), "comicBook"))).toEqual(["data:sheet"]);
@@ -639,11 +637,8 @@ describe("strict plan schema", () => {
     const { mood } = fixture(format);
     const prompts = snapshotPrompts(parsePromptRegistry(shots === 6 ? sixShots : registry), format, mood);
     const [field, count] = { comicBook: ["strips", 6], childrensBook: ["pages", 4], motionStory: ["shots", shots] }[format] as [string, number];
-    const { endpoint, payload } = submission(format, "plan", { registry: prompts, story: "story" });
-    expect(endpoint).toBe("openrouter/router/openai/v1/chat/completions");
-    expect(payload).toMatchObject({ model: "anthropic/claude-sonnet-5.6", reasoning: { effort: "medium" }, provider: { require_parameters: true },
-      response_format: { type: "json_schema", json_schema: { strict: true, schema: planSchema(format, count) } } });
-    expect(payload).not.toHaveProperty("prompt");
+    expect(submission(format, "plan", { registry: prompts, story: "story" })).toEqual({ type: "text", model: "claude-sonnet-5.6",
+      input: { prompt: expect.any(String), schema: { name: "story_plan", schema: planSchema(format, count) }, maxOutputTokens: 20_000, reasoning: "medium" } });
     const schema = planSchema(format, count) as Schema;
     strict(schema);
     expect(schema.properties![field]).toMatchObject({ minItems: count, maxItems: count });
@@ -659,26 +654,11 @@ describe("strict plan schema", () => {
     expect(parsePlan(stored, format).scenes).toHaveLength(shots);
     expect(() => parsePlan(JSON.stringify(plan), format, 10 - shots)).toThrow("Invalid picture count");
     expect(() => parsePlan(stored, format, 10 - shots)).toThrow("Invalid story plan");
-    const { prompt } = submission(format, "storyboard", { registry: prompts, story: "" }, parsePlan(stored, format)).payload as { prompt: string };
+    const { prompt } = submission(format, "storyboard", { registry: prompts, story: "" }, parsePlan(stored, format)).input;
     expect(prompt.includes("SIX CELLS")).toBe(shots === 6);
     expect(prompt.includes("Middle right: ")).toBe(shots === 6);
   });
 
-  it("reads plan text from both endpoints' results", () => {
-    expect(planOutput({ output: "old" })).toBe("old");
-    expect(planOutput({ choices: [{ message: { content: "new" } }] })).toBe("new");
-    for (const bad of [null, {}, { output: 5 }, { choices: [] }, { choices: [{ message: { content: null } }] }]) expect(() => planOutput(bad)).toThrow("Missing plan output");
-  });
-
-  it("reports only allow-listed outcomes", () => {
-    const outcome = (finish_reason: unknown, message = {}) => planOutcome({ choices: [{ finish_reason, message }] });
-    for (const finishReason of ["stop", "length", "content_filter", "tool_calls", "error"]) expect(outcome(finishReason)).toEqual({ finishReason, refused: false });
-    for (const other of ["private words", null, 5, undefined]) expect(outcome(other)).toEqual({ finishReason: "unknown", refused: false });
-    expect(outcome("stop", { refusal: "private words" })).toEqual({ finishReason: "stop", refused: true });
-    expect(outcome("stop", { refusal: null }).refused).toBe(false);
-    expect(planOutcome({ output: "old" })).toEqual({ refused: false });
-    expect(planOutcome(null)).toEqual({ finishReason: "unknown", refused: false });
-  });
 });
 
 describe("plan regeneration", () => {
@@ -792,9 +772,9 @@ describe("plan regeneration", () => {
     expect(await status()).toMatchObject({ stage: 1, status: "pending" });
     expect(await test.env.STORIES.head(storyKey(id, "plan-rejected"))).toBeNull();
     expect(events("story_attempt_failed").map(({ attempt, final, errorType, errorCode, httpStatus }) => [attempt, final, errorType, errorCode, httpStatus])).toEqual([
-      [1, false, "StoryError", "fal_status_response_unavailable", 503],
-      [2, false, "StoryError", "fal_result_response_unavailable", 500],
-      [3, false, "TypeError", "unexpected_error", undefined],
+      [1, false, "ProviderError", "provider_status_failed", 503],
+      [2, false, "ProviderError", "provider_result_failed", 500],
+      [3, false, "ProviderError", "provider_status_network_error", undefined],
     ]);
     expect(JSON.stringify(logs)).not.toContain(secret);
   }, 20_000);
@@ -932,6 +912,18 @@ describe("plan regeneration", () => {
     expect(events("story_unknown")).toEqual([]);
   }, 20_000);
 
+  it("reserves the daily limit before it marks a story as submitting", async () => {
+    const whenReserving: unknown[] = [];
+    const db = interceptD1(test.env.DB, sql => sql.includes("fal_daily_usage"), async run => {
+      whenReserving.push((await status())?.status);
+      return run();
+    });
+    await test.expedite(id);
+    await processStory({ ...test.env, DB: db }, id);
+    expect(whenReserving).toEqual(["pending"]);
+    expect(posts).toHaveLength(1);
+  }, 20_000);
+
   it("logs refused and truncated plans without their text", async () => {
     results = [chat(null, "stop", `${secret} refusal`), chat(`{"title":"${secret}`, "length"), chat("{}", secret)];
     await runs(6);
@@ -961,16 +953,76 @@ describe("plan regeneration", () => {
     expect(events("story_failed")).toEqual([expect.objectContaining({ jobId: id, task: "plan", reason: "processing_timeout" })]);
   }, 20_000);
 
-  it("logs a failed fal request by its safe error type only", async () => {
+  it("logs a failed provider request by its safe error type only", async () => {
     await run();
     for (const [error_type, expected] of [["runner_error", "runner_error"], [`Bad ${secret}`, "unknown"], [undefined, "unknown"]]) {
       intercept = path => path.endsWith("/status") ? Response.json({ status: "COMPLETED", error: secret, error_type }) : new Response(secret, { status: 422 });
       await run();
-      expect(events("story_fal_request_error").at(-1)).toEqual({ event: "story_fal_request_error", jobId: id, format: "comicBook", stage: 0, task: "plan", falErrorType: expected });
-      expect(events("story_attempt_failed").at(-1)).toMatchObject({ errorCode: "fal_result_response_unavailable", httpStatus: 422 });
+      expect(events("story_provider_request_error").at(-1)).toEqual({ event: "story_provider_request_error", jobId: id, format: "comicBook", stage: 0, task: "plan", providerErrorType: expected });
+      expect(events("story_attempt_failed").at(-1)).toMatchObject({ errorCode: "provider_result_failed", httpStatus: 422 });
     }
+    expect(events("story_provider_request_error")).toHaveLength(3);
     expect(posts).toHaveLength(1);
     expect(JSON.stringify(logs)).not.toContain(secret);
+  }, 20_000);
+
+  it("logs the error type of a completed request whose result can still be read, and uses the result", async () => {
+    results = [good()];
+    await run();
+    intercept = path => path.endsWith("/status") ? Response.json({ status: "COMPLETED", error: secret, error_type: "runner_error" }) : undefined;
+    await run();
+    expect(events("story_provider_request_error")).toEqual([{ event: "story_provider_request_error", jobId: id, format: "comicBook", stage: 0, task: "plan", providerErrorType: "runner_error" }]);
+    expect(events("story_attempt_failed")).toEqual([]);
+    expect(await status()).toMatchObject({ stage: 1, status: "pending" });
+    expect(JSON.stringify(logs)).not.toContain(secret);
+  }, 20_000);
+
+  it("fails a story whose request did not complete, with a reason that names no provider", async () => {
+    await run();
+    intercept = () => Response.json({ status: "CANCELLED" });
+    await run();
+    expect(events("story_failed")).toEqual([{ event: "story_failed", jobId: id, format: "comicBook", stage: 0, task: "plan", reason: "provider_request_failed", attempts: 0 }]);
+  }, 20_000);
+
+  it("saves the bare request ID as the receipt and logs it with the model", async () => {
+    await run();
+    expect(await (await test.env.STORIES.get(storyKey(id, "plan-request")))!.text()).toBe("req-1");
+    expect(events("story_submission_accepted")).toEqual([{ event: "story_submission_accepted", jobId: id, format: "comicBook", stage: 0, task: "plan", model: "claude-sonnet-5.6", requestId: "req-1" }]);
+  }, 20_000);
+
+  it("reads a receipt that holds a full reference at the address it names", async () => {
+    await test.env.STORIES.put(storyKey(id, "plan-request"), JSON.stringify({ v: 1, provider: "fal", namespace: "other/model", id: "req-1" }));
+    intercept = () => Response.json({ status: "IN_PROGRESS" });
+    await run();
+    expect(gets).toEqual(["/other/model/requests/req-1/status"]);
+    expect(posts).toEqual([]);
+  }, 20_000);
+
+  it("fails a story without a request or a use of the daily limit when no key is set, and releases the credits", async () => {
+    test.env.FAL_KEY = undefined;
+    await run();
+    expect(posts).toEqual([]);
+    expect(await status()).toMatchObject({ stage: 0, status: "failed" });
+    expect(await balance()).toMatchObject({ available: 10, reserved: 0, spent: 0 });
+    expect(await test.env.DB.prepare("SELECT * FROM fal_daily_usage").first()).toBeNull();
+    const task = { jobId: id, format: "comicBook", stage: 0, task: "plan" };
+    expect(events("story_submission_rejected")).toEqual([{ event: "story_submission_rejected", ...task, model: "claude-sonnet-5.6", errorCode: "provider_not_configured" }]);
+    expect(events("story_failed")).toEqual([{ event: "story_failed", ...task, reason: "submission_rejected", attempts: 0 }]);
+  }, 20_000);
+
+  it("keeps retrying a submitted request while no key is set, and reads it once the key is back", async () => {
+    results = [good()];
+    await run();
+    test.env.FAL_KEY = undefined;
+    await runs(4);
+    expect(await status()).toMatchObject({ stage: 0, status: "pending" });
+    expect(await balance()).toMatchObject({ reserved: 5 });
+    expect(events("story_attempt_failed").map(({ attempt, final, errorType, errorCode }) => [attempt, final, errorType, errorCode]))
+      .toEqual([1, 2, 3, 4].map(attempt => [attempt, false, "ProviderError", "provider_not_configured"]));
+    test.env.FAL_KEY = "fixture";
+    await run();
+    expect(posts).toHaveLength(1);
+    expect(await status()).toMatchObject({ stage: 1, status: "pending" });
   }, 20_000);
 
   it("logs create, read and delete failures without changing their responses", async () => {
@@ -1026,6 +1078,39 @@ describe("plan regeneration", () => {
     expect(logs).toEqual([]);
   }, 20_000);
 
+  it("lists nothing and opens nothing when no database is bound, and logs only the list", async () => {
+    const request = (path: string) => test.routes.request(`/api/stories${path}`, {}, { ...test.env, DB: undefined });
+    const list = await request("");
+    expect([list.status, await list.json()]).toEqual([200, { jobs: [], nextCursor: null }]);
+    expect(logs.splice(0)).toEqual([{ event: "story_list_unavailable", errorCode: "not_configured" }]);
+    for (const view of ["file", "pages", "pages/0", "thumbnail"]) expect([view, (await request(`/${id}/${view}`)).status]).toEqual([view, 404]);
+    expect(logs).toEqual([]);
+  }, 20_000);
+
+  it("does not open an unfinished story because its owner has a finished one", async () => {
+    await test.env.DB.prepare(`INSERT INTO story_jobs (id,user_id,format,mood,status,stage,attempts,due_at,created_at)
+      VALUES ('finished','owner','comicBook','newsprint-pop','ready',4,0,0,0)`).run();
+    for (const story of ["finished", id]) {
+      await test.env.STORIES.put(storyKey(story, "plan"), JSON.stringify(direction("comicBook")));
+      for (const artifact of ["cover", "export"]) await test.env.STORIES.put(storyKey(story, artifact), png(1));
+    }
+    for (const view of ["file", "pages", "pages/0", "thumbnail"]) {
+      const open = async (story: string) => (await test.routes.request(`/api/stories/${story}/${view}`, {}, test.env)).status;
+      expect([view, await open("finished"), await open(id)]).toEqual([view, 200, 404]);
+    }
+  }, 20_000);
+
+  it("keeps the user ID out of the log when the database fails while reading stories", async () => {
+    await test.env.DB.prepare("ALTER TABLE story_jobs RENAME TO unavailable").run();
+    const user = "user_private";
+    for (const path of ["", `/${id}/file`, `/${id}/pages`, `/${id}/thumbnail`]) {
+      const { status } = await test.routes.request(`/api/stories${path}`, { headers: { "X-Test-User": user } }, test.env);
+      expect([path, status]).toEqual([path, ["", `/${id}/file`].includes(path) ? 500 : 404]);
+      expect(logs).toHaveLength(1);
+      expect(Bun.inspect(logs.pop())).not.toContain(user);
+    }
+  }, 20_000);
+
   it("defers a regeneration that reaches the daily limit and resumes it later", async () => {
     results = [malformed, good()];
     test.env.FAL_DAILY_LIMIT = "1";
@@ -1060,14 +1145,16 @@ describe("provider answers and worker leases", () => {
   let calls: Call[];
   /** Overrides the provider's reply to one request; without it, requests are accepted and stay in progress. */
   let answer: ((call: Call) => Response | Promise<Response> | undefined) | undefined;
+  let errors: ReturnType<typeof spyOn<Console, "error">>;
   let spies: { mockRestore(): void }[];
 
   beforeEach(async () => {
     test = await setup();
     [calls, answer] = [[], undefined];
     const original = globalThis.fetch;
+    errors = spyOn(console, "error").mockImplementation(() => undefined);
     spies = [
-      spyOn(console, "error").mockImplementation(() => undefined), spyOn(console, "info").mockImplementation(() => undefined),
+      errors, spyOn(console, "info").mockImplementation(() => undefined),
       spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async (arg, init) => {
         const url = arg instanceof Request ? arg.url : String(arg);
         if (["localhost", "127.0.0.1"].includes(new URL(url).hostname)) return original(arg, init);
@@ -1113,13 +1200,64 @@ describe("provider answers and worker leases", () => {
     ["status 408", () => new Response(null, { status: 408 }), "unknown"],
     ["no request ID", () => Response.json({}), "unknown"],
     ["an unreadable body", () => new Response("<html>"), "unknown"],
+    ["a request ID with other characters", () => Response.json({ request_id: "a/b" }), "unknown"],
     ["status 422", () => new Response(null, { status: 422 }), "failed"],
     ["status 429", () => new Response(null, { status: 429 }), "failed"],
   ];
+  const submissionLogs: [string, () => Response, object, object][] = [
+    ["a network error", () => { throw new TypeError("connection lost"); }, { event: "story_submission_failed", errorType: "ProviderError", errorCode: "provider_submit_network_error" }, { event: "story_unknown", reason: "submission_outcome_unknown" }],
+    ["status 503", () => new Response(null, { status: 503 }), { event: "story_submission_failed", errorType: "ProviderError", errorCode: "provider_submit_failed", httpStatus: 503 }, { event: "story_unknown", reason: "submission_outcome_unknown" }],
+    ["no request ID", () => Response.json({}), { event: "story_submission_failed", errorType: "ProviderError", errorCode: "provider_invalid_response" }, { event: "story_unknown", reason: "submission_outcome_unknown" }],
+    ["status 422", () => new Response(null, { status: 422 }), { event: "story_submission_rejected", httpStatus: 422 }, { event: "story_failed", reason: "submission_rejected" }],
+  ];
+  for (const [name, reply, cause, end] of submissionLogs) it(`logs why a submission answered with ${name} ended the story`, async () => {
+    answer = call => call.method === "POST" ? reply() : undefined;
+    await run();
+    const task = { jobId: id, format: "comicBook", stage: 0, task: "plan" };
+    expect(errors.mock.calls.map(([entry]) => entry)).toEqual([{ ...task, model: "claude-sonnet-5.6", ...cause }, { ...task, attempts: 0, ...end }]);
+  }, 20_000);
   for (const [name, reply, status] of refusals) it(`ends as ${status} after a submission is answered with ${name}, and never sends it again`, async () => {
     answer = call => call.method === "POST" ? reply() : undefined;
     for (let deliveries = 0; deliveries < 3; deliveries++) await run();
     expect(await outcome()).toEqual({ status, posts: 1, reserved: 0, spent: 0 });
+  }, 20_000);
+
+  /** Makes D1 itself refuse one kind of write to the story until `restore`. */
+  async function refuseWrite(when: string) {
+    await test.env.DB.prepare(`CREATE TRIGGER test_refuse BEFORE UPDATE ON story_jobs WHEN ${when} BEGIN SELECT RAISE(ABORT, 'test refusal'); END`).run();
+    return { restore: () => test.env.DB.prepare("DROP TRIGGER test_refuse").run() };
+  }
+
+  it("returns the message to the queue when the database fails before the story is claimed", async () => {
+    const deliver = async () => {
+      const ack = mock(), retry = mock();
+      await worker.queue({ messages: [{ body: { id, kind: "story" }, ack, retry }] } as never, test.env as never);
+      return { acked: ack.mock.calls.length, retried: retry.mock.calls.length };
+    };
+    await test.expedite(id);
+    const before = await test.status(id);
+    const refusal = await refuseWrite("NEW.lease_id IS NOT NULL");
+    expect(await deliver()).toEqual({ acked: 0, retried: 1 });
+    expect(errors.mock.calls.map(([entry]) => entry)).toEqual([{ event: "story_queue_retry", jobId: id, errorType: "Error", errorCode: "unexpected_error" }]);
+    expect(await test.status(id)).toEqual(before);
+    expect(posts()).toBe(0);
+    await refusal.restore();
+    expect(await deliver()).toEqual({ acked: 1, retried: 0 });
+    expect(posts()).toBe(1);
+  }, 20_000);
+
+  it("counts a failed attempt and sends nothing when the database fails to mark the submission", async () => {
+    const saved = () => test.env.DB.prepare("SELECT status, attempts, lease_id FROM story_jobs WHERE id=?").bind(id).first();
+    const refusal = await refuseWrite("NEW.status = 'submitting'");
+    await run();
+    expect(errors.mock.calls.map(([entry]) => entry)).toEqual([{
+      event: "story_attempt_failed", jobId: id, format: "comicBook", stage: 0, task: "plan", attempt: 1, final: false, errorType: "Error", errorCode: "unexpected_error",
+    }]);
+    expect(await saved()).toEqual({ status: "pending", attempts: 1, lease_id: null });
+    expect(posts()).toBe(0);
+    await refusal.restore();
+    await run();
+    expect(await outcome()).toEqual({ status: "processing", posts: 1, reserved: 5, spent: 0 });
   }, 20_000);
 
   it("does not restart a story that was submitted while a repeated request was being handled", async () => {
@@ -1145,6 +1283,19 @@ describe("provider answers and worker leases", () => {
     await processStory(test.env, id); // the repeated request's own queue message
     await submission!.finish();
     expect(await outcome()).toEqual({ status: "processing", posts: 1, reserved: 5, spent: 0 });
+  }, 20_000);
+
+  it("refuses a repeated request whose story ended while it was being handled", async () => {
+    await test.env.DB.prepare("UPDATE story_jobs SET status='uploading' WHERE id=?").bind(id).run();
+    const slow = new Proxy(test.env.STORIES, { get(bucket, name) {
+      const value = Reflect.get(bucket, name);
+      if (typeof value !== "function") return value;
+      if (name !== "head") return value.bind(bucket);
+      return async (key: string) => { await test.env.DB.prepare("UPDATE story_jobs SET status='failed' WHERE id=?").bind(id).run(); return bucket.head(key); };
+    } });
+    const response = await test.routes.request("/api/stories", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) }, { ...test.env, STORIES: slow });
+    expect(response.status).toBe(409);
+    expect((await test.status(id))?.status).toBe("failed");
   }, 20_000);
 
   it("keeps the credits of a running story when a worker that lost its lease sees a failure", async () => {
@@ -1181,12 +1332,67 @@ describe("provider answers and worker leases", () => {
     expect(await outcome()).toEqual({ status: "processing", posts: 1, reserved: 5, spent: 0 });
   }, 20_000);
 
+  for (const [name, stage, artifact, end] of [["a stage", 0, "plan", "pending"], ["the last stage", stages.comicBook.length - 1, "export", "ready"]] as const) {
+    it(`counts up from the stage in the database when ${name} is finished, not from one read earlier`, async () => {
+      await test.env.STORIES.put(storyKey(id, artifact), "finished");
+      await test.env.DB.prepare("UPDATE story_jobs SET stage=? WHERE id=?").bind(stage, id).run();
+      let writes = 0;
+      const moveStage = async () => { writes++; await test.env.DB.prepare("UPDATE story_jobs SET stage=40 WHERE id=?").bind(id).run(); };
+      // A finished story is written in a batch, every other step on its own.
+      const db = end === "ready" ? new Proxy(test.env.DB, { get(database, method) {
+        const value = Reflect.get(database, method);
+        if (method === "batch") return async (statements: Parameters<typeof database.batch>[0]) => { await moveStage(); return database.batch(statements); };
+        return typeof value === "function" ? value.bind(database) : value;
+      } }) : interceptD1(test.env.DB, sql => /^update story_jobs set (?:(?! where ).)*\bstage\b/.test(sql), async run => { await moveStage(); return run(); });
+      await test.expedite(id);
+      await processStory({ ...test.env, DB: db }, id);
+      expect(writes).toBe(1);
+      expect(await test.status(id)).toMatchObject({ status: end, stage: 41 });
+    }, 20_000);
+  }
+
+  it("charges the owner of the finished story, not of another one that has the same lease", async () => {
+    await test.env.STORIES.put(storyKey(id, "export"), "finished");
+    await test.env.DB.prepare("UPDATE story_jobs SET stage=? WHERE id=?").bind(stages.comicBook.length - 1, id).run();
+    // The other row comes first, so a lookup by lease alone finds it.
+    await test.env.DB.prepare(`INSERT INTO story_jobs (rowid,id,user_id,format,mood,status,stage,attempts,lease_id,due_at,created_at)
+      VALUES (0,'other','stranger','comicBook','newsprint-pop','processing',0,0,'same-lease',9e15,0)`).run();
+    const lease = spyOn(crypto, "randomUUID").mockReturnValue("same-lease" as ReturnType<typeof crypto.randomUUID>);
+    try { await run(); } finally { lease.mockRestore(); }
+    expect(await outcome()).toEqual({ status: "ready", posts: 0, reserved: 0, spent: 5 });
+    expect((await test.status("other"))?.status).toBe("processing");
+  }, 20_000);
+
+  it("does not report a lost lease when a story without credits to settle is finished", async () => {
+    await test.env.STORIES.put(storyKey(id, "export"), "finished");
+    await test.env.DB.prepare("UPDATE story_jobs SET stage=? WHERE id=?").bind(stages.comicBook.length - 1, id).run();
+    await test.env.DB.prepare("DELETE FROM credit_reservations").run();
+    await run();
+    expect(await outcome()).toEqual({ status: "ready", posts: 0, reserved: 0, spent: 0 });
+    expect(errors).not.toHaveBeenCalled();
+  }, 20_000);
+
   it("keeps the first receipt when another submission of the same task is accepted", async () => {
     const stale = await stopAt("POST", () => Response.json({ request_id: "second" }));
     await test.env.STORIES.put(storyKey(id, "plan-request"), "first");
     await stale.finish();
     await run();
     expect(calls.filter(call => call.method === "GET").map(call => call.url)).toEqual(["https://queue.fal.run/openrouter/router/requests/first/status"]);
+  }, 20_000);
+
+  it("keeps the first saved plan when a worker that lost its lease reads another one", async () => {
+    const finished = (title: string) => (call: Call) => call.method === "POST" ? undefined : call.url.endsWith("/status") ? Response.json({ status: "COMPLETED" })
+      : Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ ...direction("comicBook"), title }) } }] });
+    await run();
+    const stale = await stopAt("GET", () => { answer = finished("Late plan"); return Response.json({ status: "COMPLETED" }); });
+    answer = finished("First plan");
+    await run();
+    const title = async () => JSON.parse(await (await test.env.STORIES.get(storyKey(id, "plan")))!.text()).title;
+    expect(await title()).toBe("First plan");
+    await stale.finish();
+    expect(calls.filter(call => call.url.endsWith("/requests/request-1"))).toHaveLength(2); // both read a plan
+    expect(await title()).toBe("First plan");
+    expect(await test.status(id)).toMatchObject({ stage: 1, status: "pending" });
   }, 20_000);
 
   it("fails a story without a request when paid generation is switched off", async () => {
@@ -1221,6 +1427,25 @@ describe("provider answers and worker leases", () => {
       : new Response("image");
   }
   const reference = async () => (await test.env.STORIES.get(storyKey(id, "reference")))?.text();
+
+  it("keeps the first saved image when a worker that lost its lease downloads another one", async () => {
+    const offer = async (image: string) => {
+      await offerImage("https://v3.fal.media/files/image.png");
+      const offered = answer!;
+      answer = call => call.url.startsWith("https://v3.fal.media/") ? new Response(image) : offered(call);
+    };
+    await offer("first image");
+    await run();
+    const late = answer;
+    const stale = await stopAt("GET", () => { answer = call => call.url.startsWith("https://v3.fal.media/") ? new Response("late image") : late!(call); return Response.json({ status: "COMPLETED" }); });
+    answer = late;
+    await run();
+    expect(await reference()).toBe("first image");
+    await stale.finish();
+    expect(calls.filter(call => call.url.startsWith("https://v3.fal.media/"))).toHaveLength(2); // both downloaded an image
+    expect(await reference()).toBe("first image");
+    expect(await test.status(id)).toMatchObject({ stage: 2, status: "pending" });
+  }, 20_000);
 
   it("downloads media only from the provider's own storage, over HTTPS", async () => {
     const trusted = "https://storage.googleapis.com/falserverless/a.png";
@@ -1283,11 +1508,35 @@ describe("provider answers and worker leases", () => {
       return sent.map(({ body }) => body as { id: string; kind: string }).toSorted((a, b) => a.id.localeCompare(b.id));
     };
 
+    it("queues a new story once, without a delay", async () => {
+      const { createStory } = await import("./service");
+      const next = fixture("comicBook");
+      expect((await createStory(test.env, "another", next)).status).toBe(202);
+      expect(sent).toEqual([{ body: { id: next.id, kind: "story" }, delaySeconds: 0 }]);
+    });
+
     it("checks a request ten seconds after submitting it and after every check", async () => {
       const inTenSeconds = { status: "processing", dueIn: 10_000, sent: [followUp(10)] };
       expect(await plannedBy()).toEqual(inTenSeconds);
       expect(await plannedBy()).toEqual(inTenSeconds);
       expect(posts()).toBe(1);
+    });
+
+    it("counts the wait and dates the credits from the end of a slow run, not from its start", async () => {
+      answer = () => { time += 60_000; return undefined; };
+      expect(await plannedBy()).toEqual({ status: "processing", dueIn: 10_000, sent: [followUp(10)] });
+      answer = () => { time += 60_000; return Response.json({ status: "CANCELLED" }); };
+      expect(await plannedBy()).toEqual({ status: "failed", dueIn: 0, sent: [] });
+      expect(await test.env.DB.prepare("SELECT status, updated_at FROM credit_reservations").first()).toEqual({ status: "released", updated_at: time });
+    });
+
+    it("plans nothing more after it lost its lease", async () => {
+      await run();
+      const stale = await stopAt("GET", () => Response.json({ status: "IN_PROGRESS" }));
+      await run(); // the current worker
+      sent = [];
+      await stale.finish();
+      expect(sent).toEqual([]);
     });
 
     it("waits ten seconds longer after each failed attempt", async () => {
@@ -1316,6 +1565,21 @@ describe("provider answers and worker leases", () => {
       time = Date.UTC(2027, 0, 16);
       await processStory(test.env, id); // due without any help
       expect(posts()).toBe(1);
+    });
+
+    it("counts a submission towards the day its run began, also when the run passes UTC midnight", async () => {
+      time = Date.UTC(2027, 0, 15, 23, 59, 59);
+      const slow = new Proxy(test.env.STORIES, { get(bucket, name) {
+        const value = Reflect.get(bucket, name);
+        if (typeof value !== "function") return value;
+        if (name !== "get") return value.bind(bucket);
+        return async (key: string) => { time = Date.UTC(2027, 0, 16, 0, 0, 1); return bucket.get(key); };
+      } });
+      await test.expedite(id);
+      await processStory({ ...test.env, STORIES: slow }, id);
+      expect(new Date(time).toISOString()).toStartWith("2027-01-16");
+      expect(posts()).toBe(1);
+      expect((await test.env.DB.prepare("SELECT day, submissions FROM fal_daily_usage").all()).results).toEqual([{ day: "2027-01-15", submissions: 1 }]);
     });
 
     it("keeps checking a running request when the daily limit stops the other tasks of its stage", async () => {
@@ -1365,6 +1629,20 @@ describe("provider answers and worker leases", () => {
       expect((await test.status(id))?.status).toBe("failed");
     });
 
+    it("takes a file of 16 MiB from the renderer, and no larger one", async () => {
+      const limit = 16 * 1024 * 1024;
+      let size = limit + 1;
+      answer = call => new URL(call.url).hostname === "renderer.invalid" ? new Response(new Uint8Array(size)) : undefined;
+      await skipTo(stages.comicBook.length - 1);
+      await run();
+      expect(errors.mock.calls.at(-1)).toEqual([expect.objectContaining({ event: "story_attempt_failed", errorType: "StoryError", errorCode: "renderer_response_exceeded_size_limit" })]);
+      expect([(await test.status(id))?.status, await test.env.STORIES.head(storyKey(id, "export"))]).toEqual(["pending", null]);
+      size = limit;
+      await run();
+      expect((await test.status(id))?.status).toBe("ready");
+      expect((await test.env.STORIES.head(storyKey(id, "export")))?.size).toBe(limit);
+    });
+
     it("queues a due story again, also one that stopped while submitting, but none that is not due or has ended", async () => {
       await test.env.DB.prepare("UPDATE story_jobs SET status='submitting',due_at=? WHERE id=?").bind(time, id).run();
       await addStory("not-due", "pending", time + 1);
@@ -1377,6 +1655,257 @@ describe("provider answers and worker leases", () => {
       // The longest wait is stored last and has the last name.
       for (let index = 0; index < 32; index++) await addStory(name(index), "processing", 1000 - index);
       expect((await recovered()).map(story => story.id)).toEqual(Array.from({ length: 30 }, (_, index) => name(index + 2)));
+    });
+  });
+});
+
+describe("reserving credits for a story", () => {
+  const time = Date.UTC(2026, 11, 20, 12), month = "2026-12";
+  let test: Awaited<ReturnType<typeof setup>>;
+  let logs: unknown[][];
+  let spies: { mockRestore(): void }[];
+  beforeEach(async () => {
+    test = await setup();
+    logs = [];
+    const capture = (...args: unknown[]) => { logs.push(args); };
+    spies = [spyOn(console, "error").mockImplementation(capture), spyOn(console, "info").mockImplementation(capture), spyOn(Date, "now").mockImplementation(() => time)];
+  });
+  afterEach(async () => {
+    for (const spy of spies) spy.mockRestore();
+    await test.mf.dispose();
+  });
+  const run = (sql: string, ...values: unknown[]) => test.env.DB.prepare(sql).bind(...values).run();
+  const rows = async (table: string) => (await test.env.DB.prepare(`SELECT * FROM ${table} ORDER BY 1`).all()).results;
+  const addJob = (id: string, user: string, status: string) =>
+    run("INSERT INTO story_jobs (id,user_id,format,mood,status,stage,attempts,due_at,created_at) VALUES (?,?,'motionStory','other',?,0,0,0,0)", id, user, status);
+  const addReservation = (id: string, user: string, status: string) =>
+    run("INSERT INTO credit_reservations (generation_id,user_id,month,status,created_at,updated_at,amount) VALUES (?,?,?,?,1,1,5)", id, user, month, status);
+  const send = (body: object, env: Partial<StoryBindings> = {}) => test.routes.request("/api/stories", {
+    method: "POST", headers: { "Content-Type": "application/json", "X-Test-User": "user_private" }, body: JSON.stringify(body),
+  }, { ...test.env, ...env });
+  const charged = async (user = "user_private") => { const { reserved, spent } = await credits(test.env.DB).balance(user); return [reserved, spent]; };
+  /** Runs `change` after the request has found no conflict, right before it reserves. */
+  const beforeReserving = (change: () => Promise<unknown>) => interceptD1(test.env.DB, sql => /^insert (or ignore )?into credit_periods\b/.test(sql), async execute => { await change(); return execute(); });
+  /** The database with its next batch replaced. Statements are D1's own. */
+  const withBatch = (batch: (statements: D1PreparedStatement[]) => Promise<unknown>) => {
+    let used = false;
+    const DB = new Proxy(test.env.DB, { get(db, name) {
+      const value = Reflect.get(db, name);
+      if (typeof value !== "function") return value;
+      return name === "batch" ? (statements: D1PreparedStatement[]) => { if (used) return db.batch(statements); used = true; return batch(statements); } : value.bind(db);
+    } });
+    return { DB, get used() { return used; } };
+  };
+  /** Storage that refuses the upload, so the new row stays as it was inserted. */
+  const refusing = () => new Proxy(test.env.STORIES, { get(bucket, name) {
+    if (name === "put") return async () => { throw new Error("R2 unavailable"); };
+    const value = Reflect.get(bucket, name);
+    return typeof value === "function" ? value.bind(bucket) : value;
+  } });
+
+  it("saves every value of a new story in its own column", async () => {
+    const { createStory } = await import("./service");
+    const { id, format, mood } = fixture("childrensBook");
+    const story = "PRIVATE story text ".repeat(6).trim();
+    const photo = new File(["photo"], "photo.jpg", { type: "image/jpeg" });
+    await expect(createStory({ ...test.env, STORIES: refusing() }, "user_private", { id, format, mood, story, theme: "PRIVATE theme", photo })).rejects.toThrow("R2 unavailable");
+    expect(await rows("story_jobs")).toEqual([{
+      id, user_id: "user_private", format, mood, status: "uploading", stage: 0, attempts: 0, provider_id: null, lease_id: null,
+      due_at: time + 180_000, created_at: time, theme: "PRIVATE theme", story_preview: story, has_photo: 1,
+    }]);
+    expect(await rows("credit_reservations")).toEqual([{ generation_id: `story:${id}`, user_id: "user_private", month, status: "reserved", created_at: time, updated_at: time, amount: 4 }]);
+  });
+
+  it("saves a story without a theme and a photo as such", async () => {
+    const input = fixture("comicBook");
+    expect((await send(input, { STORIES: refusing() })).status).toBe(503);
+    expect(await rows("story_jobs")).toMatchObject([{ id: input.id, theme: null, story_preview: input.story, has_photo: 0 }]);
+  });
+
+  it("creates one of ten different stories sent at once, and one of ten equal ones", async () => {
+    test.env.MONTHLY_CREDITS = "1000";
+    const responses = await Promise.all(Array.from({ length: 10 }, () => send(fixture("comicBook"))));
+    expect(responses.map(({ status }) => status).sort()).toEqual([202, ...Array(9).fill(409)]);
+    expect(await rows("story_jobs")).toHaveLength(1);
+    expect(await charged()).toEqual([5, 0]);
+    await run("UPDATE story_jobs SET status='ready'");
+    const again = fixture("motionStory");
+    expect((await Promise.all(Array.from({ length: 10 }, () => send(again)))).map(({ status }) => status)).toEqual(Array(10).fill(202));
+    expect(await rows("story_jobs")).toHaveLength(2);
+    expect(await charged()).toEqual([9, 0]);
+  }, 20_000);
+
+  for (const status of ["uploading", "pending", "submitting", "processing"]) it(`charges nothing when another story of the user is ${status} by the time it reserves`, async () => {
+    const other = crypto.randomUUID();
+    const response = await send(fixture("comicBook"), { DB: beforeReserving(() => addJob(other, "user_private", status)) });
+    expect(response.status).toBe(409);
+    expect((await rows("story_jobs")).map(({ id }) => id)).toEqual([other]);
+    expect(await charged()).toEqual([0, 0]);
+  });
+
+  it("refuses before it reserves when the user has an active story, or the ID has a story or a reservation of anyone", async () => {
+    const input = fixture("comicBook");
+    let reserving = 0;
+    const DB = beforeReserving(async () => { reserving++; });
+    const active = ["uploading", "pending", "submitting", "processing"].map(status => [`active: ${status}`, () => addJob(crypto.randomUUID(), "user_private", status)] as const);
+    const taken = ["ready", "failed", "unknown"].map(status => [`ID taken: ${status}`, () => addJob(input.id, "other", status)] as const);
+    const reserved = ["reserved", "committed", "released"].flatMap(status => ["user_private", "other"].map(user =>
+      [`reservation: ${status}, ${user}`, () => addReservation(`story:${input.id}`, user, status)] as const));
+    for (const [name, prepare] of [...active, ...taken, ...reserved]) {
+      await prepare();
+      const before = [await rows("story_jobs"), await rows("credit_reservations")];
+      const response = await send(input, { DB });
+      expect([name, response.status, await response.json(), reserving]).toEqual([name, 409, { error: "An active story or duplicate request already exists." }, 0]);
+      expect([await rows("story_jobs"), await rows("credit_reservations")]).toEqual(before);
+      for (const table of ["story_jobs", "credit_reservations"]) await run(`DELETE FROM ${table}`);
+    }
+    // None of these are in the way.
+    for (const status of ["ready", "failed", "unknown"]) await addJob(crypto.randomUUID(), "user_private", status);
+    await addJob(crypto.randomUUID(), "other", "processing");
+    for (const id of [input.id, `story:${input.id}:1`, `story:${crypto.randomUUID()}`]) await run("INSERT INTO credit_reservations (generation_id,user_id,month,status,created_at,updated_at) VALUES (?,'user_private',?,'reserved',1,1)", id, month);
+    expect([(await send(input, { DB })).status, reserving]).toEqual([202, 1]);
+  });
+
+  it("charges each format its configured price", async () => {
+    const env = { MONTHLY_CREDITS: "100", COMIC_BOOK_CREDITS: "7", CHILDRENS_BOOK_CREDITS: "11", MOTION_STORY_CREDITS: "13" };
+    for (const [format, price] of [["comicBook", 7], ["childrensBook", 11], ["motionStory", 13]] as const) {
+      const input = fixture(format);
+      expect((await send(input, env)).status).toBe(202);
+      expect([format, await rows("credit_reservations")]).toMatchObject([format, [{ generation_id: `story:${input.id}`, amount: price }]]);
+      for (const table of ["story_jobs", "credit_reservations"]) await run(`DELETE FROM ${table}`);
+    }
+  });
+
+  for (const [name, other] of [
+    ["format", fixture("motionStory")], ["mood", { ...fixture("comicBook"), mood: "ligne-claire" }],
+  ] as const) it(`refuses a request ID again with a different ${name}, also when the first request lands right before it reserves`, async () => {
+    const first = fixture("comicBook"), second = { ...other, id: first.id };
+    expect((await send(first)).status).toBe(202);
+    const before = [await rows("story_jobs"), await rows("credit_reservations")];
+    for (const status of ["pending", "ready"]) {
+      await run("UPDATE story_jobs SET status=?", status);
+      const response = await send(second);
+      expect([response.status, await response.json()]).toEqual([409, { error: "Story request already exists." }]);
+    }
+    await run("UPDATE story_jobs SET status='pending'");
+    expect([await rows("story_jobs"), await rows("credit_reservations")]).toEqual(before);
+
+    for (const table of ["story_jobs", "credit_reservations"]) await run(`DELETE FROM ${table}`);
+    const response = await send(second, { DB: beforeReserving(async () => { expect((await send(first)).status).toBe(202); }) });
+    expect([response.status, await response.json()]).toEqual([409, { error: "An active story or duplicate request already exists." }]);
+    expect([await rows("story_jobs"), await rows("credit_reservations")]).toEqual(before);
+  });
+
+  it("is not held up by the user's finished stories or another user's running one", async () => {
+    const DB = beforeReserving(async () => {
+      for (const status of ["ready", "failed", "unknown"]) await addJob(crypto.randomUUID(), "user_private", status);
+      for (const status of ["uploading", "pending", "submitting", "processing"]) await addJob(crypto.randomUUID(), "other", status);
+    });
+    expect((await send(fixture("comicBook"), { DB })).status).toBe(202);
+    expect(await charged()).toEqual([5, 0]);
+  });
+
+  it("charges nothing when another user takes the request ID first, even if that story has ended", async () => {
+    const input = fixture("comicBook");
+    expect((await send(input, { DB: beforeReserving(() => addJob(input.id, "other", "ready")) })).status).toBe(409);
+    expect(await rows("story_jobs")).toMatchObject([{ id: input.id, user_id: "other", status: "ready" }]);
+    expect(await charged()).toEqual([0, 0]);
+  });
+
+  it("answers a repeated request from the story alone, without looking for conflicts", async () => {
+    const input = fixture("comicBook");
+    expect((await send(input)).status).toBe(202);
+    const reads: string[] = [];
+    const DB = interceptD1(test.env.DB, sql => { reads.push(sql); return false; }, execute => execute());
+    const response = await send(input, { DB });
+    expect([response.status, await response.json()]).toEqual([202, { id: input.id }]);
+    expect(reads).toEqual([expect.stringMatching(/^select .* from story_jobs where/)]);
+    expect(await charged()).toEqual([5, 0]);
+  });
+
+  for (const status of ["reserved", "committed", "released"]) it(`creates no story on a ${status} reservation that was already there`, async () => {
+    const input = fixture("comicBook");
+    let before: unknown;
+    const DB = beforeReserving(async () => { await addReservation(`story:${input.id}`, "user_private", status); before = await rows("credit_reservations"); });
+    expect((await send(input, { DB })).status).toBe(409);
+    expect(await rows("story_jobs")).toEqual([]);
+    expect(await rows("credit_reservations")).toEqual(before as never);
+  });
+
+  it("creates no story unless its own reservation was made right before it", async () => {
+    const input = fixture("comicBook");
+    // Each of these changes one row, like the reservation would.
+    for (const [id, user, status] of [["unrelated", "user_private", "reserved"], [`story:${input.id}`, "other", "reserved"], [`story:${input.id}`, "user_private", "released"], [`story:${input.id}`, "user_private", "committed"]]) {
+      await run("DELETE FROM credit_reservations");
+      const batched = withBatch(([, job]) => test.env.DB.batch([
+        test.env.DB.prepare("INSERT INTO credit_reservations (generation_id,user_id,month,status,created_at,updated_at,amount) VALUES (?,?,?,?,1,1,5)").bind(id, user, month, status), job,
+      ]));
+      await send(input, { DB: batched.DB });
+      expect(batched.used).toBe(true);
+      expect([id, user, status, await rows("story_jobs")]).toEqual([id, user, status, []]);
+    }
+    // The reservation is there, but the statement right before the story changed nothing.
+    await run("DELETE FROM credit_reservations");
+    const late = withBatch(([reservation, job]) => test.env.DB.batch([reservation, test.env.DB.prepare("UPDATE credit_reservations SET amount=1 WHERE 0"), job])
+      .then(([first, , last]) => [first, last]));
+    await send(input, { DB: late.DB });
+    expect(late.used).toBe(true);
+    expect(await rows("credit_reservations")).toHaveLength(1);
+    expect(await rows("story_jobs")).toEqual([]);
+    // Nor is the request treated as created: its text is not stored.
+    expect(await test.env.STORIES.head(storyKey(input.id, "input"))).toBeNull();
+  });
+
+  it("creates no story when the credits do not suffice, also when they are used up right before it reserves", async () => {
+    test.env.MONTHLY_CREDITS = "9";
+    const DB = beforeReserving(() => addReservation("portrait", "user_private", "committed"));
+    expect((await send(fixture("comicBook"), { DB })).status).toBe(402);
+    expect(await rows("story_jobs")).toEqual([]);
+    expect(await charged()).toEqual([0, 5]);
+    expect((await send(fixture("motionStory"))).status).toBe(202);
+    expect(await charged()).toEqual([4, 5]);
+  });
+
+  describe("when the database fails", () => {
+    const input = { ...fixture("comicBook"), story: "PRIVATE story text ".repeat(6), theme: "PRIVATE theme" };
+    const refused = async (response: Response) => {
+      expect(response.status).toBe(503);
+      const text = await response.text() + Bun.inspect(logs);
+      expect(logs).toEqual([[expect.objectContaining({ event: "story_create_failed", jobId: input.id })]]);
+      for (const value of ["user_private", "PRIVATE"]) expect(text).not.toContain(value);
+      logs.length = 0;
+    };
+    const retry = async () => {
+      expect((await Promise.all([send(input), send(input)])).map(({ status }) => status)).toEqual([202, 202]);
+      expect(await rows("story_jobs")).toMatchObject([{ id: input.id, status: "pending" }]);
+      expect(await charged()).toEqual([5, 0]);
+    };
+
+    for (const table of ["credit_reservations", "story_jobs"]) it(`keeps neither the reservation nor the story when the write to ${table} fails, and a retry charges once`, async () => {
+      await run(`CREATE TRIGGER test_fail BEFORE INSERT ON ${table} BEGIN SELECT RAISE(ABORT, 'planted'); END`);
+      await refused(await send(input));
+      expect([await rows("credit_reservations"), await rows("story_jobs")]).toEqual([[], []]);
+      await run("DROP TRIGGER test_fail");
+      await retry();
+    });
+
+    it("keeps neither when the batch is not sent, and a retry charges once", async () => {
+      await refused(await send(input, { DB: withBatch(async () => { throw new Error("D1_ERROR: planted"); }).DB }));
+      expect([await rows("credit_reservations"), await rows("story_jobs")]).toEqual([[], []]);
+      await retry();
+    });
+
+    it("keeps both when only the answer is lost, and a retry goes on without a second charge", async () => {
+      await refused(await send(input, { DB: withBatch(async statements => { await test.env.DB.batch(statements); throw new Error("D1_ERROR: planted"); }).DB }));
+      expect(await rows("story_jobs")).toMatchObject([{ id: input.id, status: "uploading" }]);
+      expect(await charged()).toEqual([5, 0]);
+      await retry();
+    });
+
+    it("reserves nothing when the month cannot be recorded", async () => {
+      await refused(await send(input, { DB: beforeReserving(async () => { throw new Error("D1_ERROR: planted"); }) }));
+      expect([await rows("credit_reservations"), await rows("story_jobs")]).toEqual([[], []]);
+      await retry();
     });
   });
 });

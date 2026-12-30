@@ -1,16 +1,17 @@
 import type { StoryFormat } from "../../shared/story";
 import { storyKey, type StoryBindings } from "./jobs";
-import { errorFields, logFailure } from "./log";
+import { resizeToWebp } from "../image-processing/thumbnail";
+import { errorFields, logFailure } from "../log";
 import type { Plan } from "./pipeline";
+import { storyRepository } from "./repository";
 
 export type StoryPage = { kind: "cover" } | { kind: "comic"; balloons: { panel: number; side: "left" | "right"; text: string; at?: number; hidden?: true; outside?: true }[] } | { kind: "book"; text: string };
 export type StoryManifest = { format: StoryFormat; title: string; language: string; pages: StoryPage[] };
 
 const bookFormats = ["comicBook", "childrensBook"];
 async function readyBook(env: StoryBindings, user: string, id: string) {
-  const job = await env.DB?.prepare("SELECT format FROM story_jobs WHERE id=? AND user_id=? AND status='ready'")
-    .bind(id, user).first<{ format: StoryFormat }>();
-  return job && bookFormats.includes(job.format) ? job.format : undefined;
+  const format = env.DB && await storyRepository(env.DB).readyFormat(id, user);
+  return format && bookFormats.includes(format) ? format : undefined;
 }
 
 /** Only reader-facing text leaves the plan; visual, visualIdentity, cover and music are private prompt material. */
@@ -69,16 +70,16 @@ export async function getStoryPage(env: StoryBindings, user: string, id: string,
 }
 
 const THUMBNAIL_WIDTH = 240;
+const THUMBNAIL_QUALITY = 80;
 
 /**
  * A small image for My creations, ready stories only: the cover of a book or comic, or the first frame of a motion story.
  * Resized to WebP through the Images binding when available; otherwise the original image is returned.
  */
 export async function getStoryThumbnail(env: StoryBindings, user: string, id: string) {
-  const job = await env.DB?.prepare("SELECT format FROM story_jobs WHERE id=? AND user_id=? AND status='ready'")
-    .bind(id, user).first<{ format: StoryFormat }>();
-  if (!job) return;
-  const motion = job.format === "motionStory";
+  const format = env.DB && await storyRepository(env.DB).readyFormat(id, user);
+  if (!format) return;
+  const motion = format === "motionStory";
   const artifact = motion ? "split" : "cover";
   const file = await env.STORIES?.get(storyKey(id, artifact));
   if (!file) return void logFailure("story_artifact_missing", { jobId: id, artifact });
@@ -87,11 +88,8 @@ export async function getStoryThumbnail(env: StoryBindings, user: string, id: st
   if (!bytes || !type) return void logFailure("story_artifact_invalid", { jobId: id, artifact });
   if (env.IMAGES) {
     try {
-      const body = new Response(bytes).body as unknown as Parameters<typeof env.IMAGES.input>[0];
-      const result = await env.IMAGES.input(body).transform({ width: THUMBNAIL_WIDTH, fit: "scale-down" }).output({ format: "image/webp", quality: 80 });
-      const response = result.response();
-      const image = response.ok ? new Uint8Array(await response.arrayBuffer()) : undefined;
-      if (image?.byteLength) return { body: image, type: "image/webp" };
+      const image = await resizeToWebp(env.IMAGES, bytes, { width: THUMBNAIL_WIDTH, quality: THUMBNAIL_QUALITY });
+      if (image) return { body: image, type: "image/webp" };
       logFailure("story_thumbnail_fallback", { jobId: id, errorCode: "thumbnail_transform_failed" });
     } catch (error) { logFailure("story_thumbnail_fallback", { jobId: id, ...errorFields(error) }); } // the original is served below
   }

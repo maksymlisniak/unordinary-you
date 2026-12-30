@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import { Hono } from "hono";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { migrate } from "drizzle-orm/d1/migrator";
@@ -8,7 +8,7 @@ import { seedPortraitStyles } from "../db/seed";
 import { portraitGenerations } from "../db/schema";
 import type { AppEnv } from "../middlewares/auth";
 import { app } from "../index";
-import { createGenerationRoutes } from "./routes";
+import { createPortraitRoutes } from "./routes";
 
 describe("GET /api/generations", () => {
   it("requires sign-in", async () => {
@@ -36,7 +36,7 @@ describe("GET /api/generations", () => {
       ]);
       const routes = new Hono<AppEnv>();
       routes.use("*", async (c, next) => { c.set("userId", c.req.header("X-Test-User") ?? "owner"); await next(); });
-      routes.route("/api/generations", createGenerationRoutes());
+      routes.route("/api/generations", createPortraitRoutes());
       const response = await routes.request("/api/generations", {}, { DB: db });
       expect(response.status).toBe(200);
       expect(response.headers.get("cache-control")).toBe("private, no-store");
@@ -50,5 +50,23 @@ describe("GET /api/generations", () => {
       const stranger = await (await routes.request("/api/generations", { headers: { "X-Test-User": "stranger" } }, { DB: db })).json() as { generations: { id: string }[] };
       expect(stranger.generations.map(item => item.id)).toEqual(["e-other"]);
     } finally { await mf.dispose(); }
+  });
+
+  it("keeps the user ID out of the log and the response when the database fails", async () => {
+    const mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: "export default { fetch() { return new Response('ok'); } }", compatibilityDate: "2026-12-05", d1Databases: ["DB"] }));
+    const logged = spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const db = await mf.getD1Database("DB") as unknown as D1Database; // without migrations every query fails
+      const routes = new Hono<AppEnv>();
+      routes.use("*", async (c, next) => { c.set("userId", "user_private"); await next(); });
+      routes.route("/api/generations", createPortraitRoutes());
+      const response = await routes.request("/api/generations", {}, { DB: db });
+      expect(response.status).toBe(500);
+      expect(await response.text()).not.toContain("user_private");
+      expect(logged).toHaveBeenCalledTimes(1);
+      const entry = Bun.inspect(logged.mock.calls[0]);
+      expect(entry).toContain("no such table: portrait_generations");
+      expect(entry).not.toContain("user_private");
+    } finally { logged.mockRestore(); await mf.dispose(); }
   });
 });

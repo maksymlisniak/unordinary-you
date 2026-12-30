@@ -7,7 +7,7 @@ import { getDb } from "./db/db";
 import { seedPortraitStyles } from "./db/seed";
 import { portraitGenerations } from "./db/schema";
 import type { AppEnv } from "./middlewares/auth";
-import { createGenerationRoutes } from "./generation/routes";
+import { createPortraitRoutes } from "./portrait/routes";
 import { storyRoutes } from "./story/routes";
 import { decodeCursor, encodeCursor, parsePageQuery } from "./pagination";
 
@@ -33,7 +33,7 @@ async function setup() {
   await seedPortraitStyles(getDb(db));
   const routes = new Hono<AppEnv>();
   routes.use("*", async (c, next) => { c.set("userId", c.req.header("X-Test-User") ?? "owner"); await next(); });
-  routes.route("/api/generations", createGenerationRoutes());
+  routes.route("/api/generations", createPortraitRoutes());
   routes.route("/api/stories", storyRoutes);
   const get = async (path: string, user = "owner") => {
     const response = await routes.request(path, { headers: { "X-Test-User": user } }, { DB: db });
@@ -105,6 +105,20 @@ describe("library pagination", () => {
       expect(Object.keys((page.body.jobs as object[])[0]!).sort()).toEqual(["createdAt", "format", "hasPhoto", "id", "mood", "stage", "status", "storyPreview", "theme", "total"]);
       expect((await walk(get, "/api/stories", "jobs", 2, "stranger")).ids).toEqual(["z"]);
       expect((await get("/api/stories?limit=0")).response.status).toBe(400);
+    } finally { await mf.dispose(); }
+  });
+
+  it("pages stories by time before ID and only the owner's, whether or not the index gives the order", async () => {
+    const { mf, db, get } = await setup();
+    try {
+      const insert = (id: string, user: string, createdAt: number) => db.prepare("INSERT INTO story_jobs (id,user_id,format,mood,status,stage,attempts,due_at,created_at) VALUES (?,?,'comicBook','m','ready',0,0,0,?)")
+        .bind(id, user, createdAt).run();
+      // The newest story has a low ID, and a stranger's story shares the timestamp of a page boundary.
+      for (const [id, user, at] of [["b", "owner", 30], ["c", "owner", 20], ["d", "owner", 20], ["e", "owner", 10], ["a", "stranger", 20]] as const) await insert(id, user, at);
+      const expected = { ids: ["b", "d", "c", "e"], pages: 4 };
+      expect(await walk(get, "/api/stories", "jobs", 1)).toEqual(expected);
+      await db.prepare("DROP INDEX story_jobs_owner_created_idx").run();
+      expect(await walk(get, "/api/stories", "jobs", 1)).toEqual(expected);
     } finally { await mf.dispose(); }
   });
 });
