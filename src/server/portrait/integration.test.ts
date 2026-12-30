@@ -355,6 +355,103 @@ describe("generation integration", () => {
     } finally { await mf.dispose(); }
   });
 
+  it("keeps the credits of a portrait whose outcome is uncertain when its owner deletes it", async () => {
+    const { mf, env } = await setup();
+    try {
+      const id = await portraitLifecycle(env).create({ userId: "user", idempotencyKey: "unknown-delete", styleId: 1, image: testImage, contentType: "image/jpeg" });
+      await env.DB.prepare("UPDATE portrait_generations SET status='unknown' WHERE id=?").bind(id).run();
+      expect(await deletePortrait(env, "user", id)).toBe("deleted");
+      expect(await portraitRepository(env.DB).get(id)).toBeUndefined();
+      expect(await credits(env.DB).balance("user")).toMatchObject({ available: 9, reserved: 1, spent: 0 });
+    } finally { await mf.dispose(); }
+  });
+
+  for (const [name, run] of [
+    ["a queue message", (env: PortraitEnv, ids: string[]) => worker.queue({ messages: ids.map(id => ({ body: { id }, ack() {}, retry() { throw new Error("unexpected retry"); } })) } as unknown as MessageBatch<{ id: string }>, env)],
+    ["the scheduled run", (env: PortraitEnv) => worker.scheduled(undefined, env)],
+  ] as const) it(`settles the credits that an old finished portrait still holds through ${name}`, async () => {
+    const { mf, env } = await setup();
+    try {
+      const expected: Record<string, string> = {};
+      for (const [status, credit] of [["completed", "committed"], ["expired", "committed"], ["failed", "released"], ["unknown", "reserved"]]) {
+        const id = await portraitLifecycle(env).create({ userId: "user", idempotencyKey: `old-${status}`, styleId: 1, image: testImage, contentType: "image/jpeg" });
+        await env.DB.prepare("UPDATE portrait_generations SET status=? WHERE id=?").bind(status, id).run();
+        expected[id] = credit;
+      }
+      for (let repeat = 0; repeat < 2; repeat++) {
+        await run(env, Object.keys(expected));
+        const { results } = await env.DB.prepare("SELECT generation_id AS id, status FROM credit_reservations").all<{ id: string; status: string }>();
+        expect(Object.fromEntries(results.map(row => [row.id, row.status]))).toEqual(expected);
+      }
+    } finally { await mf.dispose(); }
+  });
+
+  for (const [name, allowance] of [["gives both the same portrait and charges once", "10"], ["refuses both for lack of credits", "0"]])
+    it(`${name} when two requests with one key meet at the insert`, async () => {
+      const { mf, db, env, messages } = await setup();
+      try {
+        env.MONTHLY_CREDITS = allowance;
+        const input = { userId: "user", idempotencyKey: "same", styleId: 1, image: testImage, contentType: "image/jpeg" };
+        const outcome = (request: Promise<string>) => request.catch((error: Error) => error.message);
+        let first: string | undefined;
+        // Both have found no portrait with the key; the other request finishes before this one inserts.
+        const DB = interceptD1(db, sql => sql.startsWith("insert into portrait_generations"), async execute => {
+          first = await outcome(portraitLifecycle(env).create(input));
+          return execute();
+        });
+        const second = await outcome(portraitLifecycle({ ...env, DB }).create(input));
+        const rows = await getDb(db).select().from(portraitGenerations);
+        expect(rows).toHaveLength(1);
+        const enough = allowance === "10";
+        expect([first, second]).toEqual(Array(2).fill(enough ? rows[0].id : "insufficient_credits"));
+        expect(messages).toEqual(enough ? [{ id: rows[0].id }] : []);
+        expect(await credits(db).balance("user")).toMatchObject({ reserved: enough ? 1 : 0, spent: 0 });
+      } finally { await mf.dispose(); }
+    });
+
+  it("fails an unfinished upload after ten minutes, not earlier, and returns its credits", async () => {
+    const { mf, db, env } = await setup();
+    const time = Date.now();
+    const clock = spyOn(Date, "now").mockImplementation(() => time);
+    try {
+      for (const [id, age] of [["waiting", 600_000], ["late", 600_001]] as const) {
+        await portraitRepository(db).insert({
+          id, userId: "user", idempotencyKey: id, styleId: 1, modelId: "unused",
+          status: "uploading", inputKey: portraitInputKey(id), inputType: "image/jpeg", createdAt: time - age, updatedAt: time - age,
+        });
+        await credits(db).reserve({ userId: "user", reservationId: id, amount: 1, timestamp: time });
+      }
+      await portraitLifecycle(env).maintain();
+      const state = async (id: string) => {
+        const { status, errorCode } = (await portraitRepository(db).get(id))!;
+        return [status, errorCode, await db.prepare("SELECT status FROM credit_reservations WHERE generation_id=?").bind(id).first("status")];
+      };
+      expect(await state("waiting")).toEqual(["uploading", null, "reserved"]);
+      expect(await state("late")).toEqual(["failed", "input_upload_timeout", "released"]);
+    } finally { clock.mockRestore(); await mf.dispose(); }
+  });
+
+  it("does not queue an upload that finishes after the scheduled run ended it, and keeps no photo or credits", async () => {
+    const { mf, db, env, bucket, messages } = await setup();
+    try {
+      const PORTRAITS = new Proxy(bucket, { get(target, name) {
+        const value = Reflect.get(target, name);
+        if (typeof value !== "function") return value;
+        if (name !== "put") return value.bind(target);
+        return async (...args: Parameters<R2Bucket["put"]>) => {
+          await db.prepare("UPDATE portrait_generations SET created_at=created_at-600001").run(); // ten minutes pass
+          await portraitLifecycle(env).maintain();
+          return target.put(...args);
+        };
+      } });
+      await expect(portraitLifecycle({ ...env, PORTRAITS }).create({ userId: "user", idempotencyKey: "slow", styleId: 1, image: testImage, contentType: "image/jpeg" })).rejects.toThrow("upload_expired");
+      expect(await getDb(db).select().from(portraitGenerations)).toMatchObject([{ status: "failed", errorCode: "input_upload_timeout" }]);
+      expect((await bucket.list()).objects).toEqual([]);
+      expect(messages).toEqual([]);
+      expect(await credits(db).balance("user")).toMatchObject({ available: 10, reserved: 0, spent: 0 });
+    } finally { await mf.dispose(); }
+  });
+
   it("does not reserve credits after an interrupted upload is expired and deleted", async () => {
     const { mf, env } = await setup();
     try {

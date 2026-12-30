@@ -1,6 +1,6 @@
 import { portraitInputKey } from "./portrait/storage";
 import { portraitRepository } from "./portrait/repository";
-import { describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { Hono } from "hono";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { migrate } from "drizzle-orm/d1/migrator";
@@ -8,12 +8,13 @@ import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
 import { getDb } from "./db/db";
 import { seedPortraitStyles } from "./db/seed";
 import type { AppEnv } from "./middlewares/auth";
-import { app } from "./index";
+import worker, { app } from "./index";
 import { createPortraitRoutes } from "./portrait/routes";
 import { storyRoutes } from "./story/routes";
 import { credits } from "./credits";
-import { handlePurgeMessage, PURGE_BATCH, type DeletionEnv, type PurgeMessage } from "./deletion";
+import { deletePortrait, deleteStory, handlePurgeMessage, PURGE_BATCH, type DeletionEnv, type PurgeMessage } from "./deletion";
 import { verifySvix } from "./webhooks/clerk";
+import { interceptD1 } from "../../test/intercept-d1";
 
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1]);
 const SECRET_BYTES = new Uint8Array(32).fill(7);
@@ -157,6 +158,164 @@ describe("interrupted deletions", () => {
       for (const table of ["portrait_generations", "story_jobs", "credit_reservations"]) expect(await count(table)).toBe(0);
       expect([...await keysIn(env.PORTRAITS), ...await keysIn(env.STORIES)]).toEqual([]);
     } finally { await mf.dispose(); }
+  });
+});
+
+describe("what a deletion touches", () => {
+  let test: Awaited<ReturnType<typeof setup>>;
+  beforeEach(async () => { test = await setup(); });
+  afterEach(async () => { await test.mf.dispose(); });
+  const purge: PurgeMessage = { id: "owner", kind: "purge" };
+  const ids = async (table: string) => (await test.env.DB.prepare(`SELECT id FROM ${table} ORDER BY id`).all<{ id: string }>()).results.map(row => row.id);
+  const items = async () => [...await ids("portrait_generations"), ...await ids("story_jobs")];
+  /** The items that still have a file. */
+  const stored = async () => [...new Set([...await test.keysIn(test.env.PORTRAITS), ...await test.keysIn(test.env.STORIES)].map(key => key.split("/")[1]))].sort();
+  const ledger = async () => (await test.env.DB.prepare("SELECT user_id, generation_id AS entry FROM credit_reservations UNION ALL SELECT user_id, month FROM credit_periods ORDER BY 1, 2").all()).results;
+  const addCredits = async (user: string) => {
+    await test.env.DB.prepare("INSERT INTO credit_periods (user_id,month,allowance,created_at) VALUES (?,'2026-12',10,1)").bind(user).run();
+    for (const status of ["reserved", "committed", "released"]) await test.env.DB.prepare("INSERT INTO credit_reservations (generation_id,user_id,month,status,created_at,updated_at) VALUES (?,?,'2026-12',?,1,1)").bind(`${user}-${status}`, user, status).run();
+  };
+
+  it("deletes only the named item of its owner", async () => {
+    for (const n of [1, 2]) { await test.portrait(uuid(n), "owner"); await test.story(`s${n}`, "owner"); }
+    expect(await deletePortrait(test.env, "owner", uuid(2))).toBe("deleted");
+    expect(await deleteStory(test.env, "owner", "s2")).toBe("deleted");
+    expect(await items()).toEqual([uuid(1), "s1"]);
+    expect(await stored()).toEqual([uuid(1), "s1"]);
+  });
+
+  it("deletes the files a portrait names, wherever they are, and accepts one without results", async () => {
+    for (const [n, act] of [[1, () => deletePortrait(test.env, "owner", uuid(1))], [2, () => handlePurgeMessage(test.env, purge)]] as const) {
+      await test.portrait(uuid(n), "owner");
+      for (const [column, key] of [["input_key", "old-input"], ["output_key", "old-output"], ["watermarked_key", "old-watermarked"]]) {
+        await test.env.DB.prepare(`UPDATE portrait_generations SET ${column}=?`).bind(key).run();
+        await test.env.PORTRAITS.put(key, png);
+      }
+      await test.env.PORTRAITS.delete(`input/${uuid(n)}`);
+      await act();
+      expect([n, await test.keysIn(test.env.PORTRAITS), await items()]).toEqual([n, [], []]);
+    }
+    await test.portrait(uuid(3), "owner", "failed");
+    await test.env.DB.prepare("UPDATE portrait_generations SET output_key=NULL, watermarked_key=NULL").run();
+    expect(await deletePortrait(test.env, "owner", uuid(3))).toBe("deleted");
+    expect(await stored()).toEqual([]);
+  });
+
+  it("leaves a row that belongs to someone else by the time its files are deleted", async () => {
+    const reassigning = (bucket: R2Bucket, table: string) => new Proxy(bucket, { get(target, name) {
+      const value = Reflect.get(target, name);
+      if (typeof value !== "function") return value;
+      return name === "delete" ? async (keys: string[]) => { await target.delete(keys); await test.env.DB.prepare(`UPDATE ${table} SET user_id='other'`).run(); } : value.bind(target);
+    } });
+    const env = { ...test.env, PORTRAITS: reassigning(test.env.PORTRAITS, "portrait_generations"), STORIES: reassigning(test.env.STORIES, "story_jobs") };
+    for (const [name, act] of [
+      ["one by one", async () => { await deletePortrait(env, "owner", uuid(1)); await deleteStory(env, "owner", "s1"); }],
+      ["purge", () => handlePurgeMessage(env, purge)],
+    ] as const) {
+      await test.portrait(uuid(1), "owner"); await test.story("s1", "owner");
+      await act();
+      expect([name, await items()]).toEqual([name, [uuid(1), "s1"]]);
+      for (const table of ["portrait_generations", "story_jobs"]) await test.env.DB.prepare(`DELETE FROM ${table}`).run();
+    }
+  });
+
+  for (const kind of ["portrait", "story"] as const) it(`purges a full batch of the user's ${kind} items, then the rest and the credits`, async () => {
+    const names = Array.from({ length: PURGE_BATCH + 3 }, (_, index) => uuid(index));
+    for (const id of names) await test[kind](id, "owner");
+    await test[kind](uuid(99), "other");
+    await addCredits("owner"); await addCredits("other");
+    const credit = await ledger();
+    await handlePurgeMessage(test.env, purge);
+    const left = await items();
+    expect(left).toHaveLength(4);
+    expect(await stored()).toEqual(left); // Exactly the items that are left keep their files.
+    expect(await ledger()).toEqual(credit);
+    expect(test.sent.map(item => item.body)).toEqual([purge]);
+    await handlePurgeMessage(test.env, purge);
+    expect([await items(), await stored()]).toEqual([[uuid(99)], [uuid(99)]]);
+    expect(await ledger()).toEqual(credit.filter(row => row.user_id === "other"));
+    expect(test.sent).toHaveLength(1);
+  });
+
+  describe("when it is interrupted", () => {
+    const planted = new Error("D1_ERROR: planted");
+    /** The environment with D1 or R2 operation number `failing` refused, or done with its answer lost. */
+    const interrupted = (failing: number, done: boolean) => {
+      let count = 0;
+      const step = async (run: () => Promise<unknown>) => {
+        if (count++ !== failing) return run();
+        if (done) await run();
+        throw planted;
+      };
+      const watch = <T extends object>(target: T, operations: string[]) => new Proxy(target, { get(object, name) {
+        const value = Reflect.get(object, name);
+        if (typeof value !== "function") return value;
+        return operations.includes(String(name)) ? (...args: unknown[]) => step(async () => value.apply(object, args)) : value.bind(object);
+      } });
+      const DB = watch(interceptD1(test.env.DB, sql => !sql.startsWith("delete from credit_"), step), ["batch"]); // The credits are deleted in a batch.
+      const [PORTRAITS, STORIES] = [test.env.PORTRAITS, test.env.STORIES].map(bucket => watch(bucket, ["list", "delete"]));
+      return { env: { ...test.env, DB, PORTRAITS, STORIES }, get count() { return count; } };
+    };
+    const account = async () => {
+      for (const table of ["portrait_generations", "story_jobs", "credit_reservations", "credit_periods"]) await test.env.DB.prepare(`DELETE FROM ${table}`).run();
+      await test.portrait(uuid(1), "owner"); await test.story("s1", "owner");
+      await test.portrait(uuid(2), "other"); await test.story("s2", "other");
+      await addCredits("owner"); await addCredits("other");
+    };
+    const others = { items: [uuid(2), "s2"], stored: [uuid(2), "s2"], ledger: ["2026-12", "other-committed", "other-released", "other-reserved"].map(entry => ({ user_id: "other", entry })) };
+
+    for (const done of [false, true]) it(`can be repeated after any operation that ${done ? "lost its answer" : "was refused"}`, async () => {
+      const actions: [string, number, (env: DeletionEnv) => Promise<unknown>][] = [
+        ["portrait", 5, env => deletePortrait(env, "owner", uuid(1))],
+        ["story", 4, env => deleteStory(env, "owner", "s1")],
+        ["purge", 9, env => handlePurgeMessage(env, purge)],
+      ];
+      for (const [name, operations, act] of actions) for (let failing = 0; failing < operations; failing++) {
+        await account();
+        const before = await ledger();
+        const run = interrupted(failing, done);
+        const error = await act(run.env).then(() => undefined, (reason: unknown) => reason);
+        expect([name, failing, run.count, error]).toEqual([name, failing, failing + 1, planted]); // D1's own error, without the values that were sent.
+        // Whatever still has files still has its row, and the credits go last.
+        const rows = await items();
+        expect((await stored()).filter(id => !rows.includes(id))).toEqual([]);
+        if (rows.length > 2) expect(await ledger()).toEqual(before);
+        const last = interrupted(-1, false);
+        await act(last.env);
+        if (failing === 0) expect([name, last.count]).toEqual([name, operations]);
+        if (name === "purge") expect({ items: await items(), stored: await stored(), ledger: await ledger() }).toEqual(others);
+        else expect([await items(), await stored(), await ledger()]).toEqual([...Array(2).fill(name === "story" ? [uuid(1), uuid(2), "s2"] : [uuid(2), "s1", "s2"]), before]);
+      }
+    }, 20_000);
+
+    it("deletes both parts of the credit records or neither", async () => {
+      await account();
+      const before = await ledger();
+      await test.env.DB.prepare("CREATE TRIGGER test_fail BEFORE DELETE ON credit_periods BEGIN SELECT RAISE(ABORT, 'planted'); END").run();
+      await expect(handlePurgeMessage(test.env, purge)).rejects.toThrow("planted");
+      expect(await ledger()).toEqual(before);
+      await test.env.DB.prepare("DROP TRIGGER test_fail").run();
+      await handlePurgeMessage(test.env, purge);
+      expect(await ledger()).toEqual(others.ledger);
+    });
+
+    it("answers the webhook and returns the message to the queue without saying whose account it was", async () => {
+      await account();
+      const logged: unknown[][] = [], spies = (["error", "info"] as const).map(name => spyOn(console, name).mockImplementation((...args) => { logged.push(args); }));
+      try {
+        const body = JSON.stringify({ type: "user.deleted", data: { id: "owner" } });
+        for (let failing = 0; failing < 9; failing++) {
+          await account();
+          const response = await app.request("/api/webhooks/clerk", { method: "POST", headers: await signed(body), body }, interrupted(failing, false).env);
+          expect([failing, response.status, await response.json()]).toEqual([failing, 503, { error: "purge_failed" }]);
+          await account();
+          const calls: unknown[] = [];
+          await worker.queue({ messages: [{ body: purge, ack() { calls.push("ack"); }, retry(options: object) { calls.push(options); } }] } as never, interrupted(failing, false).env as never);
+          expect(calls).toEqual([{ delaySeconds: 60 }]);
+        }
+        expect(logged).toEqual(Array(18).fill([{ event: "account_purge_failed" }]));
+      } finally { for (const spy of spies) spy.mockRestore(); }
+    }, 20_000);
   });
 });
 

@@ -1,4 +1,5 @@
 import { describe, expect, it, spyOn } from "bun:test";
+import type { D1Database } from "@cloudflare/workers-types";
 import { Hono } from "hono";
 import { useTestDatabase } from "../../../test/database";
 import { interceptD1 } from "../../../test/intercept-d1";
@@ -269,6 +270,14 @@ describe("credit records", () => {
     expect(await saved()).toEqual([[["alone", 1], ["first", 4]], ["first"]]);
   });
 
+  it("reserves for the month and time it is given, not for the current ones", async () => {
+    const past = Date.UTC(2026, 5, 30, 23, 59, 59), db = getDb(testDb.database);
+    const statement = db.insert(creditPeriods).values({ userId: "bob", month: "2026-01", allowance: 1, createdAt: 0 });
+    expect(await credits(testDb.database).reserveWith({ userId: "alice", reservationId: "job", amount: 2, timestamp: past, statement })).toBe(true);
+    expect(await rows()).toMatchObject([{ generation_id: "job", month: "2026-06", created_at: past, updated_at: past }]);
+    expect(await rows("credit_periods")).toMatchObject([{ user_id: "alice", month: "2026-06", created_at: past }, { user_id: "bob" }]);
+  });
+
   it("removes one user's credit records", async () => {
     const service = credits(testDb.database), db = getDb(testDb.database);
     for (const user of ["alice", "bob"]) for (const month of ["2026-11", "2026-12"]) {
@@ -277,6 +286,17 @@ describe("credit records", () => {
     }
     await db.batch(service.purgeStatements("alice"));
     for (const table of ["credit_reservations", "credit_periods"]) expect((await rows(table)).map(row => row.user_id)).toEqual(["bob", "bob"]);
+  });
+
+  it("removes a user's credits whatever became of them, and leaves another user's", async () => {
+    const service = credits(testDb.database), db = getDb(testDb.database);
+    for (const user of ["alice", "bob"]) {
+      await addPeriod(user, "2026-12", 10);
+      for (const status of ["reserved", "committed", "released"]) await addReservation(`${user}-${status}`, user, "2026-12", status, 1);
+    }
+    await db.batch(service.purgeStatements("alice"));
+    expect((await rows()).map(row => row.generation_id)).toEqual(["bob-committed", "bob-released", "bob-reserved"]);
+    expect((await rows("credit_periods")).map(row => row.user_id)).toEqual(["bob"]);
   });
 
   it("refuses to work without a user, an ID or a whole positive amount", async () => {
@@ -336,3 +356,18 @@ describe("GET /api/credits", () => {
     } finally { errors.mockRestore(); }
   });
 });
+
+/** Checked by `tsc`, never run. The batch result of these statements cannot say whether they changed a row. */
+export function refusedStatements(database: D1Database) {
+  const db = getDb(database), service = credits(database);
+  const reservation = { userId: "alice", reservationId: "job", amount: 1, timestamp: december };
+  const period = { userId: "bob", month: "2026-12", allowance: 1, createdAt: 0 };
+  // @ts-expect-error a select
+  void service.reserveWith({ ...reservation, statement: db.select().from(creditPeriods) });
+  // @ts-expect-error an insert that returns rows
+  void service.reserveWith({ ...reservation, statement: db.insert(creditPeriods).values(period).returning() });
+  // @ts-expect-error an update that returns columns
+  void service.reserveWith({ ...reservation, statement: db.update(creditPeriods).set(period).returning({ month: creditPeriods.month }) });
+  // @ts-expect-error a delete that returns rows
+  void service.reserveWith({ ...reservation, statement: db.delete(creditPeriods).returning() });
+}

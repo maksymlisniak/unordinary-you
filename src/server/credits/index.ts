@@ -1,12 +1,15 @@
 import type { D1Database, D1Result } from "@cloudflare/workers-types";
 import { and, eq, exists, gte, inArray, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
+import type { RunnableQuery } from "drizzle-orm/runnable-query";
 import { getDb, withD1Errors } from "../db/db";
 import { creditPeriods, creditReservations } from "../db/schema";
 import { monthlyCreditAllowance } from "./config";
 
 /** Built, not yet run. */
 type Statement = BatchItem<"sqlite">;
+/** Without `returning()`, so its result in a batch says whether it changed a row. */
+type Change = RunnableQuery<D1Result, "sqlite">;
 /** `guard` is the caller's own condition. The statement that reserves checks it, together with the balance. */
 type Reservation = { userId: string; reservationId: string; amount: number; timestamp: number; guard?: SQL };
 type Settlement = {
@@ -85,10 +88,10 @@ export function credits(database: D1Database, monthlyCredits?: string) {
      * Reserves and runs `statement` right after it in one D1 transaction. Returns whether `statement` changed a row.
      * It must check the reservation itself: with `changes() = 1` that it was made now, and with `reservedCondition`.
      */
-    async reserveWith({ statement, ...reservation }: Reservation & { statement: Statement }) {
+    async reserveWith({ statement, ...reservation }: Reservation & { statement: Change }) {
       const { month } = await ensurePeriod(reservation.userId, reservation.timestamp);
       const [, result] = await withD1Errors(db.batch([reservationInsert(reservation, month), statement]));
-      return Boolean((result as D1Result).meta.changes);
+      return Boolean(result.meta.changes);
     },
     /** Whether the ID was ever reserved, by anyone and in any state. */
     async hasReservation(reservationId: string) {

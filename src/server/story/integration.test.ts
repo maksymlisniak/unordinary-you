@@ -1752,6 +1752,36 @@ describe("reserving credits for a story", () => {
     expect([(await send(input, { DB })).status, reserving]).toEqual([202, 1]);
   });
 
+  it("charges each format its configured price", async () => {
+    const env = { MONTHLY_CREDITS: "100", COMIC_BOOK_CREDITS: "7", CHILDRENS_BOOK_CREDITS: "11", MOTION_STORY_CREDITS: "13" };
+    for (const [format, price] of [["comicBook", 7], ["childrensBook", 11], ["motionStory", 13]] as const) {
+      const input = fixture(format);
+      expect((await send(input, env)).status).toBe(202);
+      expect([format, await rows("credit_reservations")]).toMatchObject([format, [{ generation_id: `story:${input.id}`, amount: price }]]);
+      for (const table of ["story_jobs", "credit_reservations"]) await run(`DELETE FROM ${table}`);
+    }
+  });
+
+  for (const [name, other] of [
+    ["format", fixture("motionStory")], ["mood", { ...fixture("comicBook"), mood: "ligne-claire" }],
+  ] as const) it(`refuses a request ID again with a different ${name}, also when the first request lands right before it reserves`, async () => {
+    const first = fixture("comicBook"), second = { ...other, id: first.id };
+    expect((await send(first)).status).toBe(202);
+    const before = [await rows("story_jobs"), await rows("credit_reservations")];
+    for (const status of ["pending", "ready"]) {
+      await run("UPDATE story_jobs SET status=?", status);
+      const response = await send(second);
+      expect([response.status, await response.json()]).toEqual([409, { error: "Story request already exists." }]);
+    }
+    await run("UPDATE story_jobs SET status='pending'");
+    expect([await rows("story_jobs"), await rows("credit_reservations")]).toEqual(before);
+
+    for (const table of ["story_jobs", "credit_reservations"]) await run(`DELETE FROM ${table}`);
+    const response = await send(second, { DB: beforeReserving(async () => { expect((await send(first)).status).toBe(202); }) });
+    expect([response.status, await response.json()]).toEqual([409, { error: "An active story or duplicate request already exists." }]);
+    expect([await rows("story_jobs"), await rows("credit_reservations")]).toEqual(before);
+  });
+
   it("is not held up by the user's finished stories or another user's running one", async () => {
     const DB = beforeReserving(async () => {
       for (const status of ["ready", "failed", "unknown"]) await addJob(crypto.randomUUID(), "user_private", status);
