@@ -1,5 +1,6 @@
 import type { StoryFormat } from "../../shared/story";
 import { storyKey, type StoryBindings } from "./jobs";
+import { resizeToWebp } from "../image-processing/thumbnail";
 import { errorFields, logFailure } from "../log";
 import type { Plan } from "./pipeline";
 import { storyRepository } from "./repository";
@@ -69,6 +70,7 @@ export async function getStoryPage(env: StoryBindings, user: string, id: string,
 }
 
 const THUMBNAIL_WIDTH = 240;
+const THUMBNAIL_QUALITY = 80;
 
 /**
  * A small image for My creations, ready stories only: the cover of a book or comic, or the first frame of a motion story.
@@ -86,11 +88,8 @@ export async function getStoryThumbnail(env: StoryBindings, user: string, id: st
   if (!bytes || !type) return void logFailure("story_artifact_invalid", { jobId: id, artifact });
   if (env.IMAGES) {
     try {
-      const body = new Response(bytes).body as unknown as Parameters<typeof env.IMAGES.input>[0];
-      const result = await env.IMAGES.input(body).transform({ width: THUMBNAIL_WIDTH, fit: "scale-down" }).output({ format: "image/webp", quality: 80 });
-      const response = result.response();
-      const image = response.ok ? new Uint8Array(await response.arrayBuffer()) : undefined;
-      if (image?.byteLength) return { body: image, type: "image/webp" };
+      const image = await resizeToWebp(env.IMAGES, bytes, { width: THUMBNAIL_WIDTH, quality: THUMBNAIL_QUALITY });
+      if (image) return { body: image, type: "image/webp" };
       logFailure("story_thumbnail_fallback", { jobId: id, errorCode: "thumbnail_transform_failed" });
     } catch (error) { logFailure("story_thumbnail_fallback", { jobId: id, ...errorFields(error) }); } // the original is served below
   }
