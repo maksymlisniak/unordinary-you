@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, lt, lte, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, getTableColumns, gt, lt, lte, notInArray, or, sql } from "drizzle-orm";
 import type { D1Database } from "@cloudflare/workers-types";
 import type { StoryFormat } from "../../shared/story";
 import { getDb, withD1Errors } from "../db/db";
@@ -23,6 +23,18 @@ export function storyRepository(database: D1Database) {
     findRequest(id: string, userId: string) {
       return withD1Errors(db.select({ id: storyJobs.id, status: storyJobs.status, format: storyJobs.format, mood: storyJobs.mood })
         .from(storyJobs).where(and(eq(storyJobs.id, id), eq(storyJobs.userId, userId))).get());
+    },
+    /**
+     * Built, not run: it belongs right after the reservation in one batch. It inserts only when the statement before it
+     * changed one row and the owner's reservation is there.
+     */
+    insertStatement(row: typeof storyJobs.$inferSelect, reservationId: string) {
+      // Drizzle inserts into every column in the order of the schema, so the values are listed in that order too.
+      const values = Object.entries(getTableColumns(storyJobs)).map(([name, column]) => sql.param(row[name as keyof typeof row], column));
+      const reserved = exists(db.select({ id: creditReservations.generationId }).from(creditReservations).where(and(
+        eq(creditReservations.generationId, reservationId), eq(creditReservations.userId, row.userId), eq(creditReservations.status, "reserved"),
+      )));
+      return db.insert(storyJobs).select(sql`select ${sql.join(values, sql`, `)} where changes() = 1 and ${reserved}`);
     },
     /** The owner's stories, newest first. One row more than the page holds shows that another page follows. */
     async listPage(userId: string, { limit, cursor }: PageQuery) {

@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { useTestDatabase } from "../../../test/database";
+import { getDb } from "../db/db";
+import { creditReservations } from "../db/schema";
 import { storyRepository } from "./repository";
 
 const now = 1_800_000_000_000;
@@ -21,6 +23,25 @@ describe("story job state", () => {
   const final = { status: "ready", advance: true, dueAt: now, providerId: null, attempts: 0, settledAt: now + 1 } as const;
 
   beforeEach(() => { repo = storyRepository(test.database); });
+
+  it("inserts a story with every value in its own column, right after its reservation", async () => {
+    const row = {
+      id, userId: "owner", format: "comicBook", mood: "newsprint-pop", status: "uploading", stage: 11, attempts: 12, providerId: "provider",
+      leaseId: "lease", dueAt: 13, createdAt: 14, theme: "a theme", storyPreview: "a preview", hasPhoto: true,
+    };
+    const db = getDb(test.database);
+    const insert = (values: typeof row, reservation: string) => db.batch([
+      db.insert(creditReservations).values({ generationId: reservation, userId: "owner", month: "2027-01", status: "reserved", createdAt: 0, updatedAt: 0 }),
+      repo.insertStatement(values, reservation),
+    ]);
+    expect((await insert(row, "first"))[1].meta.changes).toBe(1);
+    expect((await insert({ ...row, id: other, hasPhoto: false }, "second"))[1].meta.changes).toBe(1);
+    const saved = {
+      id, user_id: "owner", format: "comicBook", mood: "newsprint-pop", status: "uploading", stage: 11, attempts: 12, provider_id: "provider",
+      lease_id: "lease", due_at: 13, created_at: 14, theme: "a theme", story_preview: "a preview", has_photo: 1,
+    };
+    expect((await test.database.prepare("SELECT * FROM story_jobs ORDER BY id").all()).results).toEqual([saved, { ...saved, id: other, has_photo: 0 }]);
+  });
 
   it("lets one of ten simultaneous claims win, and gives it the job for three minutes", async () => {
     await addJob(id, "owner", { status: "pending", lease: null });

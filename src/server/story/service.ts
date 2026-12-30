@@ -39,7 +39,7 @@ export async function createStory(env: StoryBindings, user: string, input: Story
   if (storyLength(story) < min || storyLength(story) > max || !Object.hasOwn(moods, input.mood)) {
     return { body: { error: `Choose a mood and enter ${min}–${max} characters.` }, status: 400 as const };
   }
-  const id = input.id;
+  const { id, mood } = input;
   const findRequest = () => storyRepository(env.DB).findRequest(id, user);
   const findConflict = () => env.DB.prepare(`SELECT id FROM story_jobs WHERE id=? OR
     (user_id=? AND status IN ('uploading','pending','submitting','processing'))
@@ -98,11 +98,11 @@ export async function createStory(env: StoryBindings, user: string, input: Story
     const timestamp = Date.now();
     const created = await credits(env.DB, env.MONTHLY_CREDITS).reserveForStory(
       user, id, timestamp, generationCostsFromEnv(env)[format],
-      reservationId => env.DB.prepare(`INSERT INTO story_jobs (id,user_id,format,mood,status,stage,attempts,due_at,created_at,theme,story_preview,has_photo)
-        SELECT ?,?,?,?,'uploading',0,0,?,?,?,?,? WHERE changes() = 1
-        AND EXISTS (SELECT 1 FROM credit_reservations WHERE generation_id=? AND user_id=? AND status='reserved')`)
-        .bind(id, user, format, input.mood, timestamp + 180_000, timestamp, snapshot.theme ?? null,
-          storyPreview(story), snapshot.photo ? 1 : 0, reservationId, user),
+      reservationId => storyRepository(env.DB).insertStatement({
+        id, userId: user, format, mood, status: "uploading", stage: 0, attempts: 0, providerId: null, leaseId: null,
+        dueAt: timestamp + 180_000, createdAt: timestamp, theme: snapshot.theme ?? null,
+        storyPreview: storyPreview(story), hasPhoto: Boolean(snapshot.photo),
+      }, reservationId),
     );
     if (!created) {
       const match = await findRequest();
