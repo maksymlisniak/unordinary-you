@@ -8,6 +8,8 @@ export type AppEnv = {
     CLERK_SECRET_KEY?: string;
     CLERK_PUBLISHABLE_KEY?: string;
     CLERK_JWT_KEY?: string;
+    /** The only site origin whose sessions are accepted; unset in development. */
+    CLERK_AUTHORIZED_ORIGIN?: string;
   };
   Variables: { userId: string };
 };
@@ -25,6 +27,7 @@ export const authenticateWithClerk = createMiddleware<AppEnv>((c, next) =>
     secretKey: c.env.CLERK_SECRET_KEY,
     publishableKey: c.env.CLERK_PUBLISHABLE_KEY,
     jwtKey: c.env.CLERK_JWT_KEY,
+    authorizedParties: c.env.CLERK_AUTHORIZED_ORIGIN ? [c.env.CLERK_AUTHORIZED_ORIGIN] : undefined,
   })(c, next),
 );
 
