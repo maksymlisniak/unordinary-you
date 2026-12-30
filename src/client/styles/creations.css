@@ -33,12 +33,21 @@
 /* The touch area grows down into the gap between rows, so the card stays as tall as its neighbours. */
 .creation-again { height: 2.5rem; margin-bottom: -1.25rem; color: var(--studio-accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .22em; }
 .creation > .creation-delete { grid-area: 2 / 2; }
-.creation-delete { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; margin: -.65rem -.7rem -.6rem 0; border-radius: 50%; color: #8a7e72; cursor: pointer; }
-.creation-confirm { order: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; margin-top: .65rem; font-size: .84rem; }
+.creation-delete { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; margin: -.65rem -.7rem -.6rem 0; border-radius: 50%; color: var(--studio-muted); cursor: pointer; }
+.creation-delete svg { width: 1.125rem; height: 1.125rem; }
+.creation-confirm { order: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(5rem, 1fr)); gap: .4rem; margin-top: .65rem; font-size: .84rem; }
 .creation-confirm p { grid-column: 1 / -1; font-weight: 700; }
 .creation-confirm button { min-height: 2.5rem; border: 1px solid var(--studio-line); border-radius: 999px; font-weight: 700; cursor: pointer; }
 .creation-confirm p + button { border-color: var(--studio-accent); background: var(--studio-accent); color: #fffaf0; }
 .story-studio .creation-error { order: 1; margin-bottom: 0; font-size: .84rem; }
+/* Phones and touch screens: every control is at least 44px, and Make again has its own line, clear of the delete button. */
+@media (width < 40em) or (pointer: coarse) {
+  .creations-filters button, .creation-confirm button, .creations-pager button { min-height: 2.75rem; }
+  .creations-filters button, .creation-confirm button { font-size: .95rem; }
+  .creation-delete { width: 2.75rem; height: 2.75rem; margin: -.75rem -.75rem -.75rem 0; }
+  .creation-delete svg { width: 1.3rem; height: 1.3rem; }
+  .creation-again { display: grid; place-items: center; flex: 1 0 100%; height: auto; min-height: 2.75rem; margin: .6rem 0 0; border: 1px solid var(--studio-line); border-radius: 999px; background: #fffaf0; font-size: .95rem; font-weight: 600; text-decoration: none; }
+}
 @media (hover: hover) {
   .creation:has(.creation-title a:hover) .creation-thumb { box-shadow: 0 11px 26px #47372730; }
   .creation-title a:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .18em; }

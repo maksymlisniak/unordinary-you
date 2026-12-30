@@ -85,7 +85,7 @@ function DeleteAction({ kind, name, describedBy, onDelete }: { kind: Creation["k
     if (confirming) { opened.current = true; confirm.current?.focus(); }
     else if (opened.current) start.current?.focus();
   }, [confirming]);
-  if (!confirming) return <button ref={start} type="button" className="creation-delete" aria-label={kind === "story" ? `Delete ${name}` : `Delete ${name} portrait`} aria-describedby={describedBy} title="Delete" onClick={() => setConfirming(true)}><Trash2 size={16} strokeWidth={1.5} aria-hidden="true" /></button>;
+  if (!confirming) return <button ref={start} type="button" className="creation-delete" aria-label={kind === "story" ? `Delete ${name}` : `Delete ${name} portrait`} aria-describedby={describedBy} title="Delete" onClick={() => setConfirming(true)}><Trash2 strokeWidth={1.6} aria-hidden="true" /></button>;
   return <div className="creation-confirm" role="group" aria-label={`Delete this ${kind}?`}>
     <p>Delete this {kind}?</p>
     <button ref={confirm} type="button" onClick={onDelete}>Delete</button>
