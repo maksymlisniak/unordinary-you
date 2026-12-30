@@ -16,7 +16,7 @@ import { LandingSection } from "./LandingSection";
 import { OpenDoor, PhotoToHero, Voyage } from "./StoryArtwork";
 import { StoryDetails } from "./StoryDetails";
 import { PortraitTeaser } from "./PortraitTeaser";
-import { storyActive, type StoryJob } from "./CreationsLibrary";
+import { storyActive, type StoryJob } from "./CreationCard";
 
 export type Job = StoryJob;
 type Preview = { id: string; url: string; video: boolean };

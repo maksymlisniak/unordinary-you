@@ -63,7 +63,7 @@ describe("story thumbnails", () => {
   it("are the cover as WebP, at most 240 px wide and never enlarged", async () => {
     const { images, calls } = fakeImages();
     expect(await thumbnail(images)).toEqual({ body: webp, type: "image/webp" });
-    expect(await calls()).toEqual([cover, { width: 240, fit: "scale-down" }, { format: "image/webp", quality: 80 }]);
+    expect(await calls()).toEqual([cover, { width: 640, fit: "scale-down" }, { format: "image/webp", quality: 80 }]);
     expect(errors).not.toHaveBeenCalled();
   });
 

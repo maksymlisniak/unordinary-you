@@ -4,6 +4,7 @@ import { PreservedSignIn } from "./PreservedSignIn";
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import type { usePortraitStudio } from "../lib/usePortraitStudio";
 import { PortraitEasel } from "./PortraitEasel";
+import { portraitJobKey } from "../lib/portraitJobs";
 import { clearFlowDraft } from "../lib/signInDraft";
 
 const buttonClass = "mt-5 w-full bg-[#7a1c24] px-5 py-4 text-left font-semibold text-white hover:bg-[#5e151b] disabled:cursor-not-allowed disabled:opacity-50";
@@ -46,7 +47,7 @@ export function GenerationExperience({ styleId, styleName, studio, getToken, use
   const sending = useRef(false);
   const submittedJob = useRef<string | null>(null);
   const balanceRequest = useRef(0);
-  const legacyKey = userId ? `portrait-job:${userId}` : null;
+  const legacyKey = userId ? portraitJobKey(userId) : null;
   const storageKey = legacyKey ? `${legacyKey}:style:${styleId}` : null;
   const refreshBalance = useCallback(async () => {
     const requestId = ++balanceRequest.current;
