@@ -14,6 +14,12 @@ export const finalStatuses: string[] = ["ready", "failed", "unknown"] satisfies 
 const activeStatuses = ["uploading", "pending", "submitting", "processing"];
 export const storyReservationId = (id: string) => `story:${id}`;
 
+/** What the owner sees of a story in a list or when it is opened. */
+const summary = {
+  id: storyJobs.id, format: storyJobs.format, mood: storyJobs.mood, status: storyJobs.status, stage: storyJobs.stage,
+  createdAt: storyJobs.createdAt, theme: storyJobs.theme, storyPreview: storyJobs.storyPreview, hasPhoto: storyJobs.hasPhoto,
+};
+
 /** Every change of a leased job names its lease, so a worker that lost it changes nothing. Changes return whether they happened. */
 export function storyRepository(database: D1Database) {
   const db = getDb(database);
@@ -49,16 +55,18 @@ export function storyRepository(database: D1Database) {
     },
     /** The owner's stories, newest first. One row more than the page holds shows that another page follows. */
     async listPage(userId: string, { limit, cursor }: PageQuery) {
-      const rows = await withD1Errors(db.select({
-        id: storyJobs.id, format: storyJobs.format, mood: storyJobs.mood, status: storyJobs.status, stage: storyJobs.stage,
-        createdAt: storyJobs.createdAt, theme: storyJobs.theme, storyPreview: storyJobs.storyPreview, hasPhoto: storyJobs.hasPhoto,
-      }).from(storyJobs)
+      const rows = await withD1Errors(db.select(summary).from(storyJobs)
         .where(and(eq(storyJobs.userId, userId), cursor && or(
           lt(storyJobs.createdAt, cursor.createdAt),
           and(eq(storyJobs.createdAt, cursor.createdAt), lt(storyJobs.id, cursor.id)),
         )))
         .orderBy(desc(storyJobs.createdAt), desc(storyJobs.id)).limit(limit + 1).all());
       return rows.map(row => ({ ...row, format: row.format as StoryFormat }));
+    },
+    /** One story of its owner, in the shape of the list; undefined when it is missing or someone else's. */
+    async owned(id: string, userId: string) {
+      const row = await withD1Errors(db.select(summary).from(storyJobs).where(and(eq(storyJobs.id, id), eq(storyJobs.userId, userId))).get());
+      return row && { ...row, format: row.format as StoryFormat };
     },
     /** The format of the owner's finished story, or undefined when there is none. */
     async readyFormat(id: string, userId: string) {

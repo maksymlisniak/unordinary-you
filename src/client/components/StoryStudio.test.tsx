@@ -268,6 +268,7 @@ describe("Visualize your story", () => {
     let release!: (response: Response) => void;
     const fetchMock = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async input => {
       if (String(input) === "/api/credits") return Response.json({ available: 6, allowance: 10, reserved: 0, resetsAt: Date.UTC(2027, 0, 1), costs: { portrait: 1, comicBook: 5, childrensBook: 4, motionStory: 6 } });
+      if (String(input) === "/api/stories/gone") return Response.json({ error: "not_found" }, { status: 404 });
       return new Promise<Response>(resolve => { release = resolve; });
     });
     try {
@@ -279,6 +280,29 @@ describe("Visualize your story", () => {
       expect(await view.findByRole("heading", { name: "We couldn’t find this story" })).toBeDefined();
       expect(view.getByRole("link", { name: "Go to My creations" }).getAttribute("href")).toBe("/library");
       noInput(view);
+    } finally { fetchMock.mockRestore(); }
+  });
+
+  it("opens a story that is older than the listed page, keeps following it, and tells a failed lookup from a missing story", async () => {
+    let answer = () => new Response("down", { status: 503 });
+    const lookups: string[] = [];
+    const fetchMock = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async (input, init) => {
+      expect(init?.headers).toMatchObject({ Authorization: "Bearer test-token" });
+      if (String(input) === "/api/stories") return Response.json({ jobs: [{ id: "newer", format: "comicBook", status: "ready" }], nextCursor: "more" });
+      if (String(input) === "/api/stories/older") { lookups.push("older"); return answer(); }
+      return new Response("video", { headers: { "Content-Type": "video/mp4" } });
+    });
+    try {
+      window.history.replaceState(null, "", "/story?format=motionStory&step=result&result=older");
+      const broken = dom.render(<StoryWorkspace getToken={getToken} isSignedIn restoreDraft={false} />);
+      await dom.waitFor(() => expect(lookups).toHaveLength(1));
+      expect(broken.getByRole("heading", { name: "Opening your story…" })).toBeDefined();
+      broken.unmount();
+      answer = () => Response.json({ job: { id: "older", format: "motionStory", status: "ready", storyPreview: "An old boat." } });
+      const view = dom.render(<StoryWorkspace getToken={getToken} isSignedIn restoreDraft={false} />);
+      expect(await view.findByRole("link", { name: "Download MP4" })).toBeDefined();
+      expect(view.getByText("An old boat.")).toBeDefined();
+      expect(view.queryByRole("heading", { name: "We couldn’t find this story" })).toBeNull();
     } finally { fetchMock.mockRestore(); }
   });
 

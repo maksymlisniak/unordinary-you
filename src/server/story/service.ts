@@ -123,11 +123,19 @@ export async function createStory(env: StoryBindings, user: string, input: Story
 /** The first 300 characters (by code point) of the story, kept in D1 so the list never reads R2. */
 export const storyPreview = (story: string) => { const chars = [...story.trim()]; return chars.length > 300 ? `${chars.slice(0, 300).join("").trimEnd()}…` : chars.join(""); };
 
+const withTotal = <T extends { format: StoryFormat }>(job: T) => ({ ...job, total: stages[job.format].length });
+
 export async function listStories(env: StoryBindings, user: string, page: PageQuery = { limit: DEFAULT_PAGE_SIZE }) {
   if (!env.DB) logFailure("story_list_unavailable", { errorCode: "not_configured" });
   const rows = env.DB ? await storyRepository(env.DB).listPage(user, page) : [];
   const { items, nextCursor } = toPage(rows, page.limit);
-  return { jobs: items.map(job => ({ ...job, total: stages[job.format].length })), nextCursor };
+  return { jobs: items.map(withTotal), nextCursor };
+}
+
+/** One of the user's own stories, also when it is older than the listed page. */
+export async function getStory(env: StoryBindings, user: string, id: string) {
+  const job = await storyRepository(env.DB).owned(id, user);
+  return job && withTotal(job);
 }
 
 export async function getStoryFile(env: StoryBindings, user: string, id: string) {

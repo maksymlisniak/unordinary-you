@@ -6,6 +6,7 @@ import { storyFormats, storyLength, storyPhotoLimit, storyPhotoTypes, storyTheme
 import { clearFlowDraft, saveFlowDraft } from "../lib/signInDraft";
 import { landingHref, readFlowLocation, useAccountRevision, useFlowUrl, useSignInDraft, type FlowLocation } from "../lib/flowState";
 import { adventureArtwork, storyThemes, themeArtwork } from "../lib/story-artwork";
+import { useStoryJobs } from "../lib/useStoryJobs";
 import { PreservedSignIn } from "./PreservedSignIn";
 import { StoryViewer } from "./StoryViewer";
 import { SiteHeader } from "./SiteHeader";
@@ -68,8 +69,6 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoError, setPhotoError] = useState("");
   const [dragging, setDragging] = useState(false);
-  const [jobs, setJobs] = useState<Job[]>([]);
-  const [jobsLoaded, setJobsLoaded] = useState(false);
   const [target, setTarget] = useState<Job | undefined>(() => initial.result && initial.format ? { id: initial.result, format: initial.format, status: "pending" } : undefined);
   // My creations lives at /library; `?view=library` is kept as a redirect for old links.
   useEffect(() => { if (initial.library) window.location.replace("/library"); }, []);
@@ -87,10 +86,7 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
   const count = storyLength(story);
   const storyValid = Boolean(config && count >= config.min && count <= config.max);
   const themeValid = storyLength(theme) <= storyThemeLimit;
-  const known = target && jobs.find(job => job.id === target.id);
-  // A result link waits for the account's jobs before claiming any status; a job missing from them is not this account's.
-  const result = target && (known ?? (jobsLoaded ? undefined : target));
-  const opening = Boolean(target && !known && !jobsLoaded);
+  const { jobs, result, opening, missing, add } = useStoryJobs({ getToken, isSignedIn, target });
 
   async function request(url: string, init?: RequestInit) {
     const token = await getToken();
@@ -129,26 +125,6 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
     setTheme(typeof values.theme === "string" ? values.theme : ""); setStory(text); setPhoto(savedPhoto);
     setStep(Math.min(4, storyPosition({ selection: values.format, step: savedStep }, text).step));
   } });
-
-  useEffect(() => {
-    if (!isSignedIn) return;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    async function refresh() {
-      try {
-        const token = await getToken();
-        if (!token || controller.signal.aborted) return;
-        const response = await fetch("/api/stories", { signal: controller.signal, headers: { Authorization: `Bearer ${token}` } });
-        if (response.ok) {
-          const value = await response.json() as { jobs: Job[] };
-          if (!controller.signal.aborted) { setJobs(value.jobs); setJobsLoaded(true); }
-        }
-      } catch { /* The next poll can recover. */ }
-      finally { if (!controller.signal.aborted) timer = setTimeout(() => { void refresh(); }, 5000); }
-    }
-    void refresh();
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [getToken, isSignedIn]);
 
   const resultId = result?.status === "ready" && step === 5 ? result.id : undefined;
   const resultFormat = result?.format;
@@ -221,7 +197,7 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
       if (!response.ok || !value.id) throw new Error(value.error || "Could not start your story.");
       const job = { id: value.id, format, mood, status: "pending" };
       setTarget(job);
-      setJobs(previous => previous.some(item => item.id === job.id) ? previous : [job, ...previous]);
+      add(job);
       requestId.current = undefined;
       void clearFlowDraft("story").catch(() => undefined);
       replaceUrl(); go(5);
@@ -350,7 +326,7 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
         <div className="studio-progress" aria-label="Loading your story" role="progressbar" />
       </section>}
 
-      {step === 5 && isSignedIn && target && !result && <section className="studio-narrow studio-enter studio-result">
+      {step === 5 && isSignedIn && missing && <section className="studio-narrow studio-enter studio-result">
         <h2 tabIndex={-1} ref={heading}>We couldn’t find this story</h2>
         <p>It may have been deleted, or it belongs to another account.</p>
         <a className="studio-back" href="/library">Go to My creations</a>
