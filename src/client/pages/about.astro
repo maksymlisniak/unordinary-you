@@ -1,27 +1,41 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
+const h2 = "font-display-zine text-xl font-bold text-[#181513]";
+const h3 = "pt-2 font-semibold text-[#181513]";
+const link = "underline underline-offset-4";
 ---
 <BaseLayout themeClass="theme-zine" title="About — Unordinary You" description="About the Unordinary You story and portrait studio.">
   <main class="mx-auto min-h-[65vh] max-w-3xl px-5 py-16 text-[#181513] sm:px-8">
     <a href="/" class="text-sm font-semibold text-[#7a1c24] underline underline-offset-4">← Back to the studio</a>
     <h1 class="font-display-zine mt-8 text-5xl font-extrabold tracking-tight">About</h1>
-    <div class="mt-8 space-y-8 text-base leading-relaxed text-[#524a42]">
-      <section>
-        <h2 class="font-display-zine mb-3 text-xl font-bold text-[#181513]">Visualize your story</h2>
-        <p>Turn a short text into a comic book with a cover and two comic pages, a children’s book with a cover and four illustrated pages, or a 12-second film with music. <a class="underline underline-offset-4" href="/examples">See finished examples</a>.</p>
-        <p class="mt-3"><a class="underline underline-offset-4" href="/#story">Choose a format</a> and a mood, then describe your story. Add a photo of yourself and the main character will look like you. When it’s ready, download your book or comic as a PDF, or your film as an MP4.</p>
-      </section>
-      <section>
-        <h2 class="font-display-zine mb-3 text-xl font-bold text-[#181513]">Create your portrait</h2>
+    <p class="mt-4 text-lg text-[#524a42]">Turn your stories and photos into something to keep.</p>
+    <div class="mt-8 space-y-10 text-base leading-relaxed text-[#524a42]">
+      <section class="space-y-3">
+        <h2 class={h2}>What you can do</h2>
+        <h3 class={h3}>Visualize your story</h3>
+        <p>Turn a short text into a comic book with a cover and two comic pages, a children’s book with a cover and four illustrated pages, or a 12-second film with music. <a class={link} href="/examples">See finished examples</a>.</p>
+        <p><a class={link} href="/#story">Choose a format</a> and a mood, then describe your story. Add a photo of yourself and the main character will be drawn to look like you. When it’s ready, download your book or comic as a PDF, or your film as an MP4.</p>
+        <h3 class={h3}>Create your portrait</h3>
         <p>Turn a photo of yourself into an illustrated portrait: Doodle You, with loose pen lines and marker accents, Paper Cut Collage, with layers of cut paper, or Crayon, with warm, waxy strokes.</p>
-        <p class="mt-3"><a class="underline underline-offset-4" href="/#portrait">Choose a style</a>, then add a clear photo of yourself. When it’s ready, download your portrait as an image.</p>
+        <p><a class={link} href="/#portrait">Choose a style</a>, then add a clear photo of yourself. When it’s ready, download your portrait as an image with a small Unordinary You watermark.</p>
       </section>
-      <section>
-        <h2 class="font-display-zine mb-3 text-xl font-bold text-[#181513]">Account and credits</h2>
-        <p>You need an account to create stories and portraits. Each one uses credits from your monthly allowance. You see the cost before you start, and credits are returned if a creation fails.</p>
-        <p class="mt-3">Everything you make stays in My creations until you delete it or your account.</p>
+      <section class="space-y-3">
+        <h2 class={h2}>How AI is used</h2>
+        <p>AI models plan each story and create the artwork and, for films, the music. An AI model also draws each portrait from your photo.</p>
       </section>
-      <section><h2 class="font-display-zine mb-3 text-xl font-bold text-[#181513]">Made by</h2><p>Unordinary You is a project by Maksym Lisniak.</p></section>
+      <section class="space-y-3">
+        <h2 class={h2}>Account and limits</h2>
+        <p>You need an account to create stories and portraits. Each one uses credits from your monthly allowance. You see the cost before you start, and credits are returned if a creation fails. If we cannot confirm whether a portrait request went through, its credits stay reserved.</p>
+        <p>All users also share a daily limit on AI requests. When it is reached, a story continues the next day, and a new portrait fails and its credits are returned.</p>
+      </section>
+      <section class="space-y-3">
+        <h2 class={h2}>Your creations</h2>
+        <p>Everything you make stays in My creations until you delete it or your account. See <a class={link} href="/privacy">Privacy</a> for what we store and what happens when you delete it.</p>
+      </section>
+      <section class="space-y-3">
+        <h2 class={h2}>Made by</h2>
+        <p>Unordinary You is a project by Maksym Lisniak.</p>
+      </section>
     </div>
   </main>
 </BaseLayout>
