@@ -164,6 +164,6 @@ RUN_PAID_FAL_TEST=1 bun --env-file=.dev.vars test src/server/portrait/integratio
 
 The Worker and the renderer deploy separately. For production setup and dependency order, see the [renderer runbook](./containers/story-renderer/README.md#deploy-the-renderer-to-cloud-run). The Wrangler `production` environment uses its own D1 database, queue and private `PORTRAITS` and `STORIES` R2 buckets. The Worker is named `unordinary-you-production`.
 
-Apply D1 migrations with `bun run db:migrate:prod` before deploying the Worker, including the weighted credit reservation migration. Run `bun run dryrun:prod` to validate the build and bindings, then use `bun run deploy:prod` to publish. The production client build and Worker must use matching Clerk configuration.
+Apply D1 migrations with `bun run db:migrate:prod` before deploying the Worker, including the weighted credit reservation migration. Run `bun run dryrun:prod` to validate the build and bindings, then use `bun run deploy:prod` to publish. The production client build and Worker must use keys from the same Clerk production instance: `PUBLIC_CLERK_PUBLISHABLE_KEY` in the Workers Builds variables, `CLERK_PUBLISHABLE_KEY` in `wrangler.jsonc`, and the `CLERK_SECRET_KEY` Worker secret. `CLERK_AUTHORIZED_ORIGIN` is the only site origin whose sessions the API accepts.
 
 Cloudflare Images is used for processing photos, watermarking portraits and resizing story thumbnails. The renderer handles storyboard splitting, PDFs and MP4s. See [Architecture](./ARCHITECTURE.md#cloudflare-images).

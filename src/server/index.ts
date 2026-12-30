@@ -1,4 +1,4 @@
-import { clerkMiddleware, getAuth } from "@clerk/hono";
+import { getAuth } from "@clerk/hono";
 import { Hono } from "hono";
 
 import { portraitLifecycle, type PortraitEnv } from "./portrait/service";
@@ -21,11 +21,7 @@ app.get("/api/health", (c) => c.json({ status: "ok" }));
 app.use("/api/me", async (c, next) => {
   if (!c.env.CLERK_SECRET_KEY || !c.env.CLERK_PUBLISHABLE_KEY)
     return c.json({ error: "Authentication is not configured" }, 503);
-  return clerkMiddleware({
-    secretKey: c.env.CLERK_SECRET_KEY,
-    publishableKey: c.env.CLERK_PUBLISHABLE_KEY,
-    jwtKey: c.env.CLERK_JWT_KEY,
-  })(c, next);
+  return authenticateWithClerk(c, next);
 });
 app.get("/api/me", (c) => {
   const userId = getAuth(c)?.userId;
