@@ -1,4 +1,7 @@
 import type { D1Database } from "@cloudflare/workers-types";
+import { lt, sql } from "drizzle-orm";
+import { getDb, withD1Errors } from "../db/db";
+import { falDailyUsage } from "../db/schema";
 
 export type LimitsEnv = { DB: D1Database; FAL_DAILY_LIMIT?: string };
 
@@ -23,9 +26,12 @@ export function limits(env: LimitsEnv) {
       const limit = dailyLimit(env.FAL_DAILY_LIMIT);
       if (limit === 0) return "disabled";
       const day = new Date(timestamp).toISOString().slice(0, 10);
-      const result = await env.DB.prepare(`INSERT INTO fal_daily_usage (day, submissions) VALUES (?, 1)
-    ON CONFLICT(day) DO UPDATE SET submissions = submissions + 1
-    WHERE submissions < ? RETURNING submissions`).bind(day, limit).first<{ submissions: number }>();
+      // The count goes up in the database, and only below the limit. No row comes back when the limit is reached.
+      const result = await withD1Errors(getDb(env.DB).insert(falDailyUsage).values({ day, submissions: 1 })
+        .onConflictDoUpdate({
+          target: falDailyUsage.day, set: { submissions: sql`${falDailyUsage.submissions} + 1` }, setWhere: lt(falDailyUsage.submissions, limit),
+        })
+        .returning({ submissions: falDailyUsage.submissions }).get());
       return result ? "reserved" : "exhausted";
     },
   };
