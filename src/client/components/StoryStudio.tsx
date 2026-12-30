@@ -13,7 +13,7 @@ import { LandingCard } from "./LandingCard";
 import { LandingHero } from "./LandingHero";
 import { LandingSection } from "./LandingSection";
 import { PortraitTeaser } from "./PortraitTeaser";
-import { storyActive, type StoryJob } from "./CreationsLibrary";
+import { storyActive, type StoryJob } from "./CreationCard";
 
 type Job = StoryJob;
 type Preview = { id: string; url: string; video: boolean };

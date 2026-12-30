@@ -72,7 +72,6 @@
 .studio-photo img { width: min(36%, 9rem); aspect-ratio: 1; object-fit: contain; border-radius: .5rem; background: #f5ebdd; }
 .studio-photo div { min-width: 0; overflow-wrap: anywhere; }
 .studio-photo button + button { margin-left: .6rem; }
-.studio-library li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--studio-line); padding: .45rem 0; }
 .studio-progress { position: relative; overflow: hidden; width: 100%; height: .3rem; margin: 1.25rem 0; border-radius: 1rem; background: #dfcaba; }
 .studio-progress::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 45%; border-radius: inherit; background: var(--studio-accent); animation: studio-progress 1.6s ease-in-out infinite alternate; }
 .studio-preview { display: grid; justify-items: start; gap: .9rem; margin: 1.1rem 0; }
@@ -171,15 +170,6 @@ svg.viewer-tail { width: 3.4cqw; height: 2.83cqw; overflow: visible; fill: #fffc
 .story-credit-count svg { flex: none; }
 .story-credit-count small { color: #645a50; font-size: inherit; font-weight: 400; }
 .studio-toolbar:not(:has(.studio-steps)) { min-height: 1.5rem; }
-.studio-library-item { display: flex; flex-direction: column; gap: .2rem; min-width: 0; flex: 1; }
-.studio-library-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .6rem; }
-.studio-library-title > span { color: var(--studio-muted); font-size: .88rem; }
-.studio-library-title > .studio-tag { padding: .05rem .5rem; border: 1px solid var(--studio-line); border-radius: 999px; font-size: .72rem; }
-.studio-library-theme { font-size: .88rem; font-style: italic; }
-.studio-library-story { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-width: 42rem; font-size: .9rem; line-height: 1.45; }
-.studio-library-story[data-expanded="true"] { display: block; -webkit-line-clamp: unset; }
-.studio-library-more { align-self: flex-start; font-size: .8rem; }
-.studio-library-item small { color: var(--studio-muted); font-size: .8rem; }
 /* Credits, links and the ringed avatar share one height, and so do the skeletons that hold their places. The tap area is taller than the pill. */
 .story-header-library, .story-header-actions button.studio-link { position: relative; display: inline-flex; align-items: center; height: var(--header-item); min-height: 0; padding: 0 .9rem; border: 1px solid #d8cbb5; border-radius: 999px; font-size: .84rem; line-height: 1; text-decoration: none; white-space: nowrap; transition: background-color .18s ease; }
 .story-header-library::after, .story-header-actions button.studio-link::after { position: absolute; inset: -.35rem 0; content: ""; }
@@ -201,15 +191,3 @@ svg.viewer-tail { width: 3.4cqw; height: 2.83cqw; overflow: visible; fill: #fffc
   .story-site-header { padding-inline: 1rem; }
   .story-site-header > a { font-size: 1.08rem; }
 }
-.studio-library-filters { display: flex; flex-wrap: wrap; gap: .4rem; margin: .4rem 0 1rem; }
-.studio-library-pager { display: grid; justify-items: center; gap: .5rem; margin: 1.1rem 0 .4rem; }
-.studio-library li:focus-visible { outline: 2px solid var(--studio-accent); outline-offset: 2px; }
-.studio-library-filters button { padding: .3rem .8rem; border: 1px solid var(--studio-line); border-radius: 999px; font-size: .82rem; font-weight: 700; cursor: pointer; }
-.studio-library-filters button[aria-pressed="true"] { border-color: var(--studio-ink); background: var(--studio-ink); color: #fffaf0; }
-.studio-library-thumb { flex: none; display: grid; place-items: center; width: 3.6rem; aspect-ratio: 3 / 4; overflow: hidden; border: 1px solid var(--studio-line); border-radius: .4rem; color: var(--studio-muted); background: #f5ebdd repeating-linear-gradient(45deg, transparent 0 6px, rgb(0 0 0 / .025) 6px 7px); }
-.studio-library-thumb img { width: 100%; height: 100%; object-fit: cover; }
-.studio-library-actions { display: flex; flex-direction: column; align-items: flex-end; gap: .1rem; flex: none; }
-.studio-library-confirm { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .1rem .5rem; font-size: .82rem; }
-.studio-library-delete { color: var(--studio-muted); }
-.studio-library-kind { color: var(--studio-muted); font-size: .7rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
-.studio-library-empty { color: var(--studio-muted); }
