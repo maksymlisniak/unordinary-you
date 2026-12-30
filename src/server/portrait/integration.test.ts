@@ -382,6 +382,30 @@ describe("generation integration", () => {
       expect(await credits(env.DB).balance("user")).toMatchObject({ available: 0, reserved: 10, spent: 0 });
     } finally { await mf.dispose(); }
   });
+  it("keeps private values out of the response and the log when the database fails while reserving, and holds no credits", async () => {
+    const { mf, env } = await setup();
+    const logs: unknown[][] = [];
+    const spies = [spyOn(console, "error").mockImplementation((...args) => { logs.push(args); }), spyOn(console, "info").mockImplementation((...args) => { logs.push(args); })];
+    try {
+      const routes = new Hono<AppEnv>();
+      routes.use("*", async (c, next) => { c.set("userId", "user_private"); await next(); });
+      routes.route("/api/generations", createPortraitRoutes());
+      const statements: [string, (sql: string) => boolean, boolean][] = [
+        ["month", sql => /^insert (or ignore )?into credit_periods\b/.test(sql), false],
+        ["reservation, not saved", sql => sql.startsWith("insert into credit_reservations"), false],
+        ["reservation, answer lost", sql => sql.startsWith("insert into credit_reservations"), true],
+      ];
+      for (const [name, matches, saved] of statements) {
+        let failed = false;
+        const DB = interceptD1(env.DB, matches, async execute => { failed = true; if (saved) await execute(); throw new Error("D1_ERROR: planted"); });
+        const form = new FormData(); form.set("styleId", "1"); form.set("image", new File([testImage], "photo.jpg", { type: "image/jpeg" }));
+        const response = await routes.request("/api/generations", { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }, body: form }, { ...env, DB });
+        expect([name, failed, response.status, await response.text()]).toEqual([name, true, 503, JSON.stringify({ error: "generation_unavailable" })]);
+        expect(logs).toEqual([]);
+        expect(await credits(env.DB).balance("user_private")).toMatchObject({ available: 10, reserved: 0, spent: 0 });
+      }
+    } finally { for (const spy of spies) spy.mockRestore(); await mf.dispose(); }
+  });
   it("rejects creation when the monthly credits are spent", async () => {
     const { mf, db, env } = await setup();
     try {
