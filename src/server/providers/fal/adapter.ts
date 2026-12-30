@@ -1,3 +1,4 @@
+import { readLimited } from "../../read-limited";
 import { audioModels, imageModels, textModels } from "../models";
 import {
   ProviderError, type AudioInput, type ImageInput, type MediaOutput, type ProviderEnv, type ProviderOptions, type Providers, type Result, type Submission,
@@ -62,19 +63,9 @@ async function request(url: string | URL, init: RequestInit, failure: string, ti
 }
 
 async function read(response: Response, failure: string, max: number) {
-  const chunks: Uint8Array<ArrayBuffer>[] = [];
-  let length = 0;
-  const reader = response.body?.getReader();
-  try {
-    while (reader) {
-      const item = await reader.read().catch(() => { throw new ProviderError(`${failure}_network_error`); });
-      if (item.done) break;
-      length += item.value.byteLength;
-      if (length > max) throw new ProviderError("provider_response_too_large");
-      chunks.push(new Uint8Array(item.value));
-    }
-  } finally { await reader?.cancel().catch(() => undefined); } // expected on an already closed or failed stream
-  return new Blob(chunks);
+  const blob = await readLimited(response.body, max).catch(() => { throw new ProviderError(`${failure}_network_error`); });
+  if (!blob) throw new ProviderError("provider_response_too_large");
+  return blob;
 }
 
 async function readJson(response: Response, failure: string, max: number): Promise<unknown> {

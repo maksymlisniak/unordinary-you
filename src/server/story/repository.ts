@@ -10,7 +10,7 @@ import type { PageQuery } from "../pagination";
 type Change = { advance: boolean; dueAt: number; providerId: string | null; attempts: number };
 export type StepStatus = "pending" | "processing";
 export type FinalStatus = "ready" | "failed" | "unknown";
-const finalStatuses: FinalStatus[] = ["ready", "failed", "unknown"];
+export const finalStatuses: string[] = ["ready", "failed", "unknown"] satisfies FinalStatus[];
 const activeStatuses = ["uploading", "pending", "submitting", "processing"];
 export const storyReservationId = (id: string) => `story:${id}`;
 

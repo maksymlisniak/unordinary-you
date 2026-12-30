@@ -1,13 +1,12 @@
 import type { portraitGenerations } from "../db/schema";
 import { errorFields, logFailure, requestJobId } from "../log";
-import type { PortraitRepository } from "./repository";
+import { activeStatuses, type PortraitRepository } from "./repository";
 import type { portraitStorage } from "./storage";
 
 /** Finished portraits are kept until the owner deletes them or their account. This bounds processing and orphan cleanup only. */
 export const PROCESSING_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 export const PROCESSING_LEASE_MS = 2 * 60 * 1000;
 const TERMINAL_STATUSES = new Set(["completed", "failed", "unknown", "expired"]);
-const INPUT_STATUSES = new Set(["uploading", "queued", "submitting", "processing"]);
 
 type Generation = typeof portraitGenerations.$inferSelect;
 type Repository = Pick<PortraitRepository, "get">;
@@ -31,7 +30,7 @@ export function portraitRetention(repo: Repository, storage: Storage) {
             try {
               const row = await repo.get(id);
               const referenced = prefix === "input/"
-                ? row && INPUT_STATUSES.has(row.status)
+                ? row && activeStatuses.includes(row.status)
                 : row?.status === "completed" && (row.outputKey === object.key || row.watermarkedKey === object.key);
               if (!referenced) await storage.delete(object.key);
             } catch (error) { logFailure("generation_orphan_cleanup_failed", { generationId: requestJobId(id), stage: "maintenance", ...errorFields(error) }); }

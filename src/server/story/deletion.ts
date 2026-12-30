@@ -1,10 +1,8 @@
 import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
 import { deletePrefix } from "../delete-prefix";
-import { storyRepository } from "./repository";
+import { finalStatuses, storyRepository } from "./repository";
 
 export type StoryDeletionEnv = { DB: D1Database; STORIES?: R2Bucket };
-
-const STORY_DONE = ["ready", "failed", "unknown"];
 
 async function removeStoryObjects(bucket: R2Bucket | undefined, id: string) {
   if (!bucket) throw new Error("story_storage_unavailable");
@@ -16,7 +14,7 @@ export async function remove(env: StoryDeletionEnv, userId: string, id: string):
   const repo = storyRepository(env.DB);
   const status = await repo.ownedStatus(id, userId);
   if (status === undefined) return "not_found";
-  if (!STORY_DONE.includes(status)) return "in_progress";
+  if (!finalStatuses.includes(status)) return "in_progress";
   await removeStoryObjects(env.STORIES, id);
   await repo.removeOwned(id, userId);
   return "deleted";
@@ -29,7 +27,7 @@ export async function purgeBatch(env: StoryDeletionEnv, userId: string, limit: n
   for (const row of stories) {
     await removeStoryObjects(env.STORIES, row.id);
     await repo.removeOwned(row.id, userId);
-    if (!STORY_DONE.includes(row.status)) activeIds.push(row.id);
+    if (!finalStatuses.includes(row.status)) activeIds.push(row.id);
   }
   return { count: stories.length, activeIds };
 }

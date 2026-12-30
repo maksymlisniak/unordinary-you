@@ -1,11 +1,9 @@
 import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
 import { deletePrefix } from "../delete-prefix";
-import { portraitRepository } from "./repository";
+import { activeStatuses, portraitRepository } from "./repository";
 import { portraitInputKey } from "./storage";
 
 export type PortraitDeletionEnv = { DB: D1Database; PORTRAITS?: R2Bucket };
-
-const PORTRAIT_ACTIVE = ["uploading", "queued", "submitting", "processing"];
 
 async function removePortraitObjects(bucket: R2Bucket | undefined, row: { id: string; inputKey: string; outputKey: string | null; watermarkedKey: string | null }) {
   if (!bucket) throw new Error("portrait_storage_unavailable");
@@ -19,7 +17,7 @@ export async function remove(env: PortraitDeletionEnv, userId: string, id: strin
   const repo = portraitRepository(env.DB);
   const row = await repo.get(id);
   if (!row || row.userId !== userId) return "not_found";
-  if (PORTRAIT_ACTIVE.includes(row.status)) return "in_progress";
+  if (activeStatuses.includes(row.status)) return "in_progress";
   await repo.reconcileCredits(id, row.status);
   await removePortraitObjects(env.PORTRAITS, row);
   await repo.removeOwned(id, userId);
@@ -33,7 +31,7 @@ export async function purgeBatch(env: PortraitDeletionEnv, userId: string, limit
   for (const row of portraits) {
     await removePortraitObjects(env.PORTRAITS, row);
     await repo.removeOwned(row.id, userId);
-    if (PORTRAIT_ACTIVE.includes(row.status)) activeIds.push(row.id);
+    if (activeStatuses.includes(row.status)) activeIds.push(row.id);
   }
   return { count: portraits.length, activeIds };
 }

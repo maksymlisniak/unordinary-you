@@ -9,6 +9,9 @@ type Generation = typeof portraitGenerations.$inferSelect;
 type NewGeneration = typeof portraitGenerations.$inferInsert;
 type Changes = Partial<Omit<NewGeneration, "id">>;
 
+/** Still being made, so the photo is still needed. Every other status is final. */
+export const activeStatuses = ["uploading", "queued", "submitting", "processing"];
+
 type Guard = { leaseToken?: string; leaseExpiredBefore?: number; leaseAvailableBefore?: number; expectedErrorCode?: string | null };
 type TransitionChanges = Omit<Changes, "status"> & { status?: "uploading" | "queued" | "submitting" | "processing" | "unknown" };
 type FinalState = "completed" | "failed" | "expired";

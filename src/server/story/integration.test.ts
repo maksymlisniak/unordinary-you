@@ -1629,6 +1629,20 @@ describe("provider answers and worker leases", () => {
       expect((await test.status(id))?.status).toBe("failed");
     });
 
+    it("takes a file of 16 MiB from the renderer, and no larger one", async () => {
+      const limit = 16 * 1024 * 1024;
+      let size = limit + 1;
+      answer = call => new URL(call.url).hostname === "renderer.invalid" ? new Response(new Uint8Array(size)) : undefined;
+      await skipTo(stages.comicBook.length - 1);
+      await run();
+      expect(errors.mock.calls.at(-1)).toEqual([expect.objectContaining({ event: "story_attempt_failed", errorType: "StoryError", errorCode: "renderer_response_exceeded_size_limit" })]);
+      expect([(await test.status(id))?.status, await test.env.STORIES.head(storyKey(id, "export"))]).toEqual(["pending", null]);
+      size = limit;
+      await run();
+      expect((await test.status(id))?.status).toBe("ready");
+      expect((await test.env.STORIES.head(storyKey(id, "export")))?.size).toBe(limit);
+    });
+
     it("queues a due story again, also one that stopped while submitting, but none that is not due or has ended", async () => {
       await test.env.DB.prepare("UPDATE story_jobs SET status='submitting',due_at=? WHERE id=?").bind(time, id).run();
       await addStory("not-due", "pending", time + 1);

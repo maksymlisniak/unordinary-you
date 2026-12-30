@@ -3,6 +3,7 @@ import { limits, type LimitsEnv } from "../limits";
 import type { GenerationCostEnv } from "../credits/config";
 import { errorFields, logFailure, logMilestone } from "../log";
 import { createProviders, ProviderError, type ProviderEnv } from "../providers";
+import { readLimited } from "../read-limited";
 import { StoryError } from "./log";
 import { parsePlan, pictureCount, receiptModels, stages, submission, usesReference, type StoryInput } from "./pipeline";
 import { storyRepository, type FinalStatus, type StepStatus } from "./repository";
@@ -24,19 +25,9 @@ const planAttempts = ["plan", "plan-2", "plan-3"];
 
 async function bounded(response: Response) {
   if (!response.ok || !response.body) throw new StoryError("Renderer response unavailable", response.status);
-  const blobs: Uint8Array<ArrayBuffer>[] = [];
-  let length = 0;
-  const reader = response.body.getReader();
-  try {
-    for (;;) {
-      const item = await reader.read();
-      if (item.done) break;
-      length += item.value.byteLength;
-      if (length > limitBytes) throw new StoryError("Renderer response exceeded size limit");
-      blobs.push(new Uint8Array(item.value));
-    }
-  } finally { await reader.cancel().catch(() => undefined); } // expected on an already closed or failed stream
-  return new Blob(blobs);
+  const blob = await readLimited(response.body, limitBytes);
+  if (!blob) throw new StoryError("Renderer response exceeded size limit");
+  return blob;
 }
 
 export async function nudgeStory(env: StoryBindings, id: string, delaySeconds = 0) {
