@@ -4,7 +4,7 @@ import { portraitRepository } from "./repository";
 import { portraitStorage, portraitQueue, portraitInputKey } from "./storage";
 import { portraitRetention, PROCESSING_TIMEOUT_MS, PROCESSING_LEASE_MS } from "./retention";
 import { createProviders, ProviderError, type ProviderEnv, type Providers, type Submission } from "../providers";
-import { errorFields, logFailure } from "../log";
+import { errorFields, logFailure, logMilestone } from "../log";
 import { getPortraitModel, selectedPortraitModel } from "./config";
 import { limits, type LimitsEnv } from "../limits";
 import { prepareReferenceImage } from "../image-processing/reference";
@@ -17,6 +17,9 @@ type ImageChannel = Providers["image"];
 const now = () => Date.now();
 const knownSubmissionFailure = (errorCode: string | null) =>
   errorCode === "paid_generation_disabled" || errorCode === "fal_daily_limit_reached" || /^provider_rejected_\d+$/.test(errorCode ?? "");
+
+/** Only for a state change that succeeded: a worker that lost its lease does not report the end. */
+const logFailed = (generationId: string, stage: string, errorCode: string | null) => logFailure("generation_failed", { generationId, stage, errorCode });
 
 /** Internal entry point. The caller must authenticate and supply an application-level unique key. */
 async function createGeneration(env: PortraitEnv, input: { userId: string; idempotencyKey: string; styleId: number; image: ArrayBuffer; contentType: string }) {
@@ -38,6 +41,7 @@ async function createGeneration(env: PortraitEnv, input: { userId: string; idemp
   try {
     await repo.insert({ id, userId: input.userId, idempotencyKey: key, styleId: input.styleId, modelId: model.id, status: "uploading", inputKey, inputType: model.inputImage.format, createdAt: timestamp, updatedAt: timestamp });
   } catch (error) {
+    // Expected when another request with the same key was faster.
     const duplicate = await repo.findByKey(key);
     if (duplicate?.errorCode === "insufficient_credits") throw new Error("insufficient_credits");
     if (duplicate) return duplicate.id;
@@ -55,10 +59,14 @@ async function createGeneration(env: PortraitEnv, input: { userId: string; idemp
     const updated = await repo.transition(id, "uploading", { status: "queued", updatedAt: now() });
     if (!updated) { await portraitStorage(env.PORTRAITS).delete(inputKey); throw new Error("upload_expired"); }
   } catch (error) {
-    await repo.finish(id, "uploading", { status: "failed", errorCode: "input_upload_failed", updatedAt: now() });
+    if (await repo.finish(id, "uploading", { status: "failed", errorCode: "input_upload_failed", updatedAt: now() })) logFailed(id, "upload", "input_upload_failed");
     throw error;
   }
-  await portraitQueue(env.GENERATION_QUEUE).enqueue(id);
+  try { await portraitQueue(env.GENERATION_QUEUE).enqueue(id); }
+  catch (error) { // the scheduled run queues it again
+    logFailure("generation_enqueue_failed", { generationId: id, stage: "queue", ...errorFields(error) });
+    throw error;
+  }
   return id;
 }
 
@@ -80,19 +88,26 @@ async function processGeneration(env: PortraitEnv, id: string, channel?: ImageCh
   if (row.status === "submitting") {
     if (knownSubmissionFailure(row.errorCode)) {
       if (await repo.finish(id, "submitting", { status: "failed", errorCode: row.errorCode, updatedAt: timestamp })) {
+        logFailed(id, "submission", row.errorCode);
         await portraitStorage(env.PORTRAITS).delete(row.inputKey);
       }
       return false;
     }
     if ((row.leaseUntil ?? 0) > timestamp) return true;
     const updated = await repo.transition(id, "submitting", { status: "unknown", errorCode: "submission_outcome_unknown", updatedAt: timestamp }, { leaseExpiredBefore: timestamp, expectedErrorCode: row.errorCode });
-    if (updated) await portraitStorage(env.PORTRAITS).delete(row.inputKey);
+    if (updated) {
+      logFailure("generation_unknown", { generationId: id, stage: "submission", errorCode: "submission_outcome_unknown" });
+      await portraitStorage(env.PORTRAITS).delete(row.inputKey);
+    }
     return false;
   }
   // Read before claiming, so a malformed limit throws while the job is still queued.
   if (row.status === "queued" && limits(env).daily === 0) {
     const changed = await repo.finish(id, "queued", { status: "failed", errorCode: "paid_generation_disabled", updatedAt: timestamp });
-    if (changed) { await portraitStorage(env.PORTRAITS).delete(row.inputKey); }
+    if (changed) {
+      logFailed(id, "submission", "paid_generation_disabled");
+      await portraitStorage(env.PORTRAITS).delete(row.inputKey);
+    }
     return false;
   }
   const preset = getPortraitModel(row.modelId);
@@ -108,7 +123,10 @@ async function processGeneration(env: PortraitEnv, id: string, channel?: ImageCh
     const image = object && prompt?.trim() ? await object.arrayBuffer() : undefined;
     if (!image || !prompt) {
       const changed = await repo.finish(id, "queued", { status: "failed", errorCode: "missing_input", updatedAt: now() });
-      if (changed) await portraitStorage(env.PORTRAITS).delete(row.inputKey);
+      if (changed) {
+        logFailed(id, "submission", "missing_input");
+        await portraitStorage(env.PORTRAITS).delete(row.inputKey);
+      }
       return false;
     }
     const claimed = await repo.transition(id, "queued", { status: "submitting", leaseUntil: now() + PROCESSING_LEASE_MS, updatedAt: now() });
@@ -120,8 +138,11 @@ async function processGeneration(env: PortraitEnv, id: string, channel?: ImageCh
     }
     const reservation = await limits(env).reserve(now());
     if (reservation !== "reserved") {
-      const changed = await failSubmission(reservation === "disabled" ? "paid_generation_disabled" : "fal_daily_limit_reached");
-      if (changed) await portraitStorage(env.PORTRAITS).delete(row.inputKey);
+      const errorCode = reservation === "disabled" ? "paid_generation_disabled" : "fal_daily_limit_reached";
+      if (await failSubmission(errorCode)) {
+        logFailed(id, "submission", errorCode);
+        await portraitStorage(env.PORTRAITS).delete(row.inputKey);
+      }
       return false;
     }
     let submission: Submission;
@@ -143,10 +164,16 @@ async function processGeneration(env: PortraitEnv, id: string, channel?: ImageCh
       if (changed) await portraitStorage(env.PORTRAITS).delete(row.inputKey);
       return false;
     }
-    await repo.transition(id, "submitting", { status: "processing", providerRequestId: submission.requestId, leaseUntil: null, updatedAt: now() });
+    // Before the ID is saved, so a paid request can still be found when that fails.
+    logMilestone("generation_submission_accepted", { generationId: id, stage: "submission", model: preset.model, requestId: submission.requestId });
+    const saved = await repo.transition(id, "submitting", { status: "processing", providerRequestId: submission.requestId, leaseUntil: null, updatedAt: now() });
+    if (!saved) logFailure("generation_lease_lost", { generationId: id, stage: "submission" });
     return true;
   }
-  if (row.status !== "processing" || !row.providerRequestId) return false;
+  if (row.status !== "processing" || !row.providerRequestId) {
+    logFailure("generation_processing_error", { generationId: id, stage: "provider_result", errorCode: "provider_request_id_missing" });
+    return false;
+  }
   const token = crypto.randomUUID();
   const claimed = await repo.transition(id, "processing", { leaseToken: token, leaseUntil: timestamp + PROCESSING_LEASE_MS, updatedAt: timestamp }, { leaseAvailableBefore: timestamp });
   if (!claimed) return false;
@@ -154,13 +181,18 @@ async function processGeneration(env: PortraitEnv, id: string, channel?: ImageCh
   try {
     if (timestamp - row.createdAt > PROCESSING_TIMEOUT_MS) {
       const changed = await repo.finish(id, "processing", { status: "failed", errorCode: "processing_timeout", leaseToken: null, leaseUntil: null, updatedAt: now() }, { leaseToken: token });
-      if (changed) { await portraitStorage(env.PORTRAITS).delete(row.inputKey); } return false;
+      if (changed) {
+        logFailed(id, stage, "processing_timeout");
+        await portraitStorage(env.PORTRAITS).delete(row.inputKey);
+      }
+      return false;
     }
     const saved = row.providerRequestId;
     // Only the request ID is saved today; a full ref comes from a later version.
     const result = await images.result(saved.startsWith("{") ? saved : providers.legacyRef(preset.model, saved));
     if (result.state === "pending") return true;
     if (result.state === "failed") throw new ProviderError(result.code); // retried until the processing timeout
+    if (result.warning) logFailure("generation_provider_request_error", { generationId: id, stage, providerErrorType: result.warning });
     const { data: image, contentType } = result.value;
     stage = "watermark";
     const preview = await watermark(env.IMAGES, image);
@@ -171,11 +203,16 @@ async function processGeneration(env: PortraitEnv, id: string, channel?: ImageCh
     await portraitStorage(env.PORTRAITS).put(watermarkedKey, preview, "image/webp");
     const completedAt = now();
     const completed = await repo.finish(id, "processing", { status: "completed", errorCode: null, outputKey, watermarkedKey, expiresAt: null, leaseToken: null, leaseUntil: null, updatedAt: completedAt }, { leaseToken: token });
-    if (!completed) { await portraitStorage(env.PORTRAITS).delete(outputKey); await portraitStorage(env.PORTRAITS).delete(watermarkedKey); return false; }
+    if (!completed) {
+      logFailure("generation_lease_lost", { generationId: id, stage });
+      await portraitStorage(env.PORTRAITS).delete(outputKey); await portraitStorage(env.PORTRAITS).delete(watermarkedKey); return false;
+    }
+    logMilestone("generation_completed", { generationId: id, stage });
     await portraitStorage(env.PORTRAITS).delete(row.inputKey); return false;
   } catch (error) {
     const errorCode = error instanceof Error && /^provider_[a-z_]+$/.test(error.message) ? error.message : `${stage}_error`;
-    console.error({ event: "generation_processing_error", generationId: id, stage, errorCode, errorType: error instanceof Error ? error.name : "unknown" });
+    // The warning is the provider's machine code for a request that failed.
+    logFailure("generation_processing_error", { generationId: id, stage, ...errorFields(error), errorCode, providerErrorType: error instanceof ProviderError ? error.warning : undefined });
     await repo.transition(id, "processing", { errorCode }, { leaseToken: token });
     throw error;
   } finally {
@@ -191,11 +228,12 @@ async function maintainGenerations(env: PortraitEnv) {
     for (const row of rows) {
       cursor = row.id;
       try {
-        if (row.status === "uploading" && row.createdAt < timestamp - 10 * 60000) await repo.finish(row.id, "uploading", { status: "failed", errorCode: "input_upload_timeout", updatedAt: timestamp });
+        if (row.status === "uploading" && row.createdAt < timestamp - 10 * 60000
+          && await repo.finish(row.id, "uploading", { status: "failed", errorCode: "input_upload_timeout", updatedAt: timestamp })) logFailed(row.id, "upload", "input_upload_timeout");
         await repo.reconcileCredits(row.id, row.status);
         if (row.status === "queued" || row.status === "processing" || (row.status === "submitting" && ((row.leaseUntil ?? 0) < timestamp || knownSubmissionFailure(row.errorCode)))) await portraitQueue(env.GENERATION_QUEUE).enqueue(row.id);
         await retention.clean(row);
-      } catch { console.error({ event: "generation_maintenance_failed", generationId: row.id }); }
+      } catch (error) { logFailure("generation_maintenance_failed", { generationId: row.id, stage: "maintenance", ...errorFields(error) }); }
     }
   }
   await retention.reconcile(timestamp);
@@ -215,7 +253,9 @@ export function portraitLifecycle(env: PortraitEnv) {
     async getPreviewForUser(id: string, userId: string) {
       const row = await portraitRepository(env.DB).get(id);
       if (!row || row.userId !== userId || row.status !== "completed" || !row.watermarkedKey) return null;
-      return portraitStorage(env.PORTRAITS).get(row.watermarkedKey);
+      const image = await portraitStorage(env.PORTRAITS).get(row.watermarkedKey);
+      if (!image) logFailure("generation_artifact_missing", { generationId: id, stage: "read", artifact: "watermarked" });
+      return image;
     },
     async handleQueue(batch: MessageBatch<{ id: string }>, channel?: ImageChannel, watermark?: typeof watermarkPortrait) {
       for (const message of batch.messages) {
@@ -224,7 +264,10 @@ export function portraitLifecycle(env: PortraitEnv) {
           if (pending) await portraitQueue(env.GENERATION_QUEUE).enqueue(message.body.id, 10);
           message.ack();
         }
-        catch { message.retry({ delaySeconds: 60 }); }
+        catch (error) {
+          logFailure("generation_queue_retry", { generationId: message.body.id, stage: "queue", attempt: message.attempts, ...errorFields(error) });
+          message.retry({ delaySeconds: 60 });
+        }
       }
     },
   };

@@ -1,4 +1,5 @@
 import type { portraitGenerations } from "../db/schema";
+import { errorFields, logFailure, requestJobId } from "../log";
 import type { PortraitRepository } from "./repository";
 import type { portraitStorage } from "./storage";
 
@@ -26,14 +27,14 @@ export function portraitRetention(repo: Repository, storage: Storage) {
           const page = await storage.list(prefix, cursor);
           for (const object of page.objects) {
             if (object.uploaded.getTime() > timestamp - PROCESSING_TIMEOUT_MS - PROCESSING_LEASE_MS) continue;
+            const id = object.key.split("/")[1];
             try {
-              const id = object.key.split("/")[1];
               const row = await repo.get(id);
               const referenced = prefix === "input/"
                 ? row && INPUT_STATUSES.has(row.status)
                 : row?.status === "completed" && (row.outputKey === object.key || row.watermarkedKey === object.key);
               if (!referenced) await storage.delete(object.key);
-            } catch { console.error({ event: "generation_orphan_cleanup_failed" }); }
+            } catch (error) { logFailure("generation_orphan_cleanup_failed", { generationId: requestJobId(id), stage: "maintenance", ...errorFields(error) }); }
           }
           cursor = page.truncated ? page.cursor : undefined;
         } while (cursor);

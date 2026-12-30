@@ -8,7 +8,7 @@ import { credits } from "../credits";
 import { testImagesBinding } from "../../../test/images";
 import { interceptD1 } from "../../../test/intercept-d1";
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { migrate } from "drizzle-orm/d1/migrator";
 import type { D1Database, R2Bucket, MessageBatch } from "@cloudflare/workers-types";
@@ -522,7 +522,11 @@ describe("generation integration", () => {
         const form = new FormData(); form.set("styleId", "1"); form.set("image", new File([testImage], "photo.jpg", { type: "image/jpeg" }));
         const response = await routes.request("/api/generations", { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }, body: form }, { ...env, DB });
         expect([name, failed, response.status, await response.text()]).toEqual([name, true, 503, JSON.stringify({ error: "generation_unavailable" })]);
-        expect(logs).toEqual([]);
+        const [row] = await getDb(env.DB).select().from(portraitGenerations).orderBy(desc(portraitGenerations.createdAt)).limit(1);
+        expect(logs.splice(0)).toEqual([
+          [{ event: "generation_failed", generationId: row.id, stage: "upload", errorCode: "input_upload_failed" }],
+          [{ event: "generation_create_failed", stage: "create", errorType: "Error", errorCode: "unexpected_error" }],
+        ]);
         expect(await credits(env.DB).balance("user_private")).toMatchObject({ available: 10, reserved: 0, spent: 0 });
       }
     } finally { for (const spy of spies) spy.mockRestore(); await mf.dispose(); }
@@ -1075,6 +1079,341 @@ describe("portraits through the real provider module", () => {
     expect(await row(id)).toMatchObject({ status: "failed", errorCode: "processing_timeout" });
     expect(await balance()).toMatchObject({ available: 10, reserved: 0, spent: 0 });
     expect(posts()).toEqual([]);
+  });
+});
+
+describe("portrait logs", () => {
+  type Level = "error" | "info";
+  let test: Awaited<ReturnType<typeof setup>>;
+  let logs: [Level, unknown][];
+  let answer: (url: string) => Response;
+  let spies: { mockRestore(): void }[];
+
+  /** Everything that may not be logged contains the word "private" or is a URL. */
+  beforeEach(async () => {
+    test = await setup();
+    test.env.FAL_KEY = "key_private";
+    await test.stories.put(registryKey, JSON.stringify({ ...portraitPromptFixture, "brand.ai": "prompt_private" }));
+    logs = [];
+    answer = () => Response.json({ request_id: "req-1" });
+    const record = (level: Level) => spyOn(console, level).mockImplementation((...args) => { logs.push([level, args.length === 1 ? args[0] : args]); });
+    spies = [
+      spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async input => answer(String(input))),
+      record("error"), record("info"),
+    ];
+  });
+  afterEach(async () => {
+    spies.forEach(spy => spy.mockRestore());
+    await test.mf.dispose();
+    for (const hidden of ["private", "://", "fal.media", "fal.run"]) expect(Bun.inspect(logs, { depth: 10 })).not.toContain(hidden);
+  });
+
+  const nativeError = () => { throw new Error("native text private"); };
+  const failingDatabase = (matches: (sql: string) => boolean) => interceptD1(test.db, matches, async () => { throw new Error("D1_ERROR: private"); });
+  const failingBucket = (method: string) => new Proxy(test.bucket, { get(target, name) {
+    if (name === method) return async () => nativeError();
+    const value = Reflect.get(target, name, target);
+    return typeof value === "function" ? value.bind(target) : value;
+  } });
+  const create = (env = test.env) => portraitLifecycle(env).create({ userId: "user_private", idempotencyKey: "key_private", styleId: 1, image: testImage, contentType: "image/jpeg" });
+  const change = (id: string, values: string) => test.db.prepare(`UPDATE portrait_generations SET ${values} WHERE id=?`).bind(id).run();
+  const status = async (id: string) => (await portraitRepository(test.db).get(id))?.status;
+  /** Through the Worker's queue handler; answers what became of the message. */
+  const deliver = async (id: string, env = test.env, watermark = testWatermark) => {
+    let outcome: unknown;
+    const message = { body: { id }, attempts: 2, ack() { outcome = "ack"; }, retry(options: unknown) { outcome = options; } };
+    await portraitLifecycle(env).handleQueue({ messages: [message] } as unknown as MessageBatch<{ id: string }>, undefined, watermark);
+    return outcome;
+  };
+  const retried = { delaySeconds: 60 };
+  const queueRetry = (generationId: string, errorCode = "unexpected_error", errorType = "Error", more = {}): [Level, unknown] =>
+    ["error", { event: "generation_queue_retry", generationId, stage: "queue", attempt: 2, errorType, errorCode, ...more }];
+  const failed = (generationId: string, stage: string, errorCode: string): [Level, unknown] => ["error", { event: "generation_failed", generationId, stage, errorCode }];
+  /** SQLite skips (`IGNORE`: another worker was faster) or refuses (`ABORT`) every change to the status. */
+  const prevent = (next: string, how: "IGNORE" | "ABORT, 'private words'") =>
+    test.db.prepare(`CREATE TRIGGER test_prevent BEFORE UPDATE ON portrait_generations WHEN NEW.status='${next}' AND OLD.status<>'${next}' BEGIN SELECT RAISE(${how}); END`).run();
+  const allow = () => test.db.prepare("DROP TRIGGER test_prevent").run();
+
+  const image = "https://v3.fal.media/private";
+  /** A finished request, with the fields the provider adds to its status and its answer to the result call. */
+  const finished = (more: object = {}, result = () => Response.json({ images: [{ url: image }] })) => (url: string) =>
+    url.endsWith("/status") ? Response.json({ status: "COMPLETED", ...more }) : url === image ? new Response(new Uint8Array([1])) : result();
+  const processing = async () => {
+    const id = await create();
+    await change(id, "status='processing', provider_request_id='saved-id'");
+    return id;
+  };
+
+  it("reports an accepted submission and a completed portrait, each once", async () => {
+    const id = await create();
+    await deliver(id);
+    const accepted: [Level, unknown] = ["info", { event: "generation_submission_accepted", generationId: id, stage: "submission", model: "gpt-image-2.5-flare", requestId: "req-1" }];
+    expect(logs).toEqual([accepted]);
+    answer = finished();
+    for (let copy = 0; copy < 2; copy++) expect(await deliver(id)).toBe("ack");
+    expect(await status(id)).toBe("completed");
+    expect(logs).toEqual([accepted, ["info", { event: "generation_completed", generationId: id, stage: "output_storage" }]]);
+  });
+
+  it("keeps the request ID in the log when an accepted submission cannot be saved", async () => {
+    const id = await create();
+    await prevent("processing", "ABORT, 'private words'");
+    expect(await deliver(id)).toEqual(retried);
+    expect(logs).toEqual([
+      ["info", expect.objectContaining({ event: "generation_submission_accepted", generationId: id, requestId: "req-1" })], queueRetry(id),
+    ]);
+  });
+
+  for (const [name, break_, errorCode] of [
+    ["the provider key is missing", () => ({ ...test.env, FAL_KEY: undefined, FAL_API_KEY: undefined }), "fal_key_not_configured"],
+    ["the daily limit is malformed", () => ({ ...test.env, FAL_DAILY_LIMIT: "private" }), "invalid_fal_daily_limit"],
+    ["R2 fails", () => ({ ...test.env, PORTRAITS: failingBucket("get") }), "unexpected_error"],
+    ["D1 fails", () => ({ ...test.env, DB: failingDatabase(sql => sql.startsWith("select")) }), "unexpected_error"],
+    ["the claim fails", () => ({ ...test.env, DB: failingDatabase(sql => sql.startsWith("update portrait_generations")) }), "unexpected_error"],
+  ] as [string, () => PortraitEnv, string][]) it(`reports a returned queue message when ${name}`, async () => {
+    const id = await create();
+    expect(await deliver(id, break_())).toEqual(retried);
+    expect(logs).toEqual([queueRetry(id, errorCode)]);
+    expect(await status(id)).toBe("queued");
+  });
+
+  it("reports a returned queue message of a portrait with an unknown model", async () => {
+    const id = await create();
+    await change(id, "model_id='model_private'");
+    expect(await deliver(id)).toEqual(retried);
+    expect(logs).toEqual([queueRetry(id, "unsupported_portrait_model")]);
+  });
+
+  /** Each prepares a portrait that the next delivery ends, and names the end. */
+  const ends: [string, string, () => Promise<string>, (id: string) => [Level, unknown]][] = [
+    ["paid generation is disabled", "failed", async () => { const id = await create(); test.env.FAL_DAILY_LIMIT = "0"; return id; }, id => failed(id, "submission", "paid_generation_disabled")],
+    ["the input is missing", "failed", async () => { const id = await create(); await test.bucket.delete(portraitInputKey(id)); return id; }, id => failed(id, "submission", "missing_input")],
+    ["the daily limit is reached", "failed", async () => {
+      test.env.FAL_DAILY_LIMIT = "1";
+      await test.db.prepare("INSERT INTO fal_daily_usage (day, submissions) VALUES (?, 1)").bind(new Date().toISOString().slice(0, 10)).run();
+      return create();
+    }, id => failed(id, "submission", "fal_daily_limit_reached")],
+    ["an earlier delivery recorded the rejection only", "failed", async () => { const id = await create(); await change(id, "status='submitting', error_code='provider_rejected_422'"); return id; }, id => failed(id, "submission", "provider_rejected_422")],
+    ["its processing time is over", "failed", async () => { const id = await processing(); await change(id, "created_at=1"); return id; }, id => failed(id, "provider_result", "processing_timeout")],
+    ["a submission was interrupted", "unknown", async () => { const id = await create(); await change(id, "status='submitting', lease_until=1"); return id; },
+      id => ["error", { event: "generation_unknown", generationId: id, stage: "submission", errorCode: "submission_outcome_unknown" }]],
+  ];
+  for (const [name, end, prepare, entry] of ends) {
+    it(`reports once that a portrait ended because ${name}`, async () => {
+      const id = await prepare();
+      for (let copy = 0; copy < 2; copy++) expect(await deliver(id)).toBe("ack");
+      expect(await status(id)).toBe(end);
+      expect(logs).toEqual([entry(id)]);
+    });
+    it(`does not report an end that another worker prevented when ${name}`, async () => {
+      const id = await prepare();
+      await prevent(end, "IGNORE");
+      await deliver(id);
+      expect(await status(id)).not.toBe(end);
+      expect(logs).toEqual([]);
+    });
+    it(`reports a retry, and the end only once it is saved, when D1 fails and ${name}`, async () => {
+      const id = await prepare();
+      await prevent(end, "ABORT, 'private words'");
+      expect(await deliver(id)).toEqual(retried);
+      const failures = logs.splice(0);
+      expect(failures.at(-1)).toEqual(queueRetry(id));
+      expect(failures.slice(0, -1).map(([, log]) => (log as { event: string }).event)).toEqual(name === "its processing time is over" ? ["generation_processing_error"] : []);
+      await allow();
+      await deliver(id);
+      expect(logs).toEqual([entry(id)]);
+    });
+    it(`reports the end before the photo is deleted when ${name}`, async () => {
+      const id = await prepare();
+      expect(await deliver(id, { ...test.env, PORTRAITS: failingBucket("delete") })).toEqual(retried);
+      expect([logs[0], logs.at(-1)]).toEqual([entry(id), queueRetry(id)]);
+    });
+  }
+
+  it("reports an upload that the scheduled run ended, once and only when it did", async () => {
+    const id = await create();
+    await change(id, "status='uploading', created_at=1");
+    await prevent("failed", "IGNORE");
+    await portraitLifecycle(test.env).maintain();
+    expect(logs).toEqual([]);
+    await allow();
+    for (let run = 0; run < 2; run++) await portraitLifecycle(test.env).maintain();
+    expect(logs).toEqual([failed(id, "upload", "input_upload_timeout")]);
+  });
+
+  it("reports an accepted submission and a finished result that came after the lease was lost", async () => {
+    const id = await create();
+    await prevent("processing", "IGNORE");
+    await deliver(id);
+    expect(logs.splice(0)).toEqual([
+      ["info", expect.objectContaining({ event: "generation_submission_accepted", requestId: "req-1" })],
+      ["error", { event: "generation_lease_lost", generationId: id, stage: "submission" }],
+    ]);
+    await allow();
+    await change(id, "status='processing', provider_request_id='saved-id', lease_until=NULL");
+    await prevent("completed", "IGNORE");
+    answer = finished();
+    expect(await deliver(id)).toBe("ack");
+    expect(logs).toEqual([["error", { event: "generation_lease_lost", generationId: id, stage: "output_storage" }]]);
+    expect((await test.bucket.list({ prefix: "output/" })).objects).toEqual([]);
+  });
+
+  const machineCode = "content_policy_violation";
+  for (const [name, reply, fields] of [
+    ["an error status", () => new Response("private words", { status: 503 }), { errorCode: "provider_status_failed", httpStatus: 503 }],
+    ["a failed request", finished({ error: "private words", error_type: machineCode }, () => Response.json({ detail: "private words" }, { status: 422 })), { errorCode: "provider_result_failed", httpStatus: 422, providerErrorType: machineCode }],
+    ["a failure without a machine code", finished({ error: "private words", error_type: "Private words" }, () => new Response(null, { status: 500 })), { errorCode: "provider_result_failed", httpStatus: 500, providerErrorType: "unknown" }],
+    ["a lost connection", () => { throw new TypeError("private words"); }, { errorCode: "provider_status_network_error" }],
+  ] as [string, (url: string) => Response, { errorCode: string; httpStatus?: number; providerErrorType?: string }][]) it(`reports the provider's status and machine code after ${name}`, async () => {
+    const id = await processing();
+    answer = reply;
+    expect(await deliver(id)).toEqual(retried);
+    expect(logs).toEqual([
+      ["error", { event: "generation_processing_error", generationId: id, stage: "provider_result", errorType: "ProviderError", ...fields }],
+      queueRetry(id, fields.errorCode, "ProviderError", { httpStatus: fields.httpStatus }),
+    ]);
+  });
+
+  it("reports an error that came with a completed result", async () => {
+    const id = await processing();
+    answer = finished({ error: "private words", error_type: machineCode });
+    expect(await deliver(id)).toBe("ack");
+    expect(logs).toEqual([
+      ["error", { event: "generation_provider_request_error", generationId: id, stage: "provider_result", providerErrorType: machineCode }],
+      ["info", { event: "generation_completed", generationId: id, stage: "output_storage" }],
+    ]);
+  });
+
+  it("reports a watermark and a storage failure without their native text", async () => {
+    const id = await processing();
+    answer = finished();
+    expect(await deliver(id, test.env, async () => nativeError())).toEqual(retried);
+    expect(await deliver(id, test.env, async () => { throw new Error("watermark_transform_failed"); })).toEqual(retried);
+    expect(await deliver(id, { ...test.env, PORTRAITS: failingBucket("put") })).toEqual(retried);
+    const error = (stage: string): [Level, unknown] => ["error", { event: "generation_processing_error", generationId: id, stage, errorType: "Error", errorCode: `${stage}_error` }];
+    expect(logs).toEqual([error("watermark"), queueRetry(id), error("watermark"), queueRetry(id, "watermark_transform_failed"), error("output_storage"), queueRetry(id)]);
+  });
+
+  it("reports a portrait that is processing without a request ID", async () => {
+    const id = await processing();
+    await change(id, "provider_request_id=NULL");
+    expect(await deliver(id)).toBe("ack");
+    expect(logs).toEqual([["error", { event: "generation_processing_error", generationId: id, stage: "provider_result", errorCode: "provider_request_id_missing" }]]);
+  });
+
+  it("reports which portrait the scheduled run could not maintain, and a safe code", async () => {
+    const id = await create();
+    const GENERATION_QUEUE = { send: async () => nativeError() } as unknown as PortraitEnv["GENERATION_QUEUE"];
+    await portraitLifecycle({ ...test.env, GENERATION_QUEUE }).maintain();
+    await change(id, "status='failed'");
+    await portraitLifecycle({ ...test.env, PORTRAITS: failingBucket("delete") }).maintain();
+    expect(logs).toEqual(Array(2).fill(["error", { event: "generation_maintenance_failed", generationId: id, stage: "maintenance", errorType: "Error", errorCode: "unexpected_error" }]));
+  });
+
+  it("reports which portrait's old files could not be cleaned up, but only an ID that is one", async () => {
+    const id = crypto.randomUUID();
+    for (const key of [`output/${id}/token/original`, "output/name_private/file"]) await test.bucket.put(key, "x");
+    const clock = spyOn(Date, "now").mockImplementation(() => new Date().getTime() + 2 * 86_400_000);
+    try {
+      await portraitLifecycle({ ...test.env, PORTRAITS: failingBucket("delete") }).maintain();
+      await portraitLifecycle({ ...test.env, DB: failingDatabase(sql => sql.includes("where portrait_generations.id = ?")) }).maintain();
+    } finally { clock.mockRestore(); }
+    const entry = (generationId: string | null): [Level, unknown] => ["error", { event: "generation_orphan_cleanup_failed", generationId, stage: "maintenance", errorType: "Error", errorCode: "unexpected_error" }];
+    const both = [id, null].map(entry);
+    expect(logs).toHaveLength(4);
+    for (const run of [logs.slice(0, 2), logs.slice(2)]) expect(run).toEqual(expect.arrayContaining(both));
+  });
+
+  const request = (method: string, path = "", env: object = test.env) => {
+    const routes = new Hono<AppEnv>();
+    routes.use("*", async (c, next) => { c.set("userId", "user_private"); await next(); });
+    routes.route("/api/generations", createPortraitRoutes());
+    const body = new FormData(); body.set("styleId", "1"); body.set("image", new File([testImage], "name_private.jpg", { type: "image/jpeg" }));
+    return routes.request(`/api/generations${path}`, { method, ...(method === "POST" ? { headers: { "Idempotency-Key": crypto.randomUUID() }, body } : {}) }, env);
+  };
+  const only = async () => (await getDb(test.db).select().from(portraitGenerations))[0].id;
+  const createFailed = (errorCode: string): [Level, unknown] => ["error", { event: "generation_create_failed", stage: "create", errorType: "Error", errorCode }];
+
+  for (const [name, break_, errorCode] of [
+    ["paid generation is disabled", () => { test.env.FAL_DAILY_LIMIT = "0"; }, "paid_generation_disabled"],
+    ["the prompts are missing", () => test.stories.delete(registryKey), "prompt_registry_unavailable"],
+    ["the style has no prompt", () => test.stories.put(registryKey, "{}"), "portrait_prompt_unavailable"],
+    ["the configured model is unknown", () => { test.env.PORTRAIT_MODEL_ID = "model_private"; }, "unsupported_portrait_model"],
+    ["D1 fails", () => { test.env.DB = failingDatabase(sql => sql.startsWith("insert into portrait_generations")); }, "unexpected_error"],
+  ] as [string, () => unknown, string][]) it(`reports a refused creation when ${name}`, async () => {
+    await break_();
+    expect((await request("POST")).status).toBe(503);
+    expect(logs).toEqual([createFailed(errorCode)]);
+  });
+
+  for (const [name, break_] of [
+    ["the photo cannot be prepared", () => { test.env.IMAGES = { input: nativeError } as unknown as PortraitEnv["IMAGES"]; }],
+    ["R2 fails", () => { test.env.PORTRAITS = failingBucket("put"); }],
+  ] as [string, () => void][]) it(`reports the failed portrait and the refused creation when ${name}`, async () => {
+    break_();
+    expect((await request("POST")).status).toBe(503);
+    expect(logs).toEqual([failed(await only(), "upload", "input_upload_failed"), createFailed("unexpected_error")]);
+  });
+
+  it("reports a creation whose upload the scheduled run had already ended, without a second end", async () => {
+    const { bucket } = test;
+    test.env.PORTRAITS = new Proxy(bucket, { get(target, name) {
+      if (name === "put") return async () => { await test.db.prepare("UPDATE portrait_generations SET status='failed'").run(); };
+      const value = Reflect.get(target, name, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    } });
+    expect((await request("POST")).status).toBe(503);
+    expect(logs).toEqual([createFailed("upload_expired")]);
+  });
+
+  it("reports a new portrait that the queue did not accept, by its ID", async () => {
+    test.env.GENERATION_QUEUE = { send: async () => nativeError() } as unknown as PortraitEnv["GENERATION_QUEUE"];
+    expect((await request("POST")).status).toBe(503);
+    const id = await only();
+    expect(await status(id)).toBe("queued");
+    expect(logs).toEqual([["error", { event: "generation_enqueue_failed", generationId: id, stage: "queue", errorType: "Error", errorCode: "unexpected_error" }], createFailed("unexpected_error")]);
+  });
+
+  it("does not report normal refusals: no credits, no such style, no such portrait, still in progress", async () => {
+    expect((await request("POST", "", { ...test.env, MONTHLY_CREDITS: "0" })).status).toBe(402);
+    await test.db.prepare("UPDATE credit_periods SET allowance=10").run();
+    await test.db.prepare("UPDATE portrait_styles SET is_active=0").run();
+    expect((await request("POST")).status).toBe(400);
+    await test.db.prepare("UPDATE portrait_styles SET is_active=1").run();
+    for (const method of ["GET", "DELETE"]) expect((await request(method, `/${crypto.randomUUID()}`)).status).toBe(404);
+    expect((await request("DELETE", `/${await create()}`)).status).toBe(409);
+    expect(logs).toEqual([]);
+  });
+
+  it("reports a failed deletion with a safe code", async () => {
+    const id = await create();
+    await change(id, "status='failed'");
+    for (const env of [{ ...test.env, PORTRAITS: failingBucket("delete") }, { ...test.env, DB: failingDatabase(sql => sql.startsWith("select")) }]) {
+      expect((await request("DELETE", `/${id}`, env)).status).toBe(503);
+    }
+    expect(logs).toEqual(Array(2).fill(["error", { event: "generation_delete_failed", generationId: id, stage: "delete", errorType: "Error", errorCode: "unexpected_error" }]));
+    expect(await status(id)).toBe("failed");
+  });
+
+  it("reports a missing binding on every route, and only an ID that is one", async () => {
+    const id = crypto.randomUUID();
+    const env = { ...test.env, DB: undefined };
+    for (const [method, path] of [["POST", ""], ["GET", ""], ["GET", `/${id}`], ["GET", `/${id}/preview`], ["DELETE", `/${id}`], ["DELETE", "/name_private"]]) {
+      const response = await request(method, path, env);
+      expect([response.status, await response.json()]).toEqual([503, { error: "generation_unavailable" }]);
+    }
+    const entry = (stage: string, generationId: string | null): [Level, unknown] => ["error", { event: `generation_${stage}_failed`, generationId, stage, errorCode: "not_configured" }];
+    expect(logs).toEqual([entry("create", null), entry("read", null), entry("read", id), entry("read", id), entry("delete", id), entry("delete", null)]);
+  });
+
+  it("reports a completed portrait whose preview is gone, but not one that is unfinished or someone else's", async () => {
+    const id = await create();
+    expect((await request("GET", `/${id}/preview`)).status).toBe(404);
+    await change(id, "status='completed', watermarked_key='output/private'");
+    expect(await portraitLifecycle(test.env).getPreviewForUser(id, "stranger")).toBeNull();
+    expect(logs).toEqual([]);
+    expect((await request("GET", `/${id}/preview`)).status).toBe(404);
+    expect(logs).toEqual([["error", { event: "generation_artifact_missing", generationId: id, stage: "read", artifact: "watermarked" }]]);
   });
 });
 
