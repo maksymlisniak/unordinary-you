@@ -52,9 +52,6 @@
 .studio-input { display: block; width: 100%; background: #fffaf0; color: var(--studio-ink); padding: .85rem 1rem; border-radius: .75rem; border: 1px solid var(--studio-line); }
 .studio-input::placeholder { color: #797067; }
 .studio-text { resize: vertical; min-height: 12rem; line-height: 1.55; }
-.studio-chips { display: flex; flex-wrap: wrap; gap: .45rem; margin: .8rem 0 1.6rem; }
-.studio-chips button { padding: .45rem .8rem; border: 1px solid var(--studio-line); border-radius: 99px; font-size: .88rem; cursor: pointer; }
-.studio-chips button[aria-pressed="true"] { border-color: var(--studio-accent); background: #f4e3de; color: #74252b; }
 .studio-actions { display: flex; justify-content: space-between; align-items: center; gap: .8rem; padding-top: 1.25rem; margin-top: 1.25rem; border-top: 1px solid var(--studio-line); }
 .studio-primary, .studio-back { display: inline-flex; align-items: center; justify-content: center; gap: .55rem; font-weight: 700; line-height: 1.2; cursor: pointer; }
 .studio-primary { border-radius: 99px; background: var(--studio-accent); color: white; padding: .8rem 1.15rem; min-height: 2.8rem; }
@@ -152,6 +149,48 @@ svg.viewer-tail { width: 3.4cqw; height: 2.83cqw; overflow: visible; fill: #fffc
 .studio-mood-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; }
 .studio-mood-grid .studio-format { display: block; min-height: 0; aspect-ratio: auto; }
 .studio-mood-grid .studio-format img { height: auto; min-height: 0; aspect-ratio: 1.3; }
+/* Step pictures. On wide screens every step starts at the studio's left edge: the choices use the full width, the forms keep theirs with artwork beside them. */
+.studio-theme-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .85rem; margin-top: 1.1rem; }
+.studio-theme-grid button { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--studio-line); border-radius: .85rem; background: #fffaf0; font-size: .92rem; font-weight: 700; line-height: 1.2; text-align: left; cursor: pointer; transition: box-shadow .22s ease; }
+.studio-theme-grid button:hover { box-shadow: 0 8px 20px #47372720; }
+.studio-theme-grid button[aria-pressed="true"] { border-color: var(--studio-accent); background: #f4e3de; color: #74252b; box-shadow: 0 0 0 1px var(--studio-accent); }
+.studio-theme-grid img { width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; background: #ddc9a5; }
+.studio-theme-grid span { padding: .7rem .85rem .75rem; }
+.studio-art img { display: block; width: 100%; height: auto; border: 1px solid var(--studio-line); border-radius: .85rem; background: #ddc9a5; }
+.studio-art figcaption { margin-top: .6rem; color: var(--studio-muted); font-size: .82rem; line-height: 1.4; }
+.studio-beside .studio-art { max-width: 42rem; margin: 2.5rem auto 0; }
+.studio-art-hero > div { position: relative; }
+.studio-art-hero img + img { position: absolute; left: -.9rem; bottom: -.9rem; width: 34%; border: .4rem solid #fffaf0; border-radius: .35rem; box-shadow: 0 6px 18px #2a1f1640; transform: rotate(-4deg); }
+.studio-art-hero figcaption { margin-top: 1.4rem; }
+.studio-art-voyage { margin-top: 1.75rem; }
+.studio-art-voyage > div { overflow: hidden; border: 1px solid var(--studio-line); border-radius: .85rem; }
+.studio-art-voyage img { aspect-ratio: 1.8; object-fit: cover; border: 0; border-radius: 0; animation: studio-voyage 9s ease-in-out infinite alternate; }
+.studio-art-voyage a { color: var(--studio-accent); text-decoration: underline; text-underline-offset: 2px; }
+@keyframes studio-voyage { from { transform: scale(1.05) translate(-1%, 1%) rotate(-.4deg); } to { transform: scale(1.05) translate(1%, -1%) rotate(.4deg); } }
+@media (min-width: 64rem) {
+  .studio-wide { max-width: none; }
+  /* The longest heading, "Add a reference photo", stays on one line. */
+  .story-studio :is(.studio-wide, .studio-beside) h2 { font-size: 4rem; }
+  .story-studio .studio-narrow:has(.studio-art-voyage) h2 { font-size: 3.5rem; }
+  .studio-art-voyage img { aspect-ratio: 2.2; }
+  .studio-wide > .studio-input { max-width: 42rem; }
+  .studio-wide .studio-mood-grid .studio-format img { aspect-ratio: 2.2; object-position: 50% 35%; }
+  .studio-beside { display: grid; grid-template-columns: 42rem minmax(0, 1fr); gap: clamp(2rem, 5vw, 4.5rem); align-items: start; }
+  .studio-beside > .studio-narrow { width: 100%; margin-inline: 0; }
+  .studio-beside .studio-art { width: 100%; margin: clamp(1.4rem, 5vw, 3.1rem) 0 0; }
+}
+@media (max-width: 63.99rem) {
+  /* Under the form, a low strip of the same picture. */
+  .studio-beside .studio-art > img, .studio-art-hero img:first-child { aspect-ratio: 2; object-fit: cover; }
+  .studio-art-hero img:first-child { object-position: 50% 25%; }
+  .studio-art-hero img + img { left: .8rem; width: 24%; }
+}
+@media (max-width: 620px) {
+  .studio-theme-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+  .studio-theme-grid button { font-size: .84rem; }
+  .studio-theme-grid span { padding: .5rem .65rem .55rem; }
+}
+@media (prefers-reduced-motion: reduce) { .studio-theme-grid button { transition: none; } .studio-art-voyage img { animation: none; } }
 @media (max-width: 380px) {
   .studio-steps { gap: .24rem; font-size: .68rem; }
   .studio-mood-grid .studio-format-copy { padding-right: .8rem; }

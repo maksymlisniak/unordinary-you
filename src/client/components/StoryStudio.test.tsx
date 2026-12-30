@@ -1,6 +1,9 @@
 import { beforeAll, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { useTestDom } from "../../../test/dom";
+import { storyFormats, type StoryFormat } from "../../shared/story";
 import { readFlowDraft, saveFlowDraft } from "../lib/signInDraft";
 import { StoryWorkspace } from "./StoryStudio";
 
@@ -84,6 +87,43 @@ describe("Visualize your story", () => {
     expect(view.getByRole("heading", { name: /Visualize your story/ })).toBeDefined();
     pop("/story?format=comicBook&step=mood");
     expect(view.getByRole("heading", { name: "Choose a visual mood" })).toBeDefined();
+  });
+
+  for (const format of Object.keys(storyFormats) as StoryFormat[]) it(`illustrates every ${format} step with existing, sized, decorative pictures`, () => {
+    const pictures = (view: ReturnType<typeof dom.render>, selector: string, count: number) => {
+      const images = [...view.container.querySelectorAll(selector)];
+      expect(images).toHaveLength(count);
+      for (const image of images) {
+        expect(image.getAttribute("alt")).toBe("");
+        expect(Number(image.getAttribute("width")) * Number(image.getAttribute("height"))).toBeGreaterThan(0);
+        expect(existsSync(join(import.meta.dir, "../../../public", image.getAttribute("src")!))).toBe(true);
+      }
+      return images.map(image => image.getAttribute("src")!);
+    };
+    for (const [mood, label] of Object.entries(storyFormats[format].moods)) {
+      window.history.replaceState(null, "", `/story?format=${format}&step=theme`);
+      const view = dom.render(<StoryWorkspace getToken={getToken} restoreDraft={false} />);
+      const click = (name: string) => dom.fireEvent.click(view.getByRole("button", { name }));
+      expect(new Set(pictures(view, ".studio-theme-grid img", 4)).size).toBe(4);
+      click(selectedTheme);
+      expect(view.getByRole("button", { name: selectedTheme }).getAttribute("aria-pressed")).toBe("true");
+      expect((view.getByLabelText(/Start with a short idea/) as HTMLInputElement).value).toBe(selectedTheme);
+      click("Continue");
+      pictures(view, ".studio-mood-grid img", 2);
+      expect(view.getByRole("button", { name: label }).querySelector("img")?.getAttribute("src")).toBe(`/images/story/adventure/${mood}-door.webp`);
+      click(label);
+      expect(pictures(view, ".studio-art img", 1)).toEqual([`/images/story/adventure/${mood}-valley.webp`]);
+      expect(view.getByText(`Example: ${label}`)).toBeDefined();
+      dom.fireEvent.input(view.getByLabelText("Your story"), { target: { value: "A".repeat(60) } });
+      click("Continue");
+      expect(pictures(view, ".studio-art img", 2)).toEqual([`/images/story/adventure/${mood}-hero.webp`, "/images/story/adventure/photo.webp"]);
+      expect(view.getByText(/^Example: a photo becomes the main character/)).toBeDefined();
+      view.unmount();
+    }
+    window.history.replaceState(null, "", `/story?format=${format}&step=result&result=x`);
+    const signedOut = dom.render(<StoryWorkspace getToken={getToken} restoreDraft={false} />);
+    pictures(signedOut, ".studio-art img", 1);
+    expect(signedOut.getByText(/^An example, not your story/)).toBeDefined();
   });
 
   it("opens deep links with a preselected format, keeps steps that need a story on the story step, and returns home without a format", () => {
@@ -183,7 +223,7 @@ describe("Visualize your story", () => {
       click(selectedTheme);
       click("Continue");
       expect(view.getByRole("heading", { name: "Choose a visual mood" })).toBeDefined();
-      expect(view.container.querySelector('img[src="/images/story/clay-miniatures.webp"]')).not.toBeNull();
+      expect(view.container.querySelector('img[src="/images/story/adventure/clay-miniatures-door.webp"]')).not.toBeNull();
       click("Warm & cinematic");
       expect(view.getByText("30–800 characters")).toBeDefined();
       const entry = view.getByLabelText("Your story");
@@ -208,6 +248,8 @@ describe("Visualize your story", () => {
       await view.findByText(/6 of 10 available · 1 reserved/);
       click("Create story");
       await view.findByRole("heading", { name: "Your story is taking shape" });
+      expect(view.container.querySelector(".studio-art img")?.getAttribute("src")).toBe("/images/story/adventure/clay-miniatures-voyage.webp");
+      expect(view.getByRole("link", { name: "See finished stories" }).getAttribute("href")).toBe("/examples");
     } finally { fetchMock.mockRestore(); }
   });
 
@@ -253,6 +295,7 @@ describe("Visualize your story", () => {
       expect(download.getAttribute("download")).toBe("story.mp4");
       expect(download.getAttribute("href")).toBe(view.container.querySelector("video")!.getAttribute("src"));
       expect(view.queryByRole("link", { name: /frame/i })).toBeNull();
+      expect(view.container.querySelector(".studio-art")).toBeNull();
     } finally { fetchMock.mockRestore(); }
   });
 

@@ -5,6 +5,7 @@ import { ArrowDownToLine, ArrowLeft, ArrowRight, Check, ImagePlus } from "lucide
 import { storyFormats, storyLength, storyPhotoLimit, storyPhotoTypes, storyThemeLimit, type StoryFormat } from "../../shared/story";
 import { clearFlowDraft, saveFlowDraft } from "../lib/signInDraft";
 import { landingHref, readFlowLocation, useAccountRevision, useFlowUrl, useSignInDraft, type FlowLocation } from "../lib/flowState";
+import { adventureArtwork, storyThemes, themeArtwork } from "../lib/story-artwork";
 import { PreservedSignIn } from "./PreservedSignIn";
 import { StoryViewer } from "./StoryViewer";
 import { SiteHeader } from "./SiteHeader";
@@ -12,6 +13,7 @@ import { FlowProgress } from "./FlowProgress";
 import { LandingCard } from "./LandingCard";
 import { LandingHero } from "./LandingHero";
 import { LandingSection } from "./LandingSection";
+import { OpenDoor, PhotoToHero, Voyage } from "./StoryArtwork";
 import { PortraitTeaser } from "./PortraitTeaser";
 import { storyActive, type StoryJob } from "./CreationsLibrary";
 
@@ -24,7 +26,6 @@ const formats = {
   childrensBook: { art: "book", crop: "50% 50%" },
   motionStory: { art: "motion", crop: "42% 50%" },
 };
-const moodArtwork: Record<string, string> = { "newsprint-pop": "comic", "garden-watercolor": "book", "fluid-vector": "motion" };
 const stepIds = [undefined, "theme", "mood", "story", "photo", "result"] as const;
 type StoryValues = { format: StoryFormat; mood: string; theme: string; story: string };
 const isFormat = (value: unknown): value is StoryFormat => typeof value === "string" && Object.hasOwn(storyFormats, value);
@@ -37,7 +38,6 @@ function storyPosition(location: FlowLocation, storyText = "") {
   if (step === 4 && format) { const { min, max } = storyFormats[format]; const count = storyLength(storyText); if (count < min || count > max) step = 3; }
   return { format, step, result: step === 5 ? location.result : undefined, library: location.view === "library" };
 }
-const themes = ["An unlikely friendship", "A place that feels like home", "A little magic", "A strange dream"];
 
 function useObjectURL(photo: File | null) {
   const [url, setUrl] = useState("");
@@ -218,7 +218,7 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
       if (response.status === 409) requestId.current = undefined;
       const value = await response.json().catch(() => ({})) as { id?: string; error?: string };
       if (!response.ok || !value.id) throw new Error(value.error || "Could not start your story.");
-      const job = { id: value.id, format, status: "pending" };
+      const job = { id: value.id, format, mood, status: "pending" };
       setTarget(job);
       setJobs(previous => previous.some(item => item.id === job.id) ? previous : [job, ...previous]);
       requestId.current = undefined;
@@ -257,13 +257,15 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
         <PortraitTeaser />
       </div>}
 
-      {step === 1 && config && <form className="studio-narrow studio-enter" onSubmit={event => { event.preventDefault(); if (themeValid) go(2); }}>
+      {step === 1 && format && <form className="studio-narrow studio-wide studio-enter" onSubmit={event => { event.preventDefault(); if (themeValid) go(2); }}>
         <h2 tabIndex={-1} ref={heading}>What’s the theme?</h2>
         <label className="studio-label" htmlFor="story-theme">Start with a short idea <span className="studio-optional">(optional)</span></label>
         <input id="story-theme" className="studio-input" placeholder="A secret door in the city" value={theme}
           onInput={event => { change(); setTheme(event.currentTarget.value); }} />
-        <div className="studio-chips" aria-label="Theme ideas">
-          {themes.map(idea => <button type="button" key={idea} aria-pressed={theme === idea} onClick={() => { change(); setTheme(idea); }}>{idea}</button>)}
+        <div className="studio-theme-grid" aria-label="Theme ideas">
+          {storyThemes.map(({ id, label }) => <button type="button" key={id} aria-pressed={theme === label} onClick={() => { change(); setTheme(label); }}>
+            <img {...themeArtwork(format, id)} alt="" /><span>{label}</span>
+          </button>)}
         </div>
         {storyLength(theme) > storyThemeLimit && <p className="studio-error" role="alert">Keep the theme under 120 characters.</p>}
         <div className="studio-actions">
@@ -272,12 +274,12 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
         </div>
       </form>}
 
-      {step === 2 && config && <section className="studio-narrow studio-enter">
+      {step === 2 && format && config && <section className="studio-narrow studio-wide studio-enter">
         <h2 tabIndex={-1} ref={heading}>Choose a visual mood</h2>
         <div className="studio-mood-grid">
           {Object.entries(config.moods).map(([id, label]) => <button type="button" key={id}
             className="studio-format" onClick={() => { change(); setMood(id); go(3); }}>
-            <img src={`/images/story/${moodArtwork[id] ?? id}.webp`} alt="" />
+            <img {...adventureArtwork(id, "door")} alt="" />
             <span className="studio-format-copy"><strong>{label}</strong>
               <span className="studio-format-arrow"><ArrowRight size={20} aria-hidden="true" /></span>
             </span>
@@ -288,7 +290,7 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
         </div>
       </section>}
 
-      {step === 3 && config && <form className="studio-narrow studio-enter" onSubmit={event => { event.preventDefault(); if (storyValid) go(4); }}>
+      {step === 3 && format && config && <div className="studio-beside studio-enter"><form className="studio-narrow" onSubmit={event => { event.preventDefault(); if (storyValid) go(4); }}>
         <h2 tabIndex={-1} ref={heading}>Tell your story</h2>
         <p>Who’s there, what happens, and what should we remember?</p>
         <label className="sr-only" htmlFor="story-text">Your story</label>
@@ -301,9 +303,9 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
           <button type="button" className="studio-back" onClick={() => go(2)}><ArrowLeft size={17} /> Back</button>
           <button className="studio-primary" disabled={!storyValid}>Continue <ArrowRight size={18} /></button>
         </div>
-      </form>}
+      </form><OpenDoor format={format} mood={mood} /></div>}
 
-      {step === 4 && format && <form className="studio-narrow studio-enter" onSubmit={create}>
+      {step === 4 && format && <div className="studio-beside studio-enter"><form className="studio-narrow" onSubmit={create}>
         <h2 tabIndex={-1} ref={heading}>Add a reference photo</h2>
         <p>Use a photo to make the main character look like you or someone in the story.</p>
         <input type="file" ref={fileInput} hidden aria-label="Upload a reference photo" accept={storyPhotoTypes.join(",")} disabled={busy}
@@ -334,11 +336,12 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
         </div>
         {isSignedIn && balance && balance.available < storyCreditCost && <p className="studio-error" role="alert">You need {storyCreditCost} credits for a story. Your credits refresh next month.</p>}
         {isSignedIn && jobs.some(active) && <p className="studio-count" role="status">One story is already in progress. You can follow it in My creations.</p>}
-      </form>}
+      </form><PhotoToHero mood={mood} /></div>}
 
       {step === 5 && !isSignedIn && <section className="studio-narrow studio-enter">
         <h2 tabIndex={-1} ref={heading}>{authLoading ? "Opening your story…" : "Sign in to see your story"}</h2>
         <div className="studio-actions">{authLoading ? <span role="status">Loading sign-in…</span> : requestSignIn?.(prepareSignIn, "Sign in")}</div>
+        {format && !authLoading && <Voyage format={format} />}
       </section>}
 
       {step === 5 && isSignedIn && opening && <section className="studio-narrow studio-enter studio-result" aria-live="polite">
@@ -356,7 +359,8 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
         <h2 tabIndex={-1} ref={heading}>{active(result) ? "Your story is taking shape" : result.status === "ready" ? "Your story is ready" : "Your story couldn’t be completed"}</h2>
         {active(result) && <><div className="studio-progress" aria-label="Creating your story" role="progressbar" />
           <p>You can close this page and find your story in My creations when it’s ready.</p>
-          <p className="studio-credits">Credits are reserved for this story. They’re spent when the story is ready and returned if it can’t be completed.</p></>}
+          <p className="studio-credits">Credits are reserved for this story. They’re spent when the story is ready and returned if it can’t be completed.</p>
+          <Voyage format={result.format} mood={result.mood} /></>}
         {(result.status === "failed" || result.status === "unknown") && <p className="studio-credits">Your reserved credits were returned.</p>}
         {result.status === "ready" && preview?.id === result.id && <div className="studio-preview">
           {preview.video ? <video src={preview.url} controls playsInline /> : <StoryViewer id={result.id} getToken={getToken} />}
