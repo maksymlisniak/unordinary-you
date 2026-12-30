@@ -77,7 +77,7 @@ The landing page (`/`) offers story formats and portrait styles. `/story` and `/
 | Question | Starting point |
 | --- | --- |
 | Routes, queue and cron entry points | [src/server/index.ts](./src/server/index.ts) |
-| Story stages and renderer requests | [jobs.ts](./src/server/story/jobs.ts), [pipeline.ts](./src/server/story/pipeline.ts), [app.py](./containers/story-renderer/app.py) |
+| Story stages and renderer requests | [jobs.ts](./src/server/story/jobs.ts), [repository.ts](./src/server/story/repository.ts), [pipeline.ts](./src/server/story/pipeline.ts), [app.py](./containers/story-renderer/app.py) |
 | Generation states and recovery | [service.ts](./src/server/portrait/service.ts), [repository.ts](./src/server/portrait/repository.ts), [retention.ts](./src/server/portrait/retention.ts) |
 | Credit reservations and allowance | [credits/index.ts](./src/server/credits/index.ts), [schema.ts](./src/server/db/schema.ts) |
 | Provider and image preparation | [providers/](./src/server/providers/), [image-processing/](./src/server/image-processing/), [watermark/](./src/server/watermark/) |

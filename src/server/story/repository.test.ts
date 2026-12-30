@@ -133,6 +133,18 @@ describe("story job state", () => {
     });
   }
 
+  it("settles the credits of a job whose ID has capital letters, and not those of the same ID in small letters", async () => {
+    const capital = "ABCDEF01-ABCD-4ABC-8ABC-ABCDEFABCDEF", small = capital.toLowerCase();
+    await addJob(capital, "owner");
+    for (const name of [`story:${capital}`, `story:${capital}:1`, `story:${small}`, `story:${small}:1`]) await reserve(name);
+    expect(await repo.finish(capital, "lease", final)).toBe(true);
+    expect(await job(capital)).toMatchObject({ status: "ready" });
+    expect(await reservations()).toEqual([
+      [`story:${capital}`, "committed", now + 1], [`story:${capital}:1`, "committed", now + 1],
+      [`story:${small}`, "reserved", 0], [`story:${small}:1`, "reserved", 0],
+    ]);
+  });
+
   for (const table of ["credit_reservations", "story_jobs"]) {
     it(`changes neither the job nor its credits when the write to ${table} fails`, async () => {
       await addJob(id, "owner");

@@ -1,5 +1,5 @@
 import { credits } from "../credits";
-import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { inflateSync } from "node:zlib";
 import { Hono } from "hono";
 import { testImagesBinding } from "../../../test/images";
@@ -1222,6 +1222,44 @@ describe("provider answers and worker leases", () => {
     expect(await outcome()).toEqual({ status, posts: 1, reserved: 0, spent: 0 });
   }, 20_000);
 
+  /** Makes D1 itself refuse one kind of write to the story until `restore`. */
+  async function refuseWrite(when: string) {
+    await test.env.DB.prepare(`CREATE TRIGGER test_refuse BEFORE UPDATE ON story_jobs WHEN ${when} BEGIN SELECT RAISE(ABORT, 'test refusal'); END`).run();
+    return { restore: () => test.env.DB.prepare("DROP TRIGGER test_refuse").run() };
+  }
+
+  it("returns the message to the queue when the database fails before the story is claimed", async () => {
+    const deliver = async () => {
+      const ack = mock(), retry = mock();
+      await worker.queue({ messages: [{ body: { id, kind: "story" }, ack, retry }] } as never, test.env as never);
+      return { acked: ack.mock.calls.length, retried: retry.mock.calls.length };
+    };
+    await test.expedite(id);
+    const before = await test.status(id);
+    const refusal = await refuseWrite("NEW.lease_id IS NOT NULL");
+    expect(await deliver()).toEqual({ acked: 0, retried: 1 });
+    expect(errors.mock.calls.map(([entry]) => entry)).toEqual([{ event: "story_queue_retry", jobId: id, errorType: "Error", errorCode: "unexpected_error" }]);
+    expect(await test.status(id)).toEqual(before);
+    expect(posts()).toBe(0);
+    await refusal.restore();
+    expect(await deliver()).toEqual({ acked: 1, retried: 0 });
+    expect(posts()).toBe(1);
+  }, 20_000);
+
+  it("counts a failed attempt and sends nothing when the database fails to mark the submission", async () => {
+    const saved = () => test.env.DB.prepare("SELECT status, attempts, lease_id FROM story_jobs WHERE id=?").bind(id).first();
+    const refusal = await refuseWrite("NEW.status = 'submitting'");
+    await run();
+    expect(errors.mock.calls.map(([entry]) => entry)).toEqual([{
+      event: "story_attempt_failed", jobId: id, format: "comicBook", stage: 0, task: "plan", attempt: 1, final: false, errorType: "Error", errorCode: "unexpected_error",
+    }]);
+    expect(await saved()).toEqual({ status: "pending", attempts: 1, lease_id: null });
+    expect(posts()).toBe(0);
+    await refusal.restore();
+    await run();
+    expect(await outcome()).toEqual({ status: "processing", posts: 1, reserved: 5, spent: 0 });
+  }, 20_000);
+
   it("does not restart a story that was submitted while a repeated request was being handled", async () => {
     // The first request stopped after saving its input.
     await test.env.DB.prepare("UPDATE story_jobs SET status='uploading' WHERE id=?").bind(id).run();
@@ -1469,6 +1507,13 @@ describe("provider answers and worker leases", () => {
       await maintainStories(test.env);
       return sent.map(({ body }) => body as { id: string; kind: string }).toSorted((a, b) => a.id.localeCompare(b.id));
     };
+
+    it("queues a new story once, without a delay", async () => {
+      const { createStory } = await import("./service");
+      const next = fixture("comicBook");
+      expect((await createStory(test.env, "another", next)).status).toBe(202);
+      expect(sent).toEqual([{ body: { id: next.id, kind: "story" }, delaySeconds: 0 }]);
+    });
 
     it("checks a request ten seconds after submitting it and after every check", async () => {
       const inTenSeconds = { status: "processing", dueIn: 10_000, sent: [followUp(10)] };

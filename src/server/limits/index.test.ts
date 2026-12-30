@@ -22,6 +22,21 @@ describe("daily AI limit", () => {
     expect(await limited("20").reserve(today + 1000)).toBe("reserved");
     expect(await limited("0").reserve(today + 1000)).toBe("disabled");
   });
+  it("counts no refused request, so a raised limit allows exactly the difference and a lowered one allows nothing", async () => {
+    const reserve = async (limit: string, times: number) => {
+      const results = [];
+      for (let index = 0; index < times; index++) results.push(await limited(limit).reserve(0));
+      return results;
+    };
+    expect(await reserve("2", 5)).toEqual(["reserved", "reserved", "exhausted", "exhausted", "exhausted"]);
+    expect(await reserve("1", 1)).toEqual(["exhausted"]);
+    expect(await reserve("3", 2)).toEqual(["reserved", "exhausted"]);
+  });
+  it("reports a failed reservation with D1's own error", async () => {
+    await testDb.database.prepare("DROP TABLE fal_daily_usage").run();
+    const error = await limited("20").reserve(0).then(() => undefined, (reason: unknown) => reason);
+    expect((error as Error).message).toStartWith("D1_ERROR: no such table");
+  });
   it("does not touch the database when the limit is zero or malformed", async () => {
     const DB = { prepare() { throw new Error("database used"); } } as unknown as D1Database;
     expect(await limits({ DB, FAL_DAILY_LIMIT: "0" }).reserve(0)).toBe("disabled");
