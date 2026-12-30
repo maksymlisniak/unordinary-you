@@ -147,3 +147,19 @@ describe("ending a portrait", () => {
     }
   });
 });
+
+describe("removing a portrait", () => {
+  const test = useTestDatabase();
+
+  it("removes it only for its owner, and says whether it did", async () => {
+    const repo = portraitRepository(test.database);
+    await test.database.prepare("INSERT INTO portrait_styles (id,slug,name,description,prompt) VALUES (1,'s','n','d','p')").run();
+    for (const name of [id, other]) await repo.insert({ id: name, userId: "owner", idempotencyKey: name, styleId: 1, modelId: "m", status: "completed", inputKey: "k", inputType: "image/jpeg", createdAt: 1, updatedAt: 1 });
+    const left = async () => (await test.database.prepare("SELECT id FROM portrait_generations ORDER BY id").all()).results.map(row => row.id);
+    expect(await repo.removeOwned(id, "stranger")).toBe(false);
+    expect(await left()).toEqual([id, other]);
+    expect(await repo.removeOwned(id, "owner")).toBe(true);
+    expect(await left()).toEqual([other]);
+    expect(await repo.removeOwned(id, "owner")).toBe(false);
+  });
+});

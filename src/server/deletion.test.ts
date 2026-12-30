@@ -90,6 +90,20 @@ describe("deleting creations", () => {
     } finally { await mf.dispose(); }
   });
 
+  it("tells a stranger nothing about a portrait in progress, and leaves the credits of a failed one alone", async () => {
+    const { mf, env, routes, portrait, keysIn, reserve } = await setup();
+    try {
+      await portrait(uuid(1), "owner", "processing"); await portrait(uuid(2), "owner", "failed");
+      await reserve("owner", uuid(2));
+      for (const id of [uuid(1), uuid(2)]) {
+        const response = await routes.request(`/api/generations/${id}`, { method: "DELETE", headers: { "X-Test-User": "stranger" } }, env);
+        expect([id, response.status, await response.json()]).toEqual([id, 404, { error: "not_found" }]);
+      }
+      expect(await credits(env.DB).balance("owner")).toMatchObject({ reserved: 1, spent: 0, available: 9 });
+      expect(await keysIn(env.PORTRAITS)).toHaveLength(6);
+    } finally { await mf.dispose(); }
+  });
+
   it("deletes an owner's story and everything under its prefix", async () => {
     const { mf, env, routes, story, keysIn } = await setup();
     try {
@@ -237,6 +251,13 @@ describe("what a deletion touches", () => {
     expect([await items(), await stored()]).toEqual([[uuid(99)], [uuid(99)]]);
     expect(await ledger()).toEqual(credit.filter(row => row.user_id === "other"));
     expect(test.sent).toHaveLength(1);
+  });
+
+  it("purges items in every state, with their files", async () => {
+    for (const [index, status] of ["uploading", "queued", "submitting", "processing", "completed", "failed", "unknown", "expired"].entries()) await test.portrait(uuid(index), "owner", status);
+    for (const status of ["uploading", "pending", "submitting", "processing", "ready", "failed", "unknown"]) await test.story(status, "owner", status);
+    await handlePurgeMessage(test.env, purge);
+    expect([await items(), await stored()]).toEqual([[], []]);
   });
 
   it("deletes every page of an item's files, and none of an item whose ID starts the same", async () => {
@@ -406,6 +427,49 @@ describe("what a deletion touches", () => {
       await test.env.DB.prepare("DROP TRIGGER test_fail").run();
       await handlePurgeMessage(test.env, purge);
       expect(await ledger()).toEqual(others.ledger);
+    });
+
+    /** Delivers one message to the Worker's queue handler and returns what it did with it. */
+    const deliver = async (env: DeletionEnv, body: PurgeMessage) => {
+      const calls: unknown[] = [];
+      await worker.queue({ messages: [{ body, ack() { calls.push("ack"); }, retry(options: object) { calls.push(options); } }] } as never, env as never);
+      return calls;
+    };
+
+    for (const kind of ["sweep", "follow-up"] as const) it(`reports a ${kind} message that the queue did not accept`, async () => {
+      const refusing = { async send(body: PurgeMessage) { if (Boolean(body.sweep) === (kind === "sweep")) throw new Error("queue unavailable"); } } as unknown as DeletionEnv["GENERATION_QUEUE"];
+      const env = { ...test.env, GENERATION_QUEUE: refusing };
+      const add = async (round: string) => {
+        if (kind === "sweep") await test.story(round, "owner", "processing");
+        else for (let index = 0; index < PURGE_BATCH; index++) await test.story(`${round}-${index}`, "owner");
+      };
+      const spy = spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const body = JSON.stringify({ type: "user.deleted", data: { id: "owner" } });
+        await add("webhook");
+        const response = await app.request("/api/webhooks/clerk", { method: "POST", headers: await signed(body), body }, env);
+        expect([response.status, await response.json()]).toEqual([503, { error: "purge_failed" }]);
+        await add("queue");
+        expect(await deliver(env, purge)).toEqual([{ delaySeconds: 60 }]);
+        expect(spy.mock.calls).toEqual(Array(2).fill([{ event: "account_purge_failed" }]));
+      } finally { spy.mockRestore(); }
+    });
+
+    for (const [kind, operations] of [["portrait", 3], ["story", 2]] as const) it(`returns a ${kind} sweep to the queue when R2 fails, and finishes it on the next delivery`, async () => {
+      const spy = spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const message: PurgeMessage = { ...purge, sweep: { portraits: kind === "portrait" ? ["late"] : [], stories: kind === "story" ? ["late"] : [] } };
+        for (let failing = 0; failing < operations; failing++) { // The bucket's calls come first: list and delete.
+          if (kind === "story") await test.env.STORIES.put("stories/late/cover", png);
+          else for (const key of ["input/late", "output/late/t/original"]) await test.env.PORTRAITS.put(key, png);
+          const run = interrupted(failing, false);
+          expect([failing, await deliver(run.env, message), run.count]).toEqual([failing, [{ delaySeconds: 60 }], failing + 1]);
+          expect(await stored()).toEqual(["late"]);
+          expect(await deliver(test.env, message)).toEqual(["ack"]);
+          expect(await stored()).toEqual([]);
+        }
+        expect(spy.mock.calls).toEqual(Array(operations).fill([{ event: "account_purge_failed" }]));
+      } finally { spy.mockRestore(); }
     });
 
     it("answers the webhook and returns the message to the queue without saying whose account it was", async () => {
