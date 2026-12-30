@@ -14,7 +14,7 @@ async function removePortraitObjects(bucket: R2Bucket | undefined, row: { id: st
   await deletePrefix(bucket, `output/${row.id}/`);
 }
 
-/** Owner-only. In-progress portraits are refused (409) so a lease, fal submission or credit settlement is never cut off midway. */
+/** Owner-only. In-progress portraits are refused (409) so a lease, submission or credit settlement is never cut off midway. */
 export async function remove(env: PortraitDeletionEnv, userId: string, id: string): Promise<"deleted" | "not_found" | "in_progress"> {
   const repo = portraitRepository(env.DB);
   const row = await repo.get(id);
