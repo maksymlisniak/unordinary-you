@@ -1,4 +1,4 @@
-import { deletePortrait } from "../deletion";
+import { remove as deletePortrait } from "./deletion";
 import { Hono } from "hono";
 import { createCreditRoutes } from "../credits/routes";
 import { createPortraitRoutes } from "./routes";

@@ -1,68 +1,20 @@
-import { portraitRepository } from "./portrait/repository";
 import type { D1Database, Queue, R2Bucket } from "@cloudflare/workers-types";
 import { credits } from "./credits";
 import { getDb, withD1Errors } from "./db/db";
-import { portraitInputKey } from "./portrait/storage";
-import { storyRepository } from "./story/repository";
+import * as portrait from "./portrait/deletion";
+import * as story from "./story/deletion";
 
 /**
- * Deleting creations: one item at a time by its owner, or everything after the account is deleted.
+ * Deleting everything after an account is deleted. `portrait/` and `story/` delete their own items, also one at a time by the owner.
  * Credits already committed for a deleted item stay spent (the ledger row is kept); account purge removes the ledger.
  */
 export type DeletionEnv = { DB: D1Database; PORTRAITS?: R2Bucket; STORIES?: R2Bucket; GENERATION_QUEUE?: Queue<PurgeMessage> };
 export type PurgeMessage = { id: string; kind: "purge"; sweep?: { portraits: string[]; stories: string[] } };
-export type DeleteResult = "deleted" | "not_found" | "in_progress";
 
-const PORTRAIT_ACTIVE = ["uploading", "queued", "submitting", "processing"];
-const STORY_DONE = ["ready", "failed", "unknown"];
 /** Items per purge run; more are handled by a queued follow-up so one request stays within Worker limits. */
 export const PURGE_BATCH = 25;
 /** Delay before re-sweeping storage of items that were still processing when the account was purged. */
 const SWEEP_DELAY_SECONDS = 15 * 60;
-
-/** Deletes every object under `prefix`, a page (≤1000 keys) at a time. */
-export async function deletePrefix(bucket: R2Bucket, prefix: string) {
-  let cursor: string | undefined;
-  do {
-    const page = await bucket.list({ prefix, cursor, limit: 1000 });
-    if (page.objects.length) await bucket.delete(page.objects.map(object => object.key));
-    cursor = page.truncated ? page.cursor : undefined;
-  } while (cursor);
-}
-
-async function removePortraitObjects(bucket: R2Bucket | undefined, row: { id: string; inputKey: string; outputKey: string | null; watermarkedKey: string | null }) {
-  if (!bucket) throw new Error("portrait_storage_unavailable");
-  const keys = [row.inputKey, row.outputKey, row.watermarkedKey].filter((key): key is string => Boolean(key));
-  await bucket.delete(keys);
-  await deletePrefix(bucket, `output/${row.id}/`);
-}
-async function removeStoryObjects(bucket: R2Bucket | undefined, id: string) {
-  if (!bucket) throw new Error("story_storage_unavailable");
-  await deletePrefix(bucket, `stories/${id}/`);
-}
-
-/** Owner-only. In-progress portraits are refused (409) so a lease, fal submission or credit settlement is never cut off midway. */
-export async function deletePortrait(env: DeletionEnv, userId: string, id: string): Promise<DeleteResult> {
-  const repo = portraitRepository(env.DB);
-  const row = await withD1Errors(repo.get(id));
-  if (!row || row.userId !== userId) return "not_found";
-  if (PORTRAIT_ACTIVE.includes(row.status)) return "in_progress";
-  await repo.reconcileCredits(id, row.status);
-  await removePortraitObjects(env.PORTRAITS, row);
-  await repo.removeOwned(id, userId);
-  return "deleted";
-}
-
-/** Owner-only. Stories still being made are refused (409) for the same reason as portraits. */
-export async function deleteStory(env: DeletionEnv, userId: string, id: string): Promise<DeleteResult> {
-  const repo = storyRepository(env.DB);
-  const status = await repo.ownedStatus(id, userId);
-  if (status === undefined) return "not_found";
-  if (!STORY_DONE.includes(status)) return "in_progress";
-  await removeStoryObjects(env.STORIES, id);
-  await repo.removeOwned(id, userId);
-  return "deleted";
-}
 
 /**
  * Removes up to PURGE_BATCH of a deleted account's portraits and stories (objects first, then rows), and its credit ledger once
@@ -70,21 +22,10 @@ export async function deleteStory(env: DeletionEnv, userId: string, id: string):
  * case a worker that already held them writes another object. Safe to repeat.
  */
 export async function purgeUserBatch(env: DeletionEnv, userId: string) {
-  const sweep = { portraits: [] as string[], stories: [] as string[] };
-  const portraitRepo = portraitRepository(env.DB), storyRepo = storyRepository(env.DB);
-  const portraits = await portraitRepo.ownedBatch(userId, PURGE_BATCH);
-  for (const row of portraits) {
-    await removePortraitObjects(env.PORTRAITS, row);
-    await portraitRepo.removeOwned(row.id, userId);
-    if (PORTRAIT_ACTIVE.includes(row.status)) sweep.portraits.push(row.id);
-  }
-  const stories = await storyRepo.ownedBatch(userId, PURGE_BATCH);
-  for (const row of stories) {
-    await removeStoryObjects(env.STORIES, row.id);
-    await storyRepo.removeOwned(row.id, userId);
-    if (!STORY_DONE.includes(row.status)) sweep.stories.push(row.id);
-  }
-  const more = portraits.length === PURGE_BATCH || stories.length === PURGE_BATCH;
+  const portraits = await portrait.purgeBatch(env, userId, PURGE_BATCH);
+  const stories = await story.purgeBatch(env, userId, PURGE_BATCH);
+  const sweep = { portraits: portraits.activeIds, stories: stories.activeIds };
+  const more = portraits.count === PURGE_BATCH || stories.count === PURGE_BATCH;
   if (!more) {
     await withD1Errors(getDb(env.DB).batch(credits(env.DB).purgeStatements(userId)));
   }
@@ -103,8 +44,8 @@ export async function purgeUser(env: DeletionEnv, userId: string) {
 /** Queue handler for purge messages: a follow-up batch, or a storage sweep of ids already removed from D1. */
 export async function handlePurgeMessage(env: DeletionEnv, message: PurgeMessage) {
   if (message.sweep) {
-    for (const id of message.sweep.portraits) { if (!env.PORTRAITS) break; await env.PORTRAITS.delete([`input/${id}`, portraitInputKey(id)]); await deletePrefix(env.PORTRAITS, `output/${id}/`); }
-    for (const id of message.sweep.stories) await removeStoryObjects(env.STORIES, id);
+    await portrait.sweep(env, message.sweep.portraits);
+    await story.sweep(env, message.sweep.stories);
     // Rows a racing request may have re-created are removed by a regular batch.
   }
   await purgeUser(env, message.id);

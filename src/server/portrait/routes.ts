@@ -4,7 +4,7 @@ import type { AppEnv } from "../middlewares/auth";
 import { portraitLifecycle, type PortraitEnv } from "./service";
 import { listPortraits } from "./library";
 import { parsePageQuery } from "../pagination";
-import { deletePortrait, type DeletionEnv } from "../deletion";
+import { remove, type PortraitDeletionEnv } from "./deletion";
 
 const MAX_BODY_BYTES = 15 * 1024 * 1024 + 64 * 1024;
 const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -51,7 +51,7 @@ export function createPortraitRoutes() {
     const id = c.req.param("id");
     if (!ID_PATTERN.test(id)) return c.json({ error: "not_found" }, 404);
     try {
-      const result = await deletePortrait(c.env as DeletionEnv, c.get("userId"), id);
+      const result = await remove(c.env as PortraitDeletionEnv, c.get("userId"), id);
       if (result === "not_found") return c.json({ error: "not_found" }, 404);
       if (result === "in_progress") return c.json({ error: "in_progress" }, 409);
       return c.body(null, 204);

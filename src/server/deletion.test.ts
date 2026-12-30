@@ -12,7 +12,9 @@ import worker, { app } from "./index";
 import { createPortraitRoutes } from "./portrait/routes";
 import { storyRoutes } from "./story/routes";
 import { credits } from "./credits";
-import { deletePortrait, deleteStory, handlePurgeMessage, PURGE_BATCH, type DeletionEnv, type PurgeMessage } from "./deletion";
+import { remove as deletePortrait } from "./portrait/deletion";
+import { remove as deleteStory } from "./story/deletion";
+import { handlePurgeMessage, PURGE_BATCH, type DeletionEnv, type PurgeMessage } from "./deletion";
 import { verifySvix } from "./webhooks/clerk";
 import { interceptD1 } from "../../test/intercept-d1";
 
