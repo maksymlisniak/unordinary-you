@@ -36,10 +36,10 @@ export function portraitRepository(database: D1Database) {
   }
   return {
     get(id: string) { return withD1Errors(db.select().from(portraitGenerations).where(eq(portraitGenerations.id, id)).get()); },
-    findByKey(key: string) { return db.select().from(portraitGenerations).where(eq(portraitGenerations.idempotencyKey, key)).get(); },
-    getStyle(id: number) { return db.select().from(portraitStyles).where(eq(portraitStyles.id, id)).get(); },
-    activeStyle(id: number) { return db.select().from(portraitStyles).where(and(eq(portraitStyles.id, id), eq(portraitStyles.isActive, true))).get(); },
-    insert(row: NewGeneration) { return db.insert(portraitGenerations).values(row); },
+    findByKey(key: string) { return withD1Errors(db.select().from(portraitGenerations).where(eq(portraitGenerations.idempotencyKey, key)).get()); },
+    getStyle(id: number) { return withD1Errors(db.select().from(portraitStyles).where(eq(portraitStyles.id, id)).get()); },
+    activeStyle(id: number) { return withD1Errors(db.select().from(portraitStyles).where(and(eq(portraitStyles.id, id), eq(portraitStyles.isActive, true))).get()); },
+    insert(row: NewGeneration) { return withD1Errors(db.insert(portraitGenerations).values(row).run()); },
     /** For the statement that reserves a portrait's credits: it is still being uploaded, by that user. */
     uploadingCondition(id: string, userId: string) {
       return exists(db.select({ id: portraitGenerations.id }).from(portraitGenerations).where(and(
@@ -47,7 +47,7 @@ export function portraitRepository(database: D1Database) {
       )));
     },
     async transition(id: string, from: Generation["status"], changes: TransitionChanges, guard?: Guard) {
-      return (await db.update(portraitGenerations).set(changes).where(matches(id, from, guard)).returning()).length > 0;
+      return (await withD1Errors(db.update(portraitGenerations).set(changes).where(matches(id, from, guard)).returning().all())).length > 0;
     },
     /** Publish the final state and settle its Credits under the same ownership guard. */
     async finish(id: string, from: Generation["status"], changes: FinalChanges, guard?: Guard) {
@@ -64,7 +64,7 @@ export function portraitRepository(database: D1Database) {
         await withD1Errors(settlement(id, status, matches(id, status)).run());
       }
     },
-    listAfter(cursor: string) { return db.select().from(portraitGenerations).where(gt(portraitGenerations.id, cursor)).orderBy(portraitGenerations.id).limit(100); },
+    listAfter(cursor: string) { return withD1Errors(db.select().from(portraitGenerations).where(gt(portraitGenerations.id, cursor)).orderBy(portraitGenerations.id).limit(100).all()); },
     /** The owner's portraits, newest first. One row more than the page holds shows that another page follows. */
     listPage(userId: string, { limit, cursor }: PageQuery) {
       return withD1Errors(db.select({

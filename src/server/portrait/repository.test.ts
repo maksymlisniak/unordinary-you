@@ -158,6 +158,36 @@ describe("reading a portrait", () => {
   });
 });
 
+describe("a failing database", () => {
+  const test = useTestDatabase();
+  const secret = "user_private";
+  const row = { id, userId: secret, idempotencyKey: `${secret}:key`, styleId: 1, modelId: "m", status: "queued", inputKey: secret, inputType: "image/jpeg", createdAt: 1, updatedAt: 1 };
+  const failure = (query: PromiseLike<unknown>) => Promise.resolve(query).then(() => undefined, (reason: unknown) => reason as Error);
+
+  it("is reported by every query with D1's own error, without the values that were sent", async () => {
+    const repo = portraitRepository(test.database);
+    for (const table of ["portrait_generations", "portrait_styles"]) await test.database.prepare(`DROP TABLE ${table}`).run();
+    const queries: [string, () => PromiseLike<unknown>][] = [
+      ["findByKey", () => repo.findByKey(`${secret}:key`)], ["getStyle", () => repo.getStyle(7_654_321)], ["activeStyle", () => repo.activeStyle(7_654_321)],
+      ["insert", () => repo.insert(row)], ["transition", () => repo.transition(id, "queued", { inputKey: secret }, { leaseToken: secret })], ["listAfter", () => repo.listAfter(secret)],
+    ];
+    for (const [name, query] of queries) {
+      const error = await failure(query());
+      expect([name, error?.message]).toEqual([name, expect.stringMatching(/^D1_ERROR: no such table/)]);
+      for (const sent of [secret, "7654321", id]) expect(Bun.inspect(error)).not.toContain(sent);
+    }
+  });
+
+  it("names only the column when a second portrait has the same key", async () => {
+    const repo = portraitRepository(test.database);
+    await test.database.prepare("INSERT INTO portrait_styles (id,slug,name,description,prompt) VALUES (1,'s','n','d','p')").run();
+    await repo.insert(row);
+    const error = await failure(repo.insert({ ...row, id: other }));
+    expect(error?.message).toStartWith("D1_ERROR: UNIQUE constraint failed: portrait_generations.idempotency_key");
+    expect(Bun.inspect(error)).not.toContain(secret);
+  });
+});
+
 describe("removing a portrait", () => {
   const test = useTestDatabase();
 
