@@ -37,15 +37,19 @@ describe("My creations", () => {
       expect(view.queryByText("Back to studio")).toBeNull();
       await view.findByText("Crayon");
       const items = view.getAllByRole("listitem");
-      expect(items.map(item => item.querySelector("strong")?.textContent)).toEqual(["Motion story", "Crayon", "Comic book", "Doodle You"]);
+      expect(items.map(item => item.querySelector(".creation-title")?.textContent)).toEqual(["Motion story story", "Crayon portrait", "Comic book story", "Doodle You"]);
       const comic = items[2]!;
-      expect(comic.querySelector("small")?.textContent).toBe("2 hours ago · In progress");
-      for (const text of ["Stage 3 of 5", "Story", "Bold & playful", "With photo", "A secret door"]) expect(dom.within(comic).getByText(text)).toBeDefined();
-      expect(dom.within(comic).getByRole("link", { name: "Comic book" }).getAttribute("href")).toBe("/story?format=comicBook&step=result&result=comic");
+      const texts = (item: HTMLElement) => [...item.querySelectorAll("p")].map(line => line.textContent);
+      // One line that identifies the story, then the date. The state is said once, in the picture area, and describes the link.
+      expect(texts(comic)).toEqual(["A secret door", "2 hours ago"]);
+      expect(comic.textContent!.match(/In progress/g)).toHaveLength(1);
+      const open = dom.within(comic).getByRole("link", { name: "Comic book story" });
+      expect(open.getAttribute("href")).toBe("/story?format=comicBook&step=result&result=comic");
+      expect(open.getAttribute("aria-describedby")!.split(" ").map(id => document.getElementById(id)?.textContent)).toEqual(["In progress: Stage 3 of 5", "2 hours ago"]);
+      for (const text of ["Bold & playful", "With photo", "Show more"]) expect(dom.within(comic).queryByText(text)).toBeNull();
       const crayon = items[1]!;
-      expect(dom.within(crayon).getByText("Portrait")).toBeDefined();
-      expect(crayon.querySelector("small")?.textContent).toBe("1 hour ago");
-      expect(dom.within(crayon).getByRole("link", { name: "Crayon" }).getAttribute("href")).toBe("/portrait?style=crayon&step=result&result=p-ready");
+      expect(texts(crayon)).toEqual(["1 hour ago"]);
+      expect(dom.within(crayon).getByRole("link", { name: "Crayon portrait" }).getAttribute("href")).toBe("/portrait?style=crayon&step=result&result=p-ready");
       await dom.waitFor(() => expect(crayon.querySelector(".creation-thumb img")?.getAttribute("alt")).toBe("Crayon portrait"));
       await dom.waitFor(() => expect(items[0]!.querySelector(".creation-thumb img")?.getAttribute("alt")).toBe("Frame from motion story"));
       expect(fetchMock.mock.calls.some(([url]) => String(url) === "/api/stories/video/thumbnail")).toBe(true);
@@ -53,13 +57,8 @@ describe("My creations", () => {
       expect(comic.querySelector(".creation-thumb[data-placeholder]")).toBeTruthy();
       expect(dom.within(comic).queryByRole("button", { name: /Delete/ })).toBeNull();
       expect(dom.within(crayon).getByRole("button", { name: "Delete Crayon portrait" })).toBeDefined();
-      const more = dom.within(comic).getByRole("button", { name: "Show more" });
-      expect(more.getAttribute("aria-expanded")).toBe("false");
-      dom.fireEvent.click(more);
-      expect(dom.within(comic).getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");
       expect(items.map(item => item.querySelectorAll("a").length)).toEqual([1, 1, 1, 1]);
       const old = items[3]!;
-      expect(old.querySelector("small")?.textContent).toContain("Expired");
       expect(dom.within(old).getByText("Image expired")).toBeDefined();
       expect(old.querySelector(".creation-thumb[data-placeholder]")).toBeTruthy();
       expect(old.querySelector("img")).toBeNull();
@@ -114,7 +113,7 @@ describe("My creations", () => {
       expect(again.getAttribute("href")).toBe("/portrait?style=crayon&step=photo");
       expect(expired!.querySelectorAll("a")).toHaveLength(1);
       // A failed portrait's page can explain more, so it stays reachable.
-      expect(dom.within(failed!).getByRole("link", { name: "Doodle You" }).getAttribute("href")).toBe("/portrait?style=doodle-you&step=result&result=p-failed");
+      expect(dom.within(failed!).getByRole("link", { name: "Doodle You portrait" }).getAttribute("href")).toBe("/portrait?style=doodle-you&step=result&result=p-failed");
       expect(dom.within(failed!).getByRole("link", { name: "Make again with Doodle You" })).toBeDefined();
       expect(dom.within(failed!).getByText("Couldn’t be completed")).toBeDefined();
       for (const item of [story!, legacy!]) expect(dom.within(item).queryByRole("link", { name: /Make again/ })).toBeNull();
@@ -127,6 +126,16 @@ describe("My creations", () => {
     } finally { fetchMock.mockRestore(); window.sessionStorage.clear(); }
   });
 
+  it("falls back to the start of the summary when a story has no theme", async () => {
+    const fetchMock = mockApi([{ id: "s1", format: "comicBook", status: "failed", createdAt: 2, theme: null, storyPreview: "Three cows form a band." }, { id: "s2", format: "motionStory", status: "failed", createdAt: 1 }], []);
+    try {
+      const view = dom.render(<CreationsWorkspace getToken={getToken} isSignedIn />);
+      const item = (await view.findByText("Three cows form a band.")).closest("li")!;
+      expect(item.querySelector("a")?.getAttribute("href")).toContain("result=s1");
+      expect(view.getAllByRole("listitem")[1]!.querySelectorAll("p")).toHaveLength(1);
+    } finally { fetchMock.mockRestore(); }
+  });
+
   it("says when a preview could not load", async () => {
     const fetchMock = spyOn(globalThis as Fetch, "fetch").mockImplementation(async input => {
       if (String(input) === "/api/stories") return Response.json({ jobs: [] });
@@ -136,7 +145,7 @@ describe("My creations", () => {
     try {
       const view = dom.render(<CreationsWorkspace getToken={getToken} isSignedIn />);
       expect(await view.findByText("Preview unavailable")).toBeDefined();
-      expect(view.getByRole("link", { name: "Crayon" })).toBeDefined();
+      expect(view.getByRole("link", { name: "Crayon portrait" })).toBeDefined();
     } finally { fetchMock.mockRestore(); }
   });
 

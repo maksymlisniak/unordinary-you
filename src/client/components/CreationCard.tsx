@@ -19,10 +19,7 @@ function stateOf(item: Creation): State {
   return storyActive(item.job) ? "processing" : item.job.status === "ready" ? "ready" : "failed";
 }
 
-/** The word beside the date. A ready creation shows its picture instead. */
-const stateLabel: Record<State, string> = { processing: "In progress", ready: "", failed: "Failed", expired: "Expired" };
-
-/** What stands in for the picture. */
+/** What stands in for the picture. It is the card's only mention of the state, so it also describes the link. */
 function placeholderText(item: Creation, state: State) {
   if (state === "failed") return "Couldn’t be completed";
   if (state === "expired") return "Image expired";
@@ -38,7 +35,7 @@ function thumbnail(item: Creation) {
 }
 
 /** A 3:4 tile: a private image fetched with the session token when it comes near the screen, or a placeholder that says why there is none. */
-function Thumb({ item, state, getToken }: { item: Creation; state: State; getToken: GetToken }) {
+function Thumb({ item, state, statusId, getToken }: { item: Creation; state: State; statusId: string; getToken: GetToken }) {
   const { src, alt } = thumbnail(item);
   const [url, setUrl] = useState("");
   const [failed, setFailed] = useState(false);
@@ -74,29 +71,8 @@ function Thumb({ item, state, getToken }: { item: Creation; state: State; getTok
   if (url) return <div ref={tile} className="creation-thumb"><img src={url} alt={alt} decoding="async" /></div>;
   if (src && !failed) return <div ref={tile} className="creation-thumb" data-placeholder="loading" />;
   const Icon = state === "processing" ? Clock : state === "failed" ? CircleAlert : ImageOff;
-  return <div ref={tile} className="creation-thumb" data-placeholder={state}><Icon size={22} aria-hidden="true" /><span>{placeholderText(item, state)}</span></div>;
-}
-
-/** The theme and the summary saved at creation, clamped. The button appears only when the clamp hides something. */
-function StoryDetails({ job }: { job: StoryJob }) {
-  const [expanded, setExpanded] = useState(false);
-  const [clipped, setClipped] = useState((job.storyPreview?.length ?? 0) > 140);
-  const text = useRef<HTMLDivElement>(null);
-  const id = useId();
-  useEffect(() => {
-    if (expanded || !text.current) return;
-    const observer = new ResizeObserver(() => setClipped([...text.current?.children ?? []].some(line => line.scrollHeight > line.clientHeight + 1)));
-    observer.observe(text.current);
-    return () => observer.disconnect();
-  }, [expanded, job.theme, job.storyPreview]);
-  if (!job.theme && !job.storyPreview) return null;
-  return <div className="creation-details">
-    <div ref={text} id={id} data-expanded={expanded}>
-      {job.theme && <p className="creation-theme">{job.theme}</p>}
-      {job.storyPreview && <p>{job.storyPreview}</p>}
-    </div>
-    {(clipped || expanded) && <button type="button" className="studio-link" aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(value => !value)}>{expanded ? "Show less" : "Show more"}</button>}
-  </div>;
+  return <div ref={tile} className="creation-thumb" data-placeholder={state}><Icon size={18} strokeWidth={1.5} aria-hidden="true" />
+    <span id={statusId}>{state === "processing" && <span className="sr-only">In progress: </span>}{placeholderText(item, state)}</span></div>;
 }
 
 /** Inline confirm: Delete → “Delete this story?” Delete / Cancel. Focus moves into the confirm and back on cancel. */
@@ -109,7 +85,7 @@ function DeleteAction({ kind, name, describedBy, onDelete }: { kind: Creation["k
     if (confirming) { opened.current = true; confirm.current?.focus(); }
     else if (opened.current) start.current?.focus();
   }, [confirming]);
-  if (!confirming) return <button ref={start} type="button" className="creation-delete" aria-label={kind === "story" ? `Delete ${name}` : `Delete ${name} portrait`} aria-describedby={describedBy} title="Delete" onClick={() => setConfirming(true)}><Trash2 size={17} aria-hidden="true" /></button>;
+  if (!confirming) return <button ref={start} type="button" className="creation-delete" aria-label={kind === "story" ? `Delete ${name}` : `Delete ${name} portrait`} aria-describedby={describedBy} title="Delete" onClick={() => setConfirming(true)}><Trash2 size={16} strokeWidth={1.5} aria-hidden="true" /></button>;
   return <div className="creation-confirm" role="group" aria-label={`Delete this ${kind}?`}>
     <p>Delete this {kind}?</p>
     <button ref={confirm} type="button" onClick={onDelete}>Delete</button>
@@ -118,34 +94,32 @@ function DeleteAction({ kind, name, describedBy, onDelete }: { kind: Creation["k
 }
 
 /**
- * One creation in the gallery. The title is the card's link to its result or status page, and its hit area covers the picture.
+ * One creation in the gallery: picture, title, and a quiet line or two. The title is the card's link to its result or status page, and its hit area covers the picture.
  * An expired portrait has nothing to open, so its only link is “Make again”: the portrait flow at the photo step, with nothing started or paid for.
  */
 export function CreationCard({ item, now, getToken, onDelete, onMakeAgain, error }: {
   item: Creation; now: number; getToken: GetToken; onDelete: () => void; onMakeAgain: () => void; error?: string;
 }) {
-  const metaId = useId();
+  const statusId = useId();
+  const dateId = useId();
   const { kind, job } = item;
   const state = stateOf(item);
-  const story = item.kind === "story" ? item.job : undefined;
-  const mood = story?.mood && (storyFormats[story.format].moods as Record<string, string>)[story.mood];
+  // Older stories have neither a theme nor a summary.
+  const about = item.kind === "story" && (item.job.theme || item.job.storyPreview);
   const selection = item.kind === "story" ? item.job.format : item.job.style.slug;
   const name = item.kind === "story" ? storyFormats[item.job.format].label : item.job.style.name;
   // Only catalogue styles can be made; the flow sends any other style back to the landing page.
   const again = item.kind === "portrait" && (state === "failed" || state === "expired") && portraitStyleBySlug(selection);
   return <>
-    <Thumb item={item} state={state} getToken={getToken} />
-    <span className="creation-kind">{kind === "story" ? "Story" : "Portrait"}</span>
+    <Thumb item={item} state={state} statusId={statusId} getToken={getToken} />
     <strong className="creation-title">{state === "expired" ? name
-      : <a href={flowHref(kind, { selection, step: "result", result: job.id })} aria-describedby={metaId}>{name}</a>}</strong>
-    <small id={metaId} className="creation-meta">
-      {job.createdAt !== undefined && <time dateTime={new Date(job.createdAt).toISOString()} title={fullDate(job.createdAt)}>{relativeTime(job.createdAt, now)}</time>}
-      {stateLabel[state] && <>{job.createdAt !== undefined && " · "}<span data-state={state}>{stateLabel[state]}</span></>}
-    </small>
-    {state !== "processing" && <DeleteAction kind={kind} name={name} describedBy={metaId} onDelete={onDelete} />}
-    {(mood || story?.hasPhoto) && <p className="creation-tags">{mood && <span>{mood}</span>}{story?.hasPhoto && <span className="creation-tag">With photo</span>}</p>}
-    {story && <StoryDetails job={story} />}
-    {again && <a className="creation-again" href={flowHref("portrait", { selection, step: "photo" })} onClick={onMakeAgain}>Make again<span className="sr-only"> with {name}</span></a>}
+      : <a href={flowHref(kind, { selection, step: "result", result: job.id })} aria-describedby={`${statusId} ${dateId}`}>{name}<span className="sr-only"> {kind}</span></a>}</strong>
+    {state !== "processing" && <DeleteAction kind={kind} name={name} describedBy={dateId} onDelete={onDelete} />}
+    {about && <p className="creation-about">{about}</p>}
+    <p className="creation-meta">
+      {job.createdAt !== undefined && <time id={dateId} dateTime={new Date(job.createdAt).toISOString()} title={fullDate(job.createdAt)}>{relativeTime(job.createdAt, now)}</time>}
+      {again && <a className="creation-again" href={flowHref("portrait", { selection, step: "photo" })} onClick={onMakeAgain}>Make again<span className="sr-only"> with {name}</span></a>}
+    </p>
     {error && <p role="alert" className="studio-error creation-error">{error}</p>}
   </>;
 }
