@@ -1,8 +1,9 @@
-import { and, eq, exists, gt, isNull, lt, or } from "drizzle-orm";
+import { and, desc, eq, exists, gt, isNull, lt, or } from "drizzle-orm";
 import type { D1Database } from "@cloudflare/workers-types";
 import { credits } from "../credits";
 import { getDb, withD1Errors } from "../db/db";
 import { portraitGenerations, portraitStyles } from "../db/schema";
+import type { PageQuery } from "../pagination";
 
 type Generation = typeof portraitGenerations.$inferSelect;
 type NewGeneration = typeof portraitGenerations.$inferInsert;
@@ -64,6 +65,33 @@ export function portraitRepository(database: D1Database) {
       }
     },
     listAfter(cursor: string) { return db.select().from(portraitGenerations).where(gt(portraitGenerations.id, cursor)).orderBy(portraitGenerations.id).limit(100); },
+    /** The owner's portraits, newest first. One row more than the page holds shows that another page follows. */
+    listPage(userId: string, { limit, cursor }: PageQuery) {
+      return withD1Errors(db.select({
+        id: portraitGenerations.id, status: portraitGenerations.status, createdAt: portraitGenerations.createdAt,
+        watermarkedKey: portraitGenerations.watermarkedKey,
+        slug: portraitStyles.slug, name: portraitStyles.name,
+      }).from(portraitGenerations)
+        .innerJoin(portraitStyles, eq(portraitStyles.id, portraitGenerations.styleId))
+        .where(and(eq(portraitGenerations.userId, userId), cursor && or(
+          lt(portraitGenerations.createdAt, cursor.createdAt),
+          and(eq(portraitGenerations.createdAt, cursor.createdAt), lt(portraitGenerations.id, cursor.id)),
+        )))
+        .orderBy(desc(portraitGenerations.createdAt), desc(portraitGenerations.id)).limit(limit + 1).all());
+    },
+    /** Up to `limit` of the user's portraits, in any state, with what a purge needs. */
+    ownedBatch(userId: string, limit: number) {
+      return withD1Errors(db.select({
+        id: portraitGenerations.id, status: portraitGenerations.status, inputKey: portraitGenerations.inputKey,
+        outputKey: portraitGenerations.outputKey, watermarkedKey: portraitGenerations.watermarkedKey,
+      }).from(portraitGenerations).where(eq(portraitGenerations.userId, userId)).limit(limit).all());
+    },
+    /** Delete its files first: without the row nothing names them. */
+    async removeOwned(id: string, userId: string) {
+      const { meta } = await withD1Errors(db.delete(portraitGenerations)
+        .where(and(eq(portraitGenerations.id, id), eq(portraitGenerations.userId, userId))).run());
+      return meta.changes > 0;
+    },
   };
 }
 

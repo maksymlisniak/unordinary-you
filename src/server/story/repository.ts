@@ -116,5 +116,20 @@ export function storyRepository(database: D1Database) {
       ]));
       return meta.changes > 0;
     },
+    async ownedStatus(id: string, userId: string) {
+      const job = await withD1Errors(db.select({ status: storyJobs.status }).from(storyJobs)
+        .where(and(eq(storyJobs.id, id), eq(storyJobs.userId, userId))).get());
+      return job?.status;
+    },
+    /** Up to `limit` of the user's stories, in any state, with what a purge needs. */
+    ownedBatch(userId: string, limit: number) {
+      return withD1Errors(db.select({ id: storyJobs.id, status: storyJobs.status }).from(storyJobs)
+        .where(eq(storyJobs.userId, userId)).limit(limit).all());
+    },
+    /** Delete its files first: without the row nothing leads to them. */
+    async removeOwned(id: string, userId: string) {
+      const { meta } = await withD1Errors(db.delete(storyJobs).where(and(eq(storyJobs.id, id), eq(storyJobs.userId, userId))).run());
+      return meta.changes > 0;
+    },
   };
 }

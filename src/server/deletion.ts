@@ -1,6 +1,9 @@
 import { portraitRepository } from "./portrait/repository";
 import type { D1Database, Queue, R2Bucket } from "@cloudflare/workers-types";
+import { credits } from "./credits";
+import { getDb, withD1Errors } from "./db/db";
 import { portraitInputKey } from "./portrait/storage";
+import { storyRepository } from "./story/repository";
 
 /**
  * Deleting creations: one item at a time by its owner, or everything after the account is deleted.
@@ -38,27 +41,26 @@ async function removeStoryObjects(bucket: R2Bucket | undefined, id: string) {
   await deletePrefix(bucket, `stories/${id}/`);
 }
 
-type PortraitRow = { id: string; userId: string; status: string; inputKey: string; outputKey: string | null; watermarkedKey: string | null };
-const portraitColumns = "id, user_id AS userId, status, input_key AS inputKey, output_key AS outputKey, watermarked_key AS watermarkedKey";
-
 /** Owner-only. In-progress portraits are refused (409) so a lease, fal submission or credit settlement is never cut off midway. */
 export async function deletePortrait(env: DeletionEnv, userId: string, id: string): Promise<DeleteResult> {
-  const row = await env.DB.prepare(`SELECT ${portraitColumns} FROM portrait_generations WHERE id = ?`).bind(id).first<PortraitRow>();
+  const repo = portraitRepository(env.DB);
+  const row = await withD1Errors(repo.get(id));
   if (!row || row.userId !== userId) return "not_found";
   if (PORTRAIT_ACTIVE.includes(row.status)) return "in_progress";
-  await portraitRepository(env.DB).reconcileCredits(id, row.status);
+  await repo.reconcileCredits(id, row.status);
   await removePortraitObjects(env.PORTRAITS, row);
-  await env.DB.prepare("DELETE FROM portrait_generations WHERE id = ? AND user_id = ?").bind(id, userId).run();
+  await repo.removeOwned(id, userId);
   return "deleted";
 }
 
 /** Owner-only. Stories still being made are refused (409) for the same reason as portraits. */
 export async function deleteStory(env: DeletionEnv, userId: string, id: string): Promise<DeleteResult> {
-  const row = await env.DB.prepare("SELECT status FROM story_jobs WHERE id = ? AND user_id = ?").bind(id, userId).first<{ status: string }>();
-  if (!row) return "not_found";
-  if (!STORY_DONE.includes(row.status)) return "in_progress";
+  const repo = storyRepository(env.DB);
+  const status = await repo.ownedStatus(id, userId);
+  if (status === undefined) return "not_found";
+  if (!STORY_DONE.includes(status)) return "in_progress";
   await removeStoryObjects(env.STORIES, id);
-  await env.DB.prepare("DELETE FROM story_jobs WHERE id = ? AND user_id = ?").bind(id, userId).run();
+  await repo.removeOwned(id, userId);
   return "deleted";
 }
 
@@ -69,24 +71,22 @@ export async function deleteStory(env: DeletionEnv, userId: string, id: string):
  */
 export async function purgeUserBatch(env: DeletionEnv, userId: string) {
   const sweep = { portraits: [] as string[], stories: [] as string[] };
-  const portraits = (await env.DB.prepare(`SELECT ${portraitColumns} FROM portrait_generations WHERE user_id = ? LIMIT ?`).bind(userId, PURGE_BATCH).all<PortraitRow>()).results;
+  const portraitRepo = portraitRepository(env.DB), storyRepo = storyRepository(env.DB);
+  const portraits = await portraitRepo.ownedBatch(userId, PURGE_BATCH);
   for (const row of portraits) {
     await removePortraitObjects(env.PORTRAITS, row);
-    await env.DB.prepare("DELETE FROM portrait_generations WHERE id = ? AND user_id = ?").bind(row.id, userId).run();
+    await portraitRepo.removeOwned(row.id, userId);
     if (PORTRAIT_ACTIVE.includes(row.status)) sweep.portraits.push(row.id);
   }
-  const stories = (await env.DB.prepare("SELECT id, status FROM story_jobs WHERE user_id = ? LIMIT ?").bind(userId, PURGE_BATCH).all<{ id: string; status: string }>()).results;
+  const stories = await storyRepo.ownedBatch(userId, PURGE_BATCH);
   for (const row of stories) {
     await removeStoryObjects(env.STORIES, row.id);
-    await env.DB.prepare("DELETE FROM story_jobs WHERE id = ? AND user_id = ?").bind(row.id, userId).run();
+    await storyRepo.removeOwned(row.id, userId);
     if (!STORY_DONE.includes(row.status)) sweep.stories.push(row.id);
   }
   const more = portraits.length === PURGE_BATCH || stories.length === PURGE_BATCH;
   if (!more) {
-    await env.DB.batch([
-      env.DB.prepare("DELETE FROM credit_reservations WHERE user_id = ?").bind(userId),
-      env.DB.prepare("DELETE FROM credit_periods WHERE user_id = ?").bind(userId),
-    ]);
+    await withD1Errors(getDb(env.DB).batch(credits(env.DB).purgeStatements(userId)));
   }
   return { more, sweep };
 }
