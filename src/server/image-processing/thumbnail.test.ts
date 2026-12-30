@@ -3,6 +3,7 @@ import type { ImagesBinding } from "@cloudflare/workers-types";
 import { useTestDatabase } from "../../../test/database";
 import { storyKey, type StoryBindings } from "../story/jobs";
 import { getStoryThumbnail } from "../story/pages";
+import { resizeToWebp } from "./thumbnail";
 
 const webp = new Uint8Array([0x52, 0x49, 0x46, 0x46, 7]);
 
@@ -24,6 +25,24 @@ const failures = {
   "Images answers with an error": { steps: { output: async () => ({ response: () => new Response("error", { status: 500 }) }) }, log: { errorCode: "thumbnail_transform_failed" } },
   "the result is empty": { steps: { output: async () => ({ response: () => new Response(new Uint8Array()) }) }, log: { errorCode: "thumbnail_transform_failed" } },
 };
+
+describe("resizeToWebp", () => {
+  const original = new Uint8Array([1, 2, 3]), size = { width: 100, quality: 55 };
+
+  it("asks for the given width and quality and returns the WebP bytes", async () => {
+    const { images, calls } = fakeImages();
+    expect(await resizeToWebp(images, original, size)).toEqual(webp);
+    expect(await calls()).toEqual([original, { width: 100, fit: "scale-down" }, { format: "image/webp", quality: 55 }]);
+  });
+
+  it("returns nothing for an error answer or an empty result, and passes an exception on", async () => {
+    const resize = (name: keyof typeof failures) => resizeToWebp(fakeImages(failures[name].steps).images, original, size);
+    expect(await resize("Images answers with an error")).toBeUndefined();
+    expect(await resize("the result is empty")).toBeUndefined();
+    await expect(resize("the transform throws")).rejects.toThrow(TypeError);
+    await expect(resize("the output rejects")).rejects.toThrow(TypeError);
+  });
+});
 
 describe("story thumbnails", () => {
   const test = useTestDatabase();
