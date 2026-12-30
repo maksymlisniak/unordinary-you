@@ -138,4 +138,12 @@ describe("ending a portrait", () => {
     expect(await repo.finish(id, "processing", { status: "completed", updatedAt: now })).toBe(true);
     expect(await reservations()).toEqual([[id, "committed", 3]]);
   });
+
+  it("reports a failed settlement with D1's own error, without the values that were sent", async () => {
+    await run("DROP TABLE credit_reservations");
+    for (const write of [() => repo.finish(id, "processing", { status: "failed", updatedAt: now }), () => repo.reconcileCredits(id, "failed")]) {
+      const error = await write().then(() => undefined, (reason: unknown) => reason);
+      expect((error as Error).message).toStartWith("D1_ERROR: no such table");
+    }
+  });
 });

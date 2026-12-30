@@ -185,6 +185,7 @@ describe("story job state", () => {
     await run("DROP TABLE story_jobs");
     const change = { ...final, status: "pending" } as const;
     for (const write of [
+      () => repo.hasConflict(id, "user_private"),
       () => repo.claim(id, "private-lease", now), () => repo.queueUploaded(id, "user_private", now), () => repo.markSubmitting(id, "private-lease", "plan", now),
       () => repo.markProcessing(id, "private-lease"), () => repo.transition(id, "private-lease", change), () => repo.finish(id, "private-lease", final),
     ]) {

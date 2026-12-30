@@ -263,8 +263,7 @@ describe("story pipeline", () => {
       const { id } = input;
       expect((await post(input)).status).toBe(202);
       await env.DB.prepare("DELETE FROM credit_reservations WHERE generation_id=?").bind(`story:${id}`).run();
-      await credits(env.DB).reserve("owner", `story:${id}:1`);
-      await credits(env.DB).reserve("owner", `story:${id}:2`);
+      for (const unit of [1, 2]) await credits(env.DB).reserve({ userId: "owner", reservationId: `story:${id}:${unit}`, amount: 1, timestamp: Date.now() });
       env.COMIC_BOOK_CREDITS = "7";
       await env.STORIES.put(storyKey(id, "export"), "finished");
       await env.DB.prepare("UPDATE story_jobs SET stage=?,attempts=4,due_at=0 WHERE id=?").bind(stages.comicBook.length - 1, id).run();

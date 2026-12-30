@@ -10,7 +10,7 @@ import { prepareReferenceImage } from "../image-processing/reference";
 import { createProviders } from "../providers";
 import { requiredModels, stages, type StoryInput } from "./pipeline";
 import { DEFAULT_PAGE_SIZE, toPage, type PageQuery } from "../pagination";
-import { storyRepository } from "./repository";
+import { storyRepository, storyReservationId } from "./repository";
 
 type StoryRequest = { story?: unknown; format?: unknown; mood?: unknown; id?: unknown; theme?: unknown; photo?: unknown } | null;
 
@@ -41,10 +41,9 @@ export async function createStory(env: StoryBindings, user: string, input: Story
   }
   const { id, mood } = input;
   const findRequest = () => storyRepository(env.DB).findRequest(id, user);
-  const findConflict = () => env.DB.prepare(`SELECT id FROM story_jobs WHERE id=? OR
-    (user_id=? AND status IN ('uploading','pending','submitting','processing'))
-    UNION ALL SELECT generation_id FROM credit_reservations WHERE generation_id=? LIMIT 1`)
-    .bind(id, user, `story:${id}`).first();
+  const reservationId = storyReservationId(id);
+  // Also a reservation without a story: its story was deleted, and an ID is charged only once.
+  const findConflict = async () => await storyRepository(env.DB).hasConflict(id, user) || await credits(env.DB).hasReservation(reservationId);
   let existing = await findRequest();
   if (!existing && await findConflict()) {
     // Another attempt at this request can create the row between the two reads.
@@ -96,14 +95,16 @@ export async function createStory(env: StoryBindings, user: string, input: Story
   }
   if (!existing) {
     const timestamp = Date.now();
-    const created = await credits(env.DB, env.MONTHLY_CREDITS).reserveForStory(
-      user, id, timestamp, generationCostsFromEnv(env)[format],
-      reservationId => storyRepository(env.DB).insertStatement({
+    const repo = storyRepository(env.DB);
+    const created = await credits(env.DB, env.MONTHLY_CREDITS).reserveWith({
+      userId: user, reservationId, amount: generationCostsFromEnv(env)[format], timestamp,
+      guard: repo.noConflictCondition(id, user),
+      statement: repo.insertStatement({
         id, userId: user, format, mood, status: "uploading", stage: 0, attempts: 0, providerId: null, leaseId: null,
         dueAt: timestamp + 180_000, createdAt: timestamp, theme: snapshot.theme ?? null,
         storyPreview: storyPreview(story), hasPhoto: Boolean(snapshot.photo),
       }, reservationId),
-    );
+    });
     if (!created) {
       const match = await findRequest();
       if (match?.format === format && match.mood === input.mood) {

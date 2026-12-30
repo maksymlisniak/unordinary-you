@@ -217,7 +217,7 @@ describe("generation integration", () => {
     try {
       const anonymous = await app.request("/api/credits", {}, { CLERK_SECRET_KEY: "test", CLERK_PUBLISHABLE_KEY: "test" });
       expect(anonymous.status).toBe(401);
-      await credits(env.DB).reserve("alice", "one");
+      await credits(env.DB).reserve({ userId: "alice", reservationId: "one", amount: 1, timestamp: Date.now() });
       const routes = new Hono<AppEnv>();
       routes.use("*", async (c, next) => { c.set("userId", c.req.header("X-Test-User") ?? "alice"); await next(); });
       routes.route("/api/credits", createCreditRoutes());
@@ -366,7 +366,9 @@ describe("generation integration", () => {
       });
       await portraitLifecycle(env).maintain();
       expect(await deletePortrait(env, "user", id)).toBe("deleted");
-      expect(await credits(env.DB).reserveForPortrait("user", id, started, 1)).toBe("insufficient");
+      expect(await credits(env.DB).reserve({
+        userId: "user", reservationId: id, amount: 1, timestamp: started, guard: portraitRepository(env.DB).uploadingCondition(id, "user"),
+      })).toBe("insufficient");
       expect(await credits(env.DB).balance("user")).toMatchObject({ reserved: 0, spent: 0 });
     } finally { await mf.dispose(); }
   });

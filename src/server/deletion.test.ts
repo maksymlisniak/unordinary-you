@@ -1,4 +1,5 @@
 import { portraitInputKey } from "./portrait/storage";
+import { portraitRepository } from "./portrait/repository";
 import { describe, expect, it } from "bun:test";
 import { Hono } from "hono";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
@@ -57,19 +58,20 @@ async function setup() {
     for (const name of ["input", "plan", "cover", "cover-request", "export"]) await STORIES.put(`stories/${id}/${name}`, png);
   };
   const keysIn = async (bucket: R2Bucket, prefix = "") => (await bucket.list({ prefix })).objects.map(object => object.key);
-  return { mf, env, routes, sent, portrait, story, keysIn };
+  const reserve = (userId: string, reservationId: string) => credits(env.DB).reserve({ userId, reservationId, amount: 1, timestamp: Date.now() });
+  return { mf, env, routes, sent, portrait, story, keysIn, reserve };
 }
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
 describe("deleting creations", () => {
   it("deletes an owner's portrait and all its objects, idempotently, and refuses others and in-progress work", async () => {
-    const { mf, env, routes, portrait, keysIn } = await setup();
+    const { mf, env, routes, portrait, keysIn, reserve } = await setup();
     try {
       await portrait(uuid(1), "owner");
       await portrait(uuid(2), "owner", "processing");
       await portrait(uuid(3), "stranger");
-      await credits(env.DB).reserve("owner", uuid(1)); await credits(env.DB).commit(uuid(1));
+      await reserve("owner", uuid(1)); await portraitRepository(env.DB).reconcileCredits(uuid(1), "completed");
       const del = (id: string, user = "owner") => routes.request(`/api/generations/${id}`, { method: "DELETE", headers: { "X-Test-User": user } }, env);
       expect((await del(uuid(1), "stranger")).status).toBe(404);
       expect(await keysIn(env.PORTRAITS, `output/${uuid(1)}/`)).toHaveLength(2);
@@ -200,11 +202,11 @@ describe("Clerk account deletion webhook", () => {
   });
 
   it("purges the deleted user's portraits, stories and credits, leaves others, and is idempotent", async () => {
-    const { mf, env, sent, portrait, story, keysIn } = await setup();
+    const { mf, env, sent, portrait, story, keysIn, reserve } = await setup();
     try {
       await portrait(uuid(1), "owner"); await portrait(uuid(2), "owner", "processing"); await portrait(uuid(3), "other");
       await story("s1", "owner"); await story("s2", "other");
-      await credits(env.DB).reserve("owner", uuid(1)); await credits(env.DB).reserve("other", uuid(3));
+      await reserve("owner", uuid(1)); await reserve("other", uuid(3));
       const body = JSON.stringify({ type: "user.deleted", data: { id: "owner" } });
       const response = await app.request("/api/webhooks/clerk", { method: "POST", headers: await signed(body), body }, env);
       expect(response.status).toBe(200);

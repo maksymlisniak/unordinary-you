@@ -44,7 +44,9 @@ async function createGeneration(env: PortraitEnv, input: { userId: string; idemp
     throw error;
   }
   try {
-    if (await credits(env.DB, env.MONTHLY_CREDITS).reserveForPortrait(input.userId, id, timestamp, portraitCost) === "insufficient") {
+    if (await credits(env.DB, env.MONTHLY_CREDITS).reserve({
+      userId: input.userId, reservationId: id, amount: portraitCost, timestamp, guard: repo.uploadingCondition(id, input.userId),
+    }) === "insufficient") {
       await repo.finish(id, "uploading", { status: "failed", errorCode: "insufficient_credits", updatedAt: now() });
       throw new Error("insufficient_credits");
     }

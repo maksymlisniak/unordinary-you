@@ -1,8 +1,9 @@
-import { and, asc, desc, eq, exists, getTableColumns, gt, lt, lte, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gt, inArray, lt, lte, notExists, notInArray, or, sql } from "drizzle-orm";
 import type { D1Database } from "@cloudflare/workers-types";
 import type { StoryFormat } from "../../shared/story";
+import { credits } from "../credits";
 import { getDb, withD1Errors } from "../db/db";
-import { creditReservations, storyJobs } from "../db/schema";
+import { storyJobs } from "../db/schema";
 import type { PageQuery } from "../pagination";
 
 /** What a worker leaves behind when it gives up its lease. */
@@ -10,10 +11,16 @@ type Change = { advance: boolean; dueAt: number; providerId: string | null; atte
 export type StepStatus = "pending" | "processing";
 export type FinalStatus = "ready" | "failed" | "unknown";
 const finalStatuses: FinalStatus[] = ["ready", "failed", "unknown"];
+const activeStatuses = ["uploading", "pending", "submitting", "processing"];
+export const storyReservationId = (id: string) => `story:${id}`;
 
 /** Every change of a leased job names its lease, so a worker that lost it changes nothing. Changes return whether they happened. */
 export function storyRepository(database: D1Database) {
   const db = getDb(database);
+  const ledger = credits(database);
+  /** The ID is taken, or the user already has a story in the making. */
+  const conflicting = (id: string, userId: string) =>
+    or(eq(storyJobs.id, id), and(eq(storyJobs.userId, userId), inArray(storyJobs.status, activeStatuses)));
   const leased = (id: string, lease: string) => and(eq(storyJobs.id, id), eq(storyJobs.leaseId, lease));
   const move = (id: string, lease: string, status: StepStatus | FinalStatus, { advance, dueAt, providerId, attempts }: Change) =>
     // The stage counts up in the database, never from a value read earlier.
@@ -24,6 +31,13 @@ export function storyRepository(database: D1Database) {
       return withD1Errors(db.select({ id: storyJobs.id, status: storyJobs.status, format: storyJobs.format, mood: storyJobs.mood })
         .from(storyJobs).where(and(eq(storyJobs.id, id), eq(storyJobs.userId, userId))).get());
     },
+    async hasConflict(id: string, userId: string) {
+      return Boolean(await withD1Errors(db.select({ id: storyJobs.id }).from(storyJobs).where(conflicting(id, userId)).limit(1).get()));
+    },
+    /** The same check for the statement that reserves a new story's credits. */
+    noConflictCondition(id: string, userId: string) {
+      return notExists(db.select({ id: storyJobs.id }).from(storyJobs).where(conflicting(id, userId)));
+    },
     /**
      * Built, not run: it belongs right after the reservation in one batch. It inserts only when the statement before it
      * changed one row and the owner's reservation is there.
@@ -31,10 +45,7 @@ export function storyRepository(database: D1Database) {
     insertStatement(row: typeof storyJobs.$inferSelect, reservationId: string) {
       // Drizzle inserts into every column in the order of the schema, so the values are listed in that order too.
       const values = Object.entries(getTableColumns(storyJobs)).map(([name, column]) => sql.param(row[name as keyof typeof row], column));
-      const reserved = exists(db.select({ id: creditReservations.generationId }).from(creditReservations).where(and(
-        eq(creditReservations.generationId, reservationId), eq(creditReservations.userId, row.userId), eq(creditReservations.status, "reserved"),
-      )));
-      return db.insert(storyJobs).select(sql`select ${sql.join(values, sql`, `)} where changes() = 1 and ${reserved}`);
+      return db.insert(storyJobs).select(sql`select ${sql.join(values, sql`, `)} where changes() = 1 and ${ledger.reservedCondition(reservationId, row.userId)}`);
     },
     /** The owner's stories, newest first. One row more than the page holds shows that another page follows. */
     async listPage(userId: string, { limit, cursor }: PageQuery) {
@@ -94,13 +105,13 @@ export function storyRepository(database: D1Database) {
     /** Ends the job and settles its credits together. Credits go first: ending the job clears the lease that both check. */
     async finish(id: string, lease: string, { status, settledAt, ...change }: Change & { status: FinalStatus; settledAt: number }) {
       const [, { meta }] = await withD1Errors(db.batch([
-        db.update(creditReservations).set({ status: status === "ready" ? "committed" : "released", updatedAt: settledAt })
-          .where(and(
-            eq(creditReservations.status, "reserved"),
-            // The glob includes unit reservations created before weighted pricing.
-            or(eq(creditReservations.generationId, `story:${id}`), sql`${creditReservations.generationId} glob ${`story:${id}:[0-9]*`}`),
-            eq(creditReservations.userId, db.select({ userId: storyJobs.userId }).from(storyJobs).where(leased(id, lease))),
-          )),
+        ledger.settlement({
+          reservationId: storyReservationId(id),
+          legacyPattern: `${storyReservationId(id)}:[0-9]*`,
+          outcome: status === "ready" ? "committed" : "released",
+          timestamp: settledAt,
+          owner: db.select({ userId: storyJobs.userId }).from(storyJobs).where(leased(id, lease)),
+        }),
         move(id, lease, status, change),
       ]));
       return meta.changes > 0;
