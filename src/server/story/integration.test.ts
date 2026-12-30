@@ -1730,6 +1730,29 @@ describe("reserving credits for a story", () => {
     expect(await charged()).toEqual([0, 0]);
   });
 
+  it("refuses before it reserves when the user has an active story, or the ID has a story or a reservation of anyone", async () => {
+    const input = fixture("comicBook");
+    let reserving = 0;
+    const DB = beforeReserving(async () => { reserving++; });
+    const active = ["uploading", "pending", "submitting", "processing"].map(status => [`active: ${status}`, () => addJob(crypto.randomUUID(), "user_private", status)] as const);
+    const taken = ["ready", "failed", "unknown"].map(status => [`ID taken: ${status}`, () => addJob(input.id, "other", status)] as const);
+    const reserved = ["reserved", "committed", "released"].flatMap(status => ["user_private", "other"].map(user =>
+      [`reservation: ${status}, ${user}`, () => addReservation(`story:${input.id}`, user, status)] as const));
+    for (const [name, prepare] of [...active, ...taken, ...reserved]) {
+      await prepare();
+      const before = [await rows("story_jobs"), await rows("credit_reservations")];
+      const response = await send(input, { DB });
+      expect([name, response.status, await response.json(), reserving]).toEqual([name, 409, { error: "An active story or duplicate request already exists." }, 0]);
+      expect([await rows("story_jobs"), await rows("credit_reservations")]).toEqual(before);
+      for (const table of ["story_jobs", "credit_reservations"]) await run(`DELETE FROM ${table}`);
+    }
+    // None of these are in the way.
+    for (const status of ["ready", "failed", "unknown"]) await addJob(crypto.randomUUID(), "user_private", status);
+    await addJob(crypto.randomUUID(), "other", "processing");
+    for (const id of [input.id, `story:${input.id}:1`, `story:${crypto.randomUUID()}`]) await run("INSERT INTO credit_reservations (generation_id,user_id,month,status,created_at,updated_at) VALUES (?,'user_private',?,'reserved',1,1)", id, month);
+    expect([(await send(input, { DB })).status, reserving]).toEqual([202, 1]);
+  });
+
   it("is not held up by the user's finished stories or another user's running one", async () => {
     const DB = beforeReserving(async () => {
       for (const status of ["ready", "failed", "unknown"]) await addJob(crypto.randomUUID(), "user_private", status);
@@ -1744,6 +1767,17 @@ describe("reserving credits for a story", () => {
     expect((await send(input, { DB: beforeReserving(() => addJob(input.id, "other", "ready")) })).status).toBe(409);
     expect(await rows("story_jobs")).toMatchObject([{ id: input.id, user_id: "other", status: "ready" }]);
     expect(await charged()).toEqual([0, 0]);
+  });
+
+  it("answers a repeated request from the story alone, without looking for conflicts", async () => {
+    const input = fixture("comicBook");
+    expect((await send(input)).status).toBe(202);
+    const reads: string[] = [];
+    const DB = interceptD1(test.env.DB, sql => { reads.push(sql); return false; }, execute => execute());
+    const response = await send(input, { DB });
+    expect([response.status, await response.json()]).toEqual([202, { id: input.id }]);
+    expect(reads).toEqual([expect.stringMatching(/^select .* from story_jobs where/)]);
+    expect(await charged()).toEqual([5, 0]);
   });
 
   for (const status of ["reserved", "committed", "released"]) it(`creates no story on a ${status} reservation that was already there`, async () => {

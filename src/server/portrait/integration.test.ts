@@ -242,6 +242,13 @@ describe("generation integration", () => {
       expect(await (await routes.request("/api/credits", {}, env)).json()).toMatchObject({ allowance: 2, available: 0, reserved: 2 });
     } finally { await mf.dispose(); }
   });
+  it("starts the month with the configured allowance when a portrait is the first to use it", async () => {
+    const { mf, env } = await setup();
+    try {
+      await portraitLifecycle({ ...env, MONTHLY_CREDITS: "3" }).create({ userId: "user", idempotencyKey: "first", styleId: 1, image: testImage, contentType: "image/jpeg" });
+      expect(await credits(env.DB).balance("user")).toMatchObject({ allowance: 3, available: 2, reserved: 1 });
+    } finally { await mf.dispose(); }
+  });
   it("reserves credits on creation, charges on success, and releases on rejection", async () => {
     const { mf, env } = await setup();
     try {
@@ -361,6 +368,21 @@ describe("generation integration", () => {
       expect(await deletePortrait(env, "user", id)).toBe("deleted");
       expect(await credits(env.DB).reserveForPortrait("user", id, started, 1)).toBe("insufficient");
       expect(await credits(env.DB).balance("user")).toMatchObject({ reserved: 0, spent: 0 });
+    } finally { await mf.dispose(); }
+  });
+
+  for (const [name, change] of [
+    ["ended by the scheduled run", "UPDATE portrait_generations SET status='failed'"],
+    ["deleted", "DELETE FROM portrait_generations"],
+    ["given to another user", "UPDATE portrait_generations SET user_id='other'"],
+  ]) it(`holds no credits for a portrait that was ${name} right before it reserves`, async () => {
+    const { mf, db, env, messages } = await setup();
+    try {
+      const DB = interceptD1(db, sql => /^insert (or ignore )?into credit_periods\b/.test(sql), async execute => { await db.prepare(change).run(); return execute(); });
+      const input = { userId: "user", idempotencyKey: "late", styleId: 1, image: testImage, contentType: "image/jpeg" };
+      await expect(portraitLifecycle({ ...env, DB }).create(input)).rejects.toThrow("insufficient_credits");
+      expect((await db.prepare("SELECT * FROM credit_reservations").all()).results).toEqual([]);
+      expect(messages).toEqual([]);
     } finally { await mf.dispose(); }
   });
 

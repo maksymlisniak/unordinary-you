@@ -57,6 +57,7 @@ describe("monthly credits", () => {
     expect(await service.balance("alice", december)).toMatchObject({ available: 9, reserved: 0, spent: 1 });
     await expect(service.reserve("alice", "failed", december)).rejects.toThrow("credit_reservation_released");
     await expect(service.reserve("bob", "success", december)).rejects.toThrow("credit_reservation_owner_mismatch");
+    await expect(service.reserve("bob", "failed", december)).rejects.toThrow("credit_reservation_owner_mismatch");
   });
   it("keeps an in-flight reservation in its original UTC month", async () => {
     const service = credits(testDb.database);
