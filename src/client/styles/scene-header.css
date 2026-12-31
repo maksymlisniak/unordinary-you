@@ -16,7 +16,7 @@
 @media (max-width: 350px) {
   .scene-logo { font-size: 17px; }
   .scene-trail li { min-width: 20px; }
-  .scene-trail button { margin: 0 -12px; }
+  .scene-trail button { width: 36px; margin: 0 -8px; } /* Wider ones would cover the next dot. */
   .scene-trail [aria-current] { padding: 0 3px; }
   .scene-trail [aria-current] span { padding: 0 9px; font-size: 13px; }
 }
