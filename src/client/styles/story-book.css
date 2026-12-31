@@ -47,15 +47,18 @@
 @media (hover: hover) { .sw-book .sw-moods .sw-choice:hover .sw-choice-picture { opacity: 1; filter: none; } }
 
 .bk-hero { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 0; padding: 8px 0; text-align: center; }
-.bk-wreath { flex: 0 1 400px; display: flex; flex-direction: column; align-items: center; width: min(100%, 420px); min-height: 170px; }
-.bk-wreath > span { position: relative; flex: 1; min-height: 0; aspect-ratio: 1; transition: transform .5s; }
-.bk-wreath > span > img:not(.sw-face) { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; }
-.bk-wreath:hover:not(:disabled) > span, .bk-wreath[data-dragging="true"] > span { transform: scale(1.015); }
-/* The photo is painted inside the wreath and ends under its leaves. */
-.bk-wreath .sw-face { inset: 6% 11%; width: 78%; height: 88%; border-radius: 50%; filter: sepia(.18) saturate(.92); }
-.bk-sketch { transition: opacity .6s; }
+.bk-portrait { flex: 0 1 400px; display: flex; flex-direction: column; align-items: center; width: min(100%, 420px); min-height: 170px; }
+.bk-portrait > span { position: relative; flex: 1; min-height: 0; aspect-ratio: .86; margin: 14px 0 22px; transition: transform .5s; }
+.bk-portrait .bk-picture { position: absolute; inset: 0; background: #fff6e080; }
+.bk-portrait:hover:not(:disabled) > span, .bk-portrait[data-dragging="true"] > span { transform: scale(1.015); }
+.bk-portrait .sw-face { filter: sepia(.18) saturate(.92); }
+.bk-sketch { position: absolute; left: -8%; top: 6%; width: 116%; max-width: none; height: auto; transition: opacity .6s; }
 [data-photo="true"] .bk-sketch { opacity: 0; }
-.bk-wreath b { padding: 2px 0 6px; color: var(--link); font-size: 16px; font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+/* Two sprigs of ivy hold the picture's corners. They are quarters of one garland. */
+.bk-portrait i { position: absolute; width: 56%; aspect-ratio: 1; background: url(/images/story/world/wreath.webp) 0 0 / 200% 200% no-repeat; }
+.bk-portrait i:nth-of-type(1) { left: -12%; top: -6.5%; }
+.bk-portrait i:nth-of-type(2) { right: -12%; bottom: -6.5%; background-position: 100% 100%; }
+.bk-portrait b { padding: 2px 0 6px; color: var(--link); font-size: 16px; font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
 
 .bk-lights { position: absolute; inset: 0; pointer-events: none; }
 .bk-lights::before { content: ""; position: absolute; inset: 0; background: radial-gradient(60% 45% at 58% 42%, #ffbd59, transparent); mix-blend-mode: screen; opacity: calc(var(--glow) * .45); transition: opacity 1.2s; }
@@ -75,7 +78,7 @@
 [data-stacked="true"] .bk-page textarea { min-height: 96px; }
 .sw-book[data-stacked="true"] .sw-themes { flex: 1 0 auto; max-height: 580px; grid-template-rows: repeat(2, minmax(118px, 1fr)); margin: 14px 0 6px; }
 [data-stacked="true"] .bk-hero { padding: 6px 0 2px; }
-[data-stacked="true"] .bk-wreath { flex-basis: min(420px, 47svh); }
+[data-stacked="true"] .bk-portrait { flex-basis: min(420px, 47svh); }
 .sw-book[data-stacked="true"] .sw-moods { justify-content: space-evenly; gap: 8px; padding: 8px 0 2px; }
 .sw-book[data-stacked="true"] .sw-moods .sw-choice { flex: 1 1 0; width: 100%; min-height: 110px; max-height: calc((min(100vw, 640px) - 40px) / 1.5 + 30px); transition: flex-grow .45s cubic-bezier(.4, 0, .2, 1); }
 .sw-book[data-stacked="true"] .sw-moods [aria-pressed="true"] { flex-grow: 1.55; }

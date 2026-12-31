@@ -99,7 +99,7 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
     return () => controller.abort();
   }, [isSignedIn, jobStatuses, busy]);
 
-  const replaceUrl = useFlowUrl("story", { selection: format, step: stepIds[step], result: step === 5 ? target?.id : undefined, view: undefined }, location => {
+  const replaceUrl = useFlowUrl("story", { selection: step ? format : undefined, step: stepIds[step], result: step === 5 ? target?.id : undefined, view: undefined }, location => {
     const next = storyPosition(location, story);
     if (next.library) { window.location.replace("/library"); return; }
     setMessage(""); setFormat(next.format); setStep(next.step);

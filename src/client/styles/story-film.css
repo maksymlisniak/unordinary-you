@@ -38,7 +38,7 @@
 .fm-test .sw-face { filter: sepia(.18) contrast(1.05); }
 .fm-test[data-dragging="true"] { filter: brightness(1.1); }
 
-.fm-paper { position: absolute; left: 64.65%; top: 18.95%; width: 28.97%; height: min(65.33%, calc(100cqh - 8px - var(--y) - var(--h) * .1895)); }
+.fm-paper { overflow: hidden; position: absolute; left: 64.65%; top: 18.95%; width: 28.97%; height: min(65.33%, calc(100cqh - 8px - var(--y) - var(--h) * .1895)); }
 .fm-script { display: flex; flex-direction: column; }
 .fm-room .fm-script { position: absolute; inset: 4.5% 8% 2.5%; }
 .fm-room .fm-script:has(.sw-result) { overflow-y: auto; scrollbar-width: thin; }

@@ -12,16 +12,13 @@ import { Foot, FormatSwitch, MoodChoices, Photo, PhotoNotes, PhotoSlot, StepForm
 export const FilmScene = ({ stacked, children }: { stacked: boolean; children: ReactNode }) => stacked ? <>{children}</>
   : <div className="fm-room"><Fill src={worldArtwork("studio")} /><div className="fm-dark" />{children}</div>;
 
-/** The film rolls one frame on and the script page changes. On a phone the whole frame rolls. */
+/** The film rolls one frame on, and the script with it. On a phone the whole frame rolls. */
 export const rollFilm: TurnAnimation = ({ from, to, forward, stacked }) => {
   const way = forward ? 1 : -1, roll = { duration: 520, easing: "cubic-bezier(.7,0,.2,1)" };
   if (stacked) return [play(from, { transform: ["none", `translateY(${-100 * way}%)`] }, roll), play(to, { transform: [`translateY(${100 * way}%)`, "none"] }, roll)];
-  const part = (layer: HTMLElement, name: string) => layer.querySelector(`.fm-${name}`);
-  return [
-    play(part(from, "reel"), { transform: ["none", `translateY(${-103 * way}%)`] }, roll), play(part(to, "reel"), { transform: [`translateY(${103 * way}%)`, "none"] }, roll),
-    play(part(from, "script"), { opacity: [1, 0], transform: ["none", `translateY(${-26 * way}px)`] }, { duration: 200 }),
-    play(part(to, "script"), { opacity: [0, 1], transform: [`translateY(${26 * way}px)`, "none"] }, { duration: 300, delay: 210 }),
-  ];
+  return [".fm-reel", ".fm-script"].flatMap(part => [
+    play(from.querySelector(part), { transform: ["none", `translateY(${-106 * way}%)`] }, roll), play(to.querySelector(part), { transform: [`translateY(${106 * way}%)`, "none"] }, roll),
+  ]);
 };
 
 const seconds = 12;

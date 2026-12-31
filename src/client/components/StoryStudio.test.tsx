@@ -95,6 +95,9 @@ describe("Visualize your story", () => {
     dom.fireEvent.click(view.getByRole("button", { name: "Back to Theme" }));
     expect(view.getByRole("heading", { name: "What’s the theme?" })).toBeDefined();
     expect(view.queryByRole("button", { name: "Back to Mood" })).toBeNull();
+    dom.fireEvent.click(view.getByRole("button", { name: "Back" }));
+    expect(url()).toBe("/");
+    expect(view.getByRole("heading", { name: /Visualize your story/ })).toBeDefined();
     pop("/");
     expect(view.getByRole("heading", { name: /Visualize your story/ })).toBeDefined();
     pop("/story?format=comicBook&step=mood");

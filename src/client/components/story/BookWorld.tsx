@@ -28,8 +28,12 @@ export const turnPage: TurnAnimation = ({ from, to, forward, stacked }) => {
   front.dataset.turning = back.dataset.turning = "top";
   under.forEach(item => { item.dataset.turning = "under"; });
   const options = { duration: 950 };
-  const way = (a: string, b: string) => ({ transform: forward ? [a, b] : [b, a] });
-  return [play(front, way("rotateY(0deg)", "rotateY(-180deg)"), options), play(back, way("rotateY(180deg)", "rotateY(0deg)"), options)].map(clearing(front, back, ...under));
+  // Upright, half-way through, the sheet shows its other side.
+  const side = (start: string, end: string, seenFirst: boolean) => {
+    const frames = [{ transform: start, opacity: seenFirst ? 1 : 0 }, { opacity: seenFirst ? 1 : 0, offset: .5 }, { opacity: seenFirst ? 0 : 1, offset: .5 }, { transform: end, opacity: seenFirst ? 0 : 1 }];
+    return forward ? frames : frames.reverse();
+  };
+  return [play(front, side("rotateY(0deg)", "rotateY(-180deg)", true), options), play(back, side("rotateY(180deg)", "rotateY(0deg)", false), options)].map(clearing(front, back, ...under));
 };
 /** Takes the turning marks off when an animation ends, however it ends. */
 const clearing = (...elements: HTMLElement[]) => (animation: Animation | undefined) => {
@@ -82,8 +86,8 @@ export function BookStep({ flow, step, stacked, choosePhoto }: StepProps) {
         {step === 2 && <MoodChoices flow={flow} />}
         {step === 3 && <StoryField flow={flow} />}
         {step === 4 && <div className="bk-hero">
-          <PhotoSlot flow={flow} choosePhoto={choosePhoto} className="bk-wreath">
-            <span><Photo flow={flow} /><img className="bk-sketch" src={worldArtwork("sketch")} alt="" /><img src={worldArtwork("wreath")} alt="" /></span>
+          <PhotoSlot flow={flow} choosePhoto={choosePhoto} className="bk-portrait">
+            <span><span className="bk-picture"><Photo flow={flow} /><img className="bk-sketch" src={worldArtwork("sketch")} alt="" /></span><i /><i /></span>
           </PhotoSlot>
           <PhotoNotes flow={flow} />
         </div>}
