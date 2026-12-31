@@ -1,7 +1,7 @@
 import { useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { ArrowLeft, ArrowRight } from "lucide-react";
-import { storyFormats, storyLength, storyPhotoTypes, storyThemeLimit, type StoryFormat } from "../../../shared/story";
+import { storyFormats, storyLength, storyPhotoTypes, storyThemeLimit } from "../../../shared/story";
 import { sceneArtwork, storyThemes, themeArtwork } from "../../lib/story-artwork";
 import { copy, startLine } from "./copy";
 import { steps, type StepProps, type StoryFlow } from "./flow";
@@ -22,13 +22,6 @@ export function StepHeading({ flow, step }: { flow: StoryFlow; step: number }) {
   const { mood, story, photo } = copy[flow.format];
   const lead = ["", "", mood, story, photo[1]][step];
   return <div className="sw-head"><h1 tabIndex={-1}>{step === 4 ? photo[0] : headings[step]}</h1>{lead && <p>{lead}</p>}</div>;
-}
-
-export function FormatSwitch({ flow }: { flow: StoryFlow }) {
-  return <div className="sw-formats" role="group" aria-label="Format">
-    {(Object.keys(storyFormats) as StoryFormat[]).map(key =>
-      <button type="button" key={key} aria-pressed={flow.format === key} onClick={() => flow.selectFormat(key)}>{storyFormats[key].label}</button>)}
-  </div>;
 }
 
 export function ThemeField({ flow }: { flow: StoryFlow }) {

@@ -47,8 +47,6 @@
 .sw-film .sw-theme-field input { border-bottom: 1px solid #8a6a4690; font: 400 18px "Courier Prime", monospace; }
 .sw-film .sw-theme-field input:focus { border-color: var(--accent); }
 .sw-film .sw-foot { margin-top: auto; }
-.fm-room .sw-formats { flex-direction: column; margin-top: 18px; }
-.fm-room .sw-formats button { text-align: left; font-size: 15px; }
 .fm-list { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 22px; }
 .fm-list button { min-height: 44px; color: #6a5746; font: 700 clamp(19px, 1.75vw, 26px)/1.2 var(--display); letter-spacing: -.025em; text-align: left; }
 .fm-list [aria-pressed="true"] { color: var(--link); }

@@ -6,7 +6,7 @@ import type { StepProps, StoryFlow } from "./flow";
 import { play, type TurnAnimation } from "./motion";
 import { ChangingPicture, Fill } from "./Pictures";
 import { Opened, ResultText, storyProgress } from "./ResultParts";
-import { Foot, FormatSwitch, MoodChoices, Photo, PhotoNotes, PhotoSlot, StepForm, StepHeading, StoryField, ThemeChoices, ThemeField } from "./StepParts";
+import { Foot, MoodChoices, Photo, PhotoNotes, PhotoSlot, StepForm, StepHeading, StoryField, ThemeChoices, ThemeField } from "./StepParts";
 
 /** A small film studio: a projection screen and a script page. On a phone they share a wall. */
 export const FilmScene = ({ stacked, children }: { stacked: boolean; children: ReactNode }) => stacked ? <>{children}</>
@@ -73,7 +73,7 @@ export function FilmStep({ flow, step, stacked, choosePhoto }: StepProps) {
     <div className="fm-paper">{step === 5 ? <div className="fm-script"><ResultText flow={flow} /></div>
       : <StepForm flow={flow} step={step} className="fm-script">
         <StepHeading flow={flow} step={step} />
-        {step === 1 && <><ThemeField flow={flow} /><FormatSwitch flow={flow} /></>}
+        {step === 1 && <ThemeField flow={flow} />}
         {step === 2 && !stacked && <MoodList flow={flow} />}
         {step === 3 && <StoryField flow={flow} />}
         {step === 4 && <div className="fm-photo"><button type="button" className="sw-link" disabled={flow.busy} onClick={choosePhoto}>{flow.photo ? "Change photo" : "Choose a photo"}</button><PhotoNotes flow={flow} /></div>}

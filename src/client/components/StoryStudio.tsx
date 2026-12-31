@@ -215,7 +215,7 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
     preview: preview && preview.id === result?.id ? preview : undefined,
     resultState: !isSignedIn ? authLoading ? "loading" : "signedOut" : missing ? "missing" : opening || !result ? "loading"
       : storyActive(result) ? "active" : result.status === "ready" ? "ready" : "failed",
-    go, selectFormat, selectPhoto, create, startOver,
+    go, selectPhoto, create, startOver,
     setTheme: value => { change(); setTheme(value); },
     setMood: value => { change(); setMood(value); },
     setStory: value => { change(); setStory(value); },

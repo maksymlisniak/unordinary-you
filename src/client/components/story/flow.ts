@@ -36,7 +36,6 @@ export type StoryFlow = {
   preview?: { url: string; video: boolean };
   getToken: () => Promise<string | null>;
   go: (step: number) => void;
-  selectFormat: (format: StoryFormat) => void;
   setTheme: (theme: string) => void;
   setMood: (mood: string) => void;
   setStory: (story: string) => void;

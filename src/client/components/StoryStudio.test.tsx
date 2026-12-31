@@ -76,17 +76,18 @@ describe("Visualize your story", () => {
     }
   });
 
-  it("chooses the format on the landing page, shows it with a change link and moves through the steps in the URL with back/forward", () => {
+  it("chooses the format on the landing page, changes it by going back there and moves through the steps in the URL with back/forward", () => {
     const view = dom.render(<StoryWorkspace getToken={getToken} restoreDraft={false} />);
     expect(view.queryByRole("list", { name: "Story progress" })).toBeNull();
     dom.fireEvent.click(view.getByRole("button", { name: /comic book/i }));
     expect(url()).toBe("/story?format=comicBook&step=theme");
     expect(dom.within(progress(view)).getAllByRole("listitem").map(item => item.textContent)).toEqual(["Theme", "Mood", "Story", "Photo", "Result"]);
     expect(progress(view).querySelector("[aria-current]")?.textContent).toBe("Theme");
-    expect(view.getByRole("button", { name: "Comic book" }).getAttribute("aria-pressed")).toBe("true");
-    dom.fireEvent.click(view.getByRole("button", { name: "Motion story" }));
+    dom.fireEvent.click(view.getByRole("button", { name: "Back" }));
+    dom.fireEvent.click(view.getByRole("button", { name: /motion story/i }));
     expect(url()).toBe("/story?format=motionStory&step=theme");
-    dom.fireEvent.click(view.getByRole("button", { name: "Comic book" }));
+    dom.fireEvent.click(view.getByRole("button", { name: "Back" }));
+    dom.fireEvent.click(view.getByRole("button", { name: /comic book/i }));
     dom.fireEvent.click(view.getByRole("button", { name: "Skip" }));
     expect(url()).toBe("/story?format=comicBook&step=mood");
     pop("/story?format=comicBook&step=theme");

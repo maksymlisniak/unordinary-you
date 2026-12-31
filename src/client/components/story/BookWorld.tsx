@@ -5,7 +5,7 @@ import { play, type TurnAnimation } from "./motion";
 import { ChangingPicture, Fill, InkedPicture } from "./Pictures";
 import { BookReader } from "./BookReader";
 import { ResultText, storyProgress } from "./ResultParts";
-import { Foot, FormatSwitch, MoodChoices, Photo, PhotoNotes, PhotoSlot, StepForm, StepHeading, StoryField, ThemeChoices, ThemeField } from "./StepParts";
+import { Foot, MoodChoices, Photo, PhotoNotes, PhotoSlot, StepForm, StepHeading, StoryField, ThemeChoices, ThemeField } from "./StepParts";
 
 /** The open book on a felt table, or on a phone one page of it. */
 export const BookScene = ({ stacked, children }: { stacked: boolean; children: ReactNode }) => stacked ? <>{children}</>
@@ -83,7 +83,7 @@ export function BookStep({ flow, step, stacked, choosePhoto }: StepProps) {
       : <StepForm flow={flow} step={step} className="bk-page">
         <StepHeading flow={flow} step={step} />
         {inside}
-        {step === 1 && <><ThemeField flow={flow} /><ThemeChoices flow={flow} /><FormatSwitch flow={flow} /></>}
+        {step === 1 && <><ThemeField flow={flow} /><ThemeChoices flow={flow} /></>}
         {step === 2 && <MoodChoices flow={flow} />}
         {step === 3 && <StoryField flow={flow} />}
         {step === 4 && <div className="bk-hero">

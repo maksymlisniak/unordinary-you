@@ -2,8 +2,8 @@ import type { StoryFormat } from "../../shared/story";
 
 /** Suggested themes. Each has a picture per format, `public/images/story/themes/<format>-<id>.webp` (560 × 315). */
 export const storyThemes = [
-  { id: "friendship", label: "An unlikely friendship" },
-  { id: "home", label: "A place that feels like home" },
+  { id: "friendship", label: "Unlikely friends" },
+  { id: "home", label: "Feels like home" },
   { id: "magic", label: "A little magic" },
   { id: "dream", label: "A strange dream" },
 ] as const;

@@ -40,6 +40,7 @@
 .bk-title .bk-picture { aspect-ratio: 16 / 10; }
 .bk-title p { padding: 0 6%; font: 500 clamp(24px, 2.6vw, 38px)/1.2 Literata, Georgia, serif; text-align: center; text-wrap: balance; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 
+.sw-book .sw-foot { margin-top: auto; }
 .bk-page { display: flex; flex-direction: column; }
 .bk-spread .bk-page { position: absolute; inset: 4% 5% 2.1% 6.7%; }
 .bk-spread .bk-page > .sw-result { flex: 1; overflow-y: auto; padding: 4px; margin: -4px; scrollbar-width: thin; }
@@ -53,7 +54,6 @@
 .sw-book .sw-choice-picture { flex: 1; width: 100%; min-height: 0; }
 .sw-book .sw-choice b { padding-top: 4px; transition: color .25s; }
 .sw-book .sw-choice[aria-pressed="true"] b { color: var(--link); }
-.sw-book .sw-formats { margin-top: auto; }
 .sw-book .sw-moods { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 10px; min-height: 0; padding: 10px 0; }
 .sw-book .sw-moods .sw-choice { flex: 0 1 230px; min-height: 96px; }
 .sw-book .sw-moods .sw-choice-picture { transition: opacity .3s, filter .3s; }

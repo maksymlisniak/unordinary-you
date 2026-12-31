@@ -5,7 +5,7 @@ import type { StepProps, StoryFlow } from "./flow";
 import { play, type TurnAnimation } from "./motion";
 import { Fill, InkedPicture } from "./Pictures";
 import { Opened, ResultText, storyProgress } from "./ResultParts";
-import { Foot, FormatSwitch, MoodChoices, Photo, PhotoNotes, PhotoSlot, StepForm, StepHeading, StoryField, ThemeChoices, ThemeField } from "./StepParts";
+import { Foot, MoodChoices, Photo, PhotoNotes, PhotoSlot, StepForm, StepHeading, StoryField, ThemeChoices, ThemeField } from "./StepParts";
 
 /** Reduces a photo to a few flat inks, so it looks printed into its panel. */
 const PrintFilter = () => <svg width="0" height="0" className="absolute" aria-hidden="true"><filter id="cm-print" colorInterpolationFilters="sRGB">
@@ -54,7 +54,7 @@ export function ComicStep({ flow, step, stacked, choosePhoto }: StepProps) {
   }
   return <StepForm flow={flow} step={step} className={`cm-sheet cm-s${step}`}>
     <StepHeading flow={flow} step={step} />
-    {step === 1 && <><ThemeField flow={flow} /><ThemeChoices flow={flow} /><FormatSwitch flow={flow} /></>}
+    {step === 1 && <><ThemeField flow={flow} /><ThemeChoices flow={flow} /></>}
     {step === 2 && <MoodChoices flow={flow} />}
     {step === 3 && <><div className="cm-talk"><Tail stacked={stacked} /><StoryField flow={flow} /></div><Panels flow={flow} amount={index => inked(flow, index)} /></>}
     {step === 4 && <>
