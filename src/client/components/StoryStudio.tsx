@@ -1,28 +1,21 @@
 import { readCreditBalance, type Balance } from "../lib/useCredits";
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { ClerkProvider, UserButton, useAuth } from "@clerk/react";
-import { ArrowDownToLine, ArrowLeft, ArrowRight, Check, ImagePlus } from "lucide-react";
 import { storyFormats, storyLength, storyPhotoLimit, storyPhotoTypes, storyThemeLimit, type StoryFormat } from "../../shared/story";
 import { clearFlowDraft, saveFlowDraft } from "../lib/signInDraft";
-import { landingHref, readFlowLocation, useAccountRevision, useFlowUrl, useSignInDraft, type FlowLocation } from "../lib/flowState";
-import { adventureArtwork, storyThemes, themeArtwork } from "../lib/story-artwork";
+import { readFlowLocation, useAccountRevision, useFlowUrl, useSignInDraft, type FlowLocation } from "../lib/flowState";
 import { useStoryJobs } from "../lib/useStoryJobs";
 import { PreservedSignIn } from "./PreservedSignIn";
-import { StoryViewer } from "./StoryViewer";
 import { SiteHeader } from "./SiteHeader";
-import { FlowProgress } from "./FlowProgress";
 import { LandingCard } from "./LandingCard";
 import { LandingHero } from "./LandingHero";
 import { LandingSection } from "./LandingSection";
-import { OpenDoor, PhotoToHero, Voyage } from "./StoryArtwork";
-import { StoryDetails } from "./StoryDetails";
 import { PortraitTeaser } from "./PortraitTeaser";
 import { storyActive, type StoryJob } from "./CreationCard";
+import { StoryWorld } from "./story/StoryWorld";
 
 export type Job = StoryJob;
 type Preview = { id: string; url: string; video: boolean };
-const active = storyActive;
-const steps = ["Theme", "Mood", "Story", "Photo", "Result"] as const;
 const formats = {
   comicBook: { art: "comic", crop: "50% 50%" },
   childrensBook: { art: "book", crop: "50% 50%" },
@@ -68,7 +61,6 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
   const [story, setStory] = useState("");
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoError, setPhotoError] = useState("");
-  const [dragging, setDragging] = useState(false);
   const [target, setTarget] = useState<Job | undefined>(() => initial.result && initial.format ? { id: initial.result, format: initial.format, status: "pending" } : undefined);
   // My creations lives at /library; `?view=library` is kept as a redirect for old links.
   useEffect(() => { if (initial.library) window.location.replace("/library"); }, []);
@@ -79,7 +71,6 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
   const requestId = useRef<string>(undefined);
   const navigation = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
   const photoUrl = useObjectURL(photo);
   const config = format && storyFormats[format];
   const storyCreditCost = format && balance ? balance.costs[format] : 0;
@@ -148,6 +139,7 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
     return () => { controller.abort(); if (objectURL) URL.revokeObjectURL(objectURL); };
   }, [getToken, isSignedIn, resultId, resultFormat, target]);
 
+  // Back on the landing page. Inside the flow the story's world moves the focus.
   useEffect(() => {
     if (!navigation.current) return;
     heading.current?.focus({ preventScroll: true });
@@ -217,140 +209,34 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
     else await clearFlowDraft("story");
   }
 
+  if (step > 0 && format) return <StoryWorld flow={{
+    format, step, moved: () => navigation.current, mood, theme, story, count, storyValid, themeValid, photo, photoUrl, photoError, busy, message,
+    isSignedIn, balance, cost: storyCreditCost, anotherActive: jobs.some(storyActive), authLoading, result, getToken,
+    preview: preview && preview.id === result?.id ? preview : undefined,
+    resultState: !isSignedIn ? authLoading ? "loading" : "signedOut" : missing ? "missing" : opening || !result ? "loading"
+      : storyActive(result) ? "active" : result.status === "ready" ? "ready" : "failed",
+    go, selectFormat, selectPhoto, create, startOver,
+    setTheme: value => { change(); setTheme(value); },
+    setMood: value => { change(); setMood(value); },
+    setStory: value => { change(); setStory(value); },
+    removePhoto: () => { change(); setPhoto(null); setPhotoError(""); },
+    signIn: label => requestSignIn?.(prepareSignIn, label),
+  }} />;
+
   return <>
     <SiteHeader balance={balance} isSignedIn={isSignedIn} authLoading={authLoading} account={account} signIn={requestSignIn?.(prepareSignIn, "Sign in")} />
     <main>
-    <section className="story-studio">
-    {format && step > 0 ? <FlowProgress label="Story progress" choice={storyFormats[format].label} changeHref={landingHref("story")} changeLabel="Change format" steps={steps} current={step - 1} />
-      : <div className="studio-toolbar" />}
-
-    {initial.library ? null : <>
-      {step === 0 && <div className="landing studio-enter">
-        <LandingHero />
-        <LandingSection id="story" title="Visualize your story" intro="Choose a format and tell us what happened, or what you imagined. Add a photo of yourself and the main character will look like you." link={{ href: "/examples", text: "See finished examples" }} headingRef={heading}>
-          {(Object.keys(formats) as StoryFormat[]).map(key => <li key={key}><LandingCard title={storyFormats[key].label} detail={storyFormats[key].detail} onSelect={() => selectFormat(key)}
-            picture={<img src={`/images/story/${formats[key].art}.webp`} alt="" style={{ objectPosition: formats[key].crop }} />} /></li>)}
-        </LandingSection>
-        <PortraitTeaser />
-      </div>}
-
-      {step === 1 && format && <form className="studio-narrow studio-wide studio-enter" onSubmit={event => { event.preventDefault(); if (themeValid) go(2); }}>
-        <h2 tabIndex={-1} ref={heading}>What’s the theme?</h2>
-        <label className="studio-label" htmlFor="story-theme">Start with a short idea <span className="studio-optional">(optional)</span></label>
-        <input id="story-theme" className="studio-input" placeholder="A secret door in the city" value={theme}
-          onInput={event => { change(); setTheme(event.currentTarget.value); }} />
-        <div className="studio-theme-grid" aria-label="Theme ideas">
-          {storyThemes.map(({ id, label }) => <button type="button" key={id} aria-pressed={theme === label} onClick={() => { change(); setTheme(label); }}>
-            <img {...themeArtwork(format, id)} alt="" /><span>{label}</span>
-          </button>)}
-        </div>
-        {storyLength(theme) > storyThemeLimit && <p className="studio-error" role="alert">Keep the theme under 120 characters.</p>}
-        <div className="studio-actions">
-          <button type="button" className="studio-back" onClick={() => go(0)}><ArrowLeft size={17} /> Back</button>
-          <button className="studio-primary" disabled={!themeValid}>{theme.trim() ? "Continue" : "Skip"} <ArrowRight size={18} /></button>
-        </div>
-      </form>}
-
-      {step === 2 && format && config && <section className="studio-narrow studio-wide studio-enter">
-        <h2 tabIndex={-1} ref={heading}>Choose a visual mood</h2>
-        <div className="studio-mood-grid">
-          {Object.entries(config.moods).map(([id, label]) => <button type="button" key={id}
-            className="studio-format" onClick={() => { change(); setMood(id); go(3); }}>
-            <img {...adventureArtwork(id, "door")} alt="" />
-            <span className="studio-format-copy"><strong>{label}</strong>
-              <span className="studio-format-arrow"><ArrowRight size={20} aria-hidden="true" /></span>
-            </span>
-          </button>)}
-        </div>
-        <div className="studio-actions">
-          <button type="button" className="studio-back" onClick={() => go(1)}><ArrowLeft size={17} /> Back</button>
-        </div>
-      </section>}
-
-      {step === 3 && format && config && <div className="studio-beside studio-enter"><form className="studio-narrow" onSubmit={event => { event.preventDefault(); if (storyValid) go(4); }}>
-        <h2 tabIndex={-1} ref={heading}>Tell your story</h2>
-        <p>Who’s there, what happens, and what should we remember?</p>
-        <label className="sr-only" htmlFor="story-text">Your story</label>
-        <textarea id="story-text" className="studio-input studio-text" rows={6} placeholder="It began when…" value={story}
-          aria-describedby="story-length" onInput={event => { change(); setStory(event.currentTarget.value); }} />
-        <p id="story-length" className={`studio-count ${count > config.max ? "studio-error" : ""}`}>
-          <span>{config.min}–{config.max} characters</span><span>{count} / {config.max}</span>
-        </p>
-        <div className="studio-actions">
-          <button type="button" className="studio-back" onClick={() => go(2)}><ArrowLeft size={17} /> Back</button>
-          <button className="studio-primary" disabled={!storyValid}>Continue <ArrowRight size={18} /></button>
-        </div>
-      </form><OpenDoor format={format} mood={mood} /></div>}
-
-      {step === 4 && format && <div className="studio-beside studio-enter"><form className="studio-narrow" onSubmit={create}>
-        <h2 tabIndex={-1} ref={heading}>Add a reference photo</h2>
-        <p>Use a photo to make the main character look like you or someone in the story.</p>
-        <input type="file" ref={fileInput} hidden aria-label="Upload a reference photo" accept={storyPhotoTypes.join(",")} disabled={busy}
-          onChange={event => { selectPhoto(event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} />
-        <div className="studio-upload" data-dragging={dragging}
-          onDragOver={event => { event.preventDefault(); if (!busy) setDragging(true); }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={event => { event.preventDefault(); setDragging(false); if (!busy) selectPhoto(event.dataTransfer.files[0]); }}>
-          {photo && photoUrl ? <div className="studio-photo">
-            <img src={photoUrl} alt="Your reference photo" />
-            <div><p>{photo.name}</p><button type="button" className="studio-link" disabled={busy} onClick={() => fileInput.current?.click()}>Replace photo</button>
-              <button type="button" className="studio-link" disabled={busy} onClick={() => { change(); setPhoto(null); setPhotoError(""); }}>Remove</button></div>
-          </div> : <button type="button" className="studio-upload-button" disabled={busy} onClick={() => fileInput.current?.click()}>
-            <ImagePlus size={27} aria-hidden="true" /><strong>Choose a photo</strong><span>or drop a JPG, PNG or WebP here · up to 8 MB</span>
-          </button>}
-        </div>
-        {photoError && <p className="studio-error" role="alert">{photoError}</p>}
-        {isSignedIn && <p className="studio-credits" role="status">
-          {balance ? <>This story uses <strong>{storyCreditCost} credits</strong>. {balance.available} of {balance.allowance} available{balance.reserved > 0 ? ` · ${balance.reserved} reserved` : ""}. Refreshes {new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(balance.resetsAt))} UTC.
-            <span>Credits are reserved when you start and returned if the story can’t be completed.</span></>
-            : balance === null ? "Credits are temporarily unavailable." : "Checking credits…"}
-        </p>}
-        <div className="studio-actions">
-          <button type="button" className="studio-back" disabled={busy} onClick={() => go(3)}><ArrowLeft size={17} /> Back</button>
-          {isSignedIn ? <button className="studio-primary" disabled={busy || jobs.some(active) || !balance || balance.available < storyCreditCost}>
-            {busy ? "Starting…" : photo ? "Create story" : "Create without a photo"} <ArrowRight size={18} />
-          </button> : requestSignIn?.(prepareSignIn, "Sign in to create")}
-        </div>
-        {isSignedIn && balance && balance.available < storyCreditCost && <p className="studio-error" role="alert">You need {storyCreditCost} credits for a story. Your credits refresh next month.</p>}
-        {isSignedIn && jobs.some(active) && <p className="studio-count" role="status">One story is already in progress. You can follow it in My creations.</p>}
-      </form><PhotoToHero mood={mood} /></div>}
-
-      {step === 5 && !isSignedIn && <section className="studio-narrow studio-enter">
-        <h2 tabIndex={-1} ref={heading}>{authLoading ? "Opening your story…" : "Sign in to see your story"}</h2>
-        <div className="studio-actions">{authLoading ? <span role="status">Loading sign-in…</span> : requestSignIn?.(prepareSignIn, "Sign in")}</div>
-        {format && !authLoading && <Voyage format={format} />}
-      </section>}
-
-      {step === 5 && isSignedIn && opening && <section className="studio-narrow studio-enter studio-result" aria-live="polite">
-        <h2 tabIndex={-1} ref={heading}>Opening your story…</h2>
-        <div className="studio-progress" aria-label="Loading your story" role="progressbar" />
-      </section>}
-
-      {step === 5 && isSignedIn && missing && <section className="studio-narrow studio-enter studio-result">
-        <h2 tabIndex={-1} ref={heading}>We couldn’t find this story</h2>
-        <p>It may have been deleted, or it belongs to another account.</p>
-        <a className="studio-back" href="/library">Go to My creations</a>
-      </section>}
-
-      {step === 5 && isSignedIn && result && !opening && <section className="studio-narrow studio-enter studio-result" aria-live="polite">
-        <h2 tabIndex={-1} ref={heading}>{active(result) ? "Your story is taking shape" : result.status === "ready" ? "Your story is ready" : "Your story couldn’t be completed"}</h2>
-        {active(result) && <><div className="studio-progress" aria-label="Creating your story" role="progressbar" />
-          <p>You can close this page and find your story in My creations when it’s ready.</p>
-          <p className="studio-credits">Credits are reserved for this story. They’re spent when the story is ready and returned if it can’t be completed.</p>
-          <Voyage format={result.format} mood={result.mood} /></>}
-        {(result.status === "failed" || result.status === "unknown") && <p className="studio-credits">Your reserved credits were returned.</p>}
-        {result.status === "ready" && preview?.id === result.id && <div className="studio-preview">
-          {preview.video ? <video src={preview.url} controls playsInline /> : <StoryViewer id={result.id} getToken={getToken} />}
-          <a className="studio-primary" href={preview.url} download={preview.video ? "story.mp4" : "story.pdf"}><ArrowDownToLine size={18} /> Download {preview.video ? "MP4" : "PDF"}</a>
+      <section className="story-studio">
+        <div className="studio-toolbar" />
+        {!initial.library && <div className="landing studio-enter">
+          <LandingHero />
+          <LandingSection id="story" title="Visualize your story" intro="Choose a format and tell us what happened, or what you imagined. Add a photo of yourself and the main character will look like you." link={{ href: "/examples", text: "See finished examples" }} headingRef={heading}>
+            {(Object.keys(formats) as StoryFormat[]).map(key => <li key={key}><LandingCard title={storyFormats[key].label} detail={storyFormats[key].detail} onSelect={() => selectFormat(key)}
+              picture={<img src={`/images/story/${formats[key].art}.webp`} alt="" style={{ objectPosition: formats[key].crop }} />} /></li>)}
+          </LandingSection>
+          <PortraitTeaser />
         </div>}
-        {result.status === "ready" && preview?.id !== result.id && !message && <p>Loading preview…</p>}
-        {result.status === "failed" && config && <button className="studio-back" type="button" onClick={() => go(4)}><ArrowLeft size={17} /> Back to your draft</button>}
-        {!active(result) && <a className="studio-back" href="/" onClick={startOver}><Check size={17} /> Start over</a>}
-        {!active(result) && <StoryDetails key={result.id} job={result} />}
-      </section>}
-    </>}
-    {message && <p role="alert" className="studio-error">{message}</p>}
-    </section>
+      </section>
     </main>
   </>;
 }

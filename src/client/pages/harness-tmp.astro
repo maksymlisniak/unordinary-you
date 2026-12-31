@@ -1,0 +1,14 @@
+---
+import "../styles/story-studio.css";
+import "../styles/landing.css";
+import "../styles/story-world.css";
+import "../styles/story-book.css";
+import "../styles/story-comic.css";
+import "../styles/story-film.css";
+import HarnessTmp from "../components/HarnessTmp";
+import BaseLayout from "../layouts/BaseLayout.astro";
+---
+<!-- The story flow's steps, results and library live here (?format=&step=&result=, ?view=library); formats are chosen on the landing page. Rendered on the client because its content depends on the query. -->
+<BaseLayout themeClass="theme-zine" title="Unordinary You — Visualize your story" description="Create an illustrated book, comic or animated short from your story.">
+  <HarnessTmp client:only="react" />
+</BaseLayout>

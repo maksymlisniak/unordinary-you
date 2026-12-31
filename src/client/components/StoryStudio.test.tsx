@@ -16,7 +16,13 @@ const progress = (view: ReturnType<typeof dom.render>) => view.getByRole("list",
 const jobsOnly = () => spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async input =>
   String(input) === "/api/credits" ? Response.json({ available: 6, allowance: 10, reserved: 0, resetsAt: Date.UTC(2027, 0, 1), costs: { portrait: 1, comicBook: 5, childrensBook: 4, motionStory: 6 } }) : Response.json({ jobs: [] }));
 beforeAll(() => { Object.defineProperty(window, "indexedDB", { configurable: true, value: new IDBFactory() }); });
-beforeEach(() => { window.history.replaceState(null, "", "/"); window.sessionStorage.clear(); });
+const motion = { calm: true };
+beforeEach(() => {
+  // Turns between steps have their own tests; everywhere else a step opens at once.
+  motion.calm = true;
+  Object.defineProperty(window, "matchMedia", { configurable: true, value: () => ({ matches: motion.calm }) });
+  window.history.replaceState(null, "", "/"); window.sessionStorage.clear();
+});
 
 describe("Visualize your story", () => {
   it("offers sign-in in the landing header and displays the account after sign-in", () => {
@@ -77,53 +83,89 @@ describe("Visualize your story", () => {
     expect(url()).toBe("/story?format=comicBook&step=theme");
     expect(dom.within(progress(view)).getAllByRole("listitem").map(item => item.textContent)).toEqual(["Theme", "Mood", "Story", "Photo", "Result"]);
     expect(progress(view).querySelector("[aria-current]")?.textContent).toBe("Theme");
-    expect(view.getByText("Comic book")).toBeDefined();
-    expect(view.getByRole("link", { name: "Change format" }).getAttribute("href")).toBe("/");
+    expect(view.getByRole("button", { name: "Comic book" }).getAttribute("aria-pressed")).toBe("true");
+    dom.fireEvent.click(view.getByRole("button", { name: "Motion story" }));
+    expect(url()).toBe("/story?format=motionStory&step=theme");
+    dom.fireEvent.click(view.getByRole("button", { name: "Comic book" }));
     dom.fireEvent.click(view.getByRole("button", { name: "Skip" }));
     expect(url()).toBe("/story?format=comicBook&step=mood");
     pop("/story?format=comicBook&step=theme");
     expect(view.getByRole("heading", { name: "What’s the theme?" })).toBeDefined();
+    dom.fireEvent.click(view.getByRole("button", { name: "Skip" }));
+    dom.fireEvent.click(view.getByRole("button", { name: "Back to Theme" }));
+    expect(view.getByRole("heading", { name: "What’s the theme?" })).toBeDefined();
+    expect(view.queryByRole("button", { name: "Back to Mood" })).toBeNull();
     pop("/");
     expect(view.getByRole("heading", { name: /Visualize your story/ })).toBeDefined();
     pop("/story?format=comicBook&step=mood");
     expect(view.getByRole("heading", { name: "Choose a visual mood" })).toBeDefined();
   });
 
-  for (const format of Object.keys(storyFormats) as StoryFormat[]) it(`illustrates every ${format} step with existing, sized, decorative pictures`, () => {
-    const pictures = (view: ReturnType<typeof dom.render>, selector: string, count: number) => {
-      const images = [...view.container.querySelectorAll(selector)];
-      expect(images).toHaveLength(count);
+  for (const format of Object.keys(storyFormats) as StoryFormat[]) it(`shows every ${format} step in its own world with existing, decorative pictures`, () => {
+    const pictures = (view: ReturnType<typeof dom.render>) => {
+      const images = [...view.container.querySelectorAll("img")];
+      expect(images.length).toBeGreaterThan(0);
       for (const image of images) {
         expect(image.getAttribute("alt")).toBe("");
-        expect(Number(image.getAttribute("width")) * Number(image.getAttribute("height"))).toBeGreaterThan(0);
         expect(existsSync(join(import.meta.dir, "../../../public", image.getAttribute("src")!))).toBe(true);
       }
-      return images.map(image => image.getAttribute("src")!);
+      return images.map(image => image.getAttribute("src")!).join();
     };
     for (const [mood, label] of Object.entries(storyFormats[format].moods)) {
       window.history.replaceState(null, "", `/story?format=${format}&step=theme`);
       const view = dom.render(<StoryWorkspace getToken={getToken} restoreDraft={false} />);
       const click = (name: string) => dom.fireEvent.click(view.getByRole("button", { name }));
-      expect(new Set(pictures(view, ".studio-theme-grid img", 4)).size).toBe(4);
+      expect(new Set(pictures(view).match(/themes\/[\w-]+/g)).size).toBe(4);
       click(selectedTheme);
       expect(view.getByRole("button", { name: selectedTheme }).getAttribute("aria-pressed")).toBe("true");
       expect((view.getByLabelText(/Start with a short idea/) as HTMLInputElement).value).toBe(selectedTheme);
       click("Continue");
-      pictures(view, ".studio-mood-grid img", 2);
-      expect(view.getByRole("button", { name: label }).querySelector("img")?.getAttribute("src")).toBe(`/images/story/adventure/${mood}-door.webp`);
+      for (const other of Object.keys(storyFormats[format].moods)) expect(pictures(view)).toContain(`${other}-door.webp`);
       click(label);
-      expect(pictures(view, ".studio-art img", 1)).toEqual([`/images/story/adventure/${mood}-valley.webp`]);
-      expect(view.getByText(`Example: ${label}`)).toBeDefined();
+      expect(view.getByRole("heading", { name: "Choose a visual mood" })).toBeDefined();
+      expect(view.getAllByRole("button", { pressed: true }).map(item => item.textContent)).toEqual([label]);
+      click("Continue");
+      expect(pictures(view)).toContain(`/${mood}-`);
       dom.fireEvent.input(view.getByLabelText("Your story"), { target: { value: "A".repeat(60) } });
       click("Continue");
-      expect(pictures(view, ".studio-art img", 2)).toEqual([`/images/story/adventure/${mood}-hero.webp`, "/images/story/adventure/photo.webp"]);
-      expect(view.getByText(/^Example: a photo becomes the main character/)).toBeDefined();
+      pictures(view);
+      expect(view.getByRole("heading", { name: format === "motionStory" ? "Who’s the star?" : "Who’s our hero?" })).toBeDefined();
       view.unmount();
     }
     window.history.replaceState(null, "", `/story?format=${format}&step=result&result=x`);
-    const signedOut = dom.render(<StoryWorkspace getToken={getToken} restoreDraft={false} />);
-    pictures(signedOut, ".studio-art img", 1);
-    expect(signedOut.getByText(/^An example, not your story/)).toBeDefined();
+    pictures(dom.render(<StoryWorkspace getToken={getToken} restoreDraft={false} />));
+  });
+
+  it("starts a line without ever overwriting what was written", () => {
+    window.history.replaceState(null, "", "/story?format=comicBook&step=story");
+    const view = dom.render(<StoryWorkspace getToken={getToken} restoreDraft={false} />);
+    const text = () => (view.getByLabelText("Your story") as HTMLTextAreaElement).value;
+    dom.fireEvent.click(view.getByRole("button", { name: "Who’s there?" }));
+    expect(text()).toBe("There was once ");
+    dom.fireEvent.click(view.getByRole("button", { name: "What happens?" }));
+    expect(text()).toBe("Suddenly, ");
+    dom.fireEvent.input(view.getByLabelText("Your story"), { target: { value: "Suddenly, it rained." } });
+    dom.fireEvent.click(view.getByRole("button", { name: "The ending" }));
+    expect(text()).toBe("Suddenly, it rained.\nAnd in the end, ");
+  });
+
+  it("keeps the step being left out of reach during a turn, and honours a tap by finishing the turn", async () => {
+    motion.calm = false;
+    const animate = Object.getOwnPropertyDescriptor(window.Element.prototype, "animate")!;
+    Object.defineProperty(window.Element.prototype, "animate", { configurable: true, value: () => ({ finished: new Promise(() => {}), cancel() {} }) });
+    try {
+      window.history.replaceState(null, "", "/story?format=motionStory&step=theme");
+      const view = dom.render(<StoryWorkspace getToken={getToken} restoreDraft={false} />);
+      dom.fireEvent.click(view.getByRole("button", { name: "Skip" }));
+      const layers = () => [...view.container.querySelectorAll<HTMLElement>("[data-layer]")].map(layer => [layer.dataset.layer, layer.hasAttribute("inert")]);
+      expect(layers()).toEqual([["1", true], ["2", false]]);
+      expect(view.container.ownerDocument.activeElement).toBe(view.getByRole("heading", { name: "Choose a visual mood" }));
+      const later = spyOn(performance, "now").mockReturnValue(performance.now() + 350);
+      window.document.elementFromPoint = () => null as never;
+      dom.fireEvent.pointerDown(view.getByRole("button", { name: "Continue" }));
+      later.mockRestore();
+      expect(layers()).toEqual([["2", false]]);
+    } finally { Object.defineProperty(window.Element.prototype, "animate", animate); }
   });
 
   it("opens deep links with a preselected format, keeps steps that need a story on the story step, and returns home without a format", () => {
@@ -153,9 +195,8 @@ describe("Visualize your story", () => {
       window.history.replaceState(null, "", "/story?format=motionStory&step=result&result=video");
       const deep = dom.render(<StoryWorkspace getToken={getToken} isSignedIn restoreDraft={false} />);
       expect(await deep.findByRole("link", { name: "Download MP4" })).toBeDefined();
-      const link = dom.within(deep.getByRole("banner")).getByRole("link", { name: "My creations" });
+      const link = deep.getByRole("link", { name: "My creations" });
       expect(link.getAttribute("href")).toBe("/library");
-      expect(link.getAttribute("aria-current")).toBeNull();
       expect(deep.queryByRole("button", { name: /My stories|Back to studio/ })).toBeNull();
       deep.unmount();
       const signedOut = dom.render(<StoryWorkspace getToken={getToken} restoreDraft={false} requestSignIn={(_prepare, label) => <button type="button">{label}</button>} />);
@@ -169,7 +210,7 @@ describe("Visualize your story", () => {
     const signIn = (prepare: () => Promise<void>, label: string) => <button type="button" onClick={() => void prepare()}>{label}</button>;
     const first = dom.render(<StoryWorkspace getToken={getToken} restoreDraft={false} requestSignIn={signIn} />);
     const click = (name: string | RegExp) => dom.fireEvent.click(first.getByRole("button", { name }));
-    click(selectedTheme); click("Continue"); click("Bold & playful");
+    click(selectedTheme); click("Continue"); click("Bold & playful"); click("Continue");
     dom.fireEvent.input(first.getByLabelText("Your story"), { target: { value: "A".repeat(60) } });
     click("Continue");
     dom.fireEvent.change(first.getByLabelText("Upload a reference photo"), { target: { files: [new File(["photo"], "photo.jpg", { type: "image/jpeg" })] } });
@@ -181,7 +222,7 @@ describe("Visualize your story", () => {
     try {
       const view = dom.render(<StoryWorkspace getToken={getToken} isSignedIn />);
       expect(await view.findByAltText("Your reference photo")).toBeDefined();
-      expect(view.getByRole("heading", { name: "Add a reference photo" })).toBeDefined();
+      expect(view.getByRole("heading", { name: "Who’s our hero?" })).toBeDefined();
       expect(url()).toBe("/story?format=comicBook&step=photo");
       dom.fireEvent.click(view.getByRole("button", { name: "Back" }));
       expect((view.getByLabelText("Your story") as HTMLTextAreaElement).value).toBe("A".repeat(60));
@@ -223,18 +264,20 @@ describe("Visualize your story", () => {
       click(selectedTheme);
       click("Continue");
       expect(view.getByRole("heading", { name: "Choose a visual mood" })).toBeDefined();
-      expect(view.container.querySelector('img[src="/images/story/adventure/clay-miniatures-door.webp"]')).not.toBeNull();
       click("Warm & cinematic");
-      expect(view.getByText("30–800 characters")).toBeDefined();
+      click("Continue");
+      expect(view.getByText("30 more to go")).toBeDefined();
       const entry = view.getByLabelText("Your story");
       dom.fireEvent.input(entry, { target: { value: "🌙".repeat(801) } });
       expect((view.getByRole("button", { name: "Continue" }) as HTMLButtonElement).disabled).toBe(true);
+      expect(view.getByText("1 too many")).toBeDefined();
       dom.fireEvent.input(entry, { target: { value: "🌙".repeat(30) } });
       click("Back");
       click("Back");
       expect((view.getByLabelText(/Start with a short idea/) as HTMLInputElement).value).toBe(selectedTheme);
       click("Continue");
-      click("Warm & cinematic");
+      expect(view.getByRole("button", { name: "Warm & cinematic" }).getAttribute("aria-pressed")).toBe("true");
+      click("Continue");
       expect((view.getByLabelText("Your story") as HTMLTextAreaElement).value).toBe("🌙".repeat(30));
       click("Continue");
       const upload = view.getByLabelText("Upload a reference photo");
@@ -248,7 +291,8 @@ describe("Visualize your story", () => {
       await view.findByText(/6 of 10 available · 1 reserved/);
       click("Create story");
       await view.findByRole("heading", { name: "Your story is taking shape" });
-      expect(view.container.querySelector(".studio-art img")?.getAttribute("src")).toBe("/images/story/adventure/clay-miniatures-voyage.webp");
+      expect(view.container.querySelector('img[src^="/images/story/adventure/clay-miniatures-"]')).not.toBeNull();
+      expect(view.queryByRole("button", { name: /^Back/ })).toBeNull();
       expect(view.getByRole("link", { name: "See finished stories" }).getAttribute("href")).toBe("/examples");
     } finally { fetchMock.mockRestore(); }
   });
@@ -319,7 +363,7 @@ describe("Visualize your story", () => {
       expect(download.getAttribute("download")).toBe("story.mp4");
       expect(download.getAttribute("href")).toBe(view.container.querySelector("video")!.getAttribute("src"));
       expect(view.queryByRole("link", { name: /frame/i })).toBeNull();
-      expect(view.container.querySelector(".studio-art")).toBeNull();
+      expect(view.container.querySelector('img[src*="/adventure/"]')).toBeNull();
     } finally { fetchMock.mockRestore(); }
   });
 

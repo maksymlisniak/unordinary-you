@@ -1,8 +1,6 @@
 import type { StoryFormat } from "../../shared/story";
 
-export type Artwork = { src: string; width: number; height: number };
-
-/** Suggested themes. Each has a picture per format, `public/images/story/themes/<format>-<id>.webp`. */
+/** Suggested themes. Each has a picture per format, `public/images/story/themes/<format>-<id>.webp` (560 × 315). */
 export const storyThemes = [
   { id: "friendship", label: "An unlikely friendship" },
   { id: "home", label: "A place that feels like home" },
@@ -10,13 +8,49 @@ export const storyThemes = [
   { id: "dream", label: "A strange dream" },
 ] as const;
 
-export const themeArtwork = (format: StoryFormat, theme: (typeof storyThemes)[number]["id"]): Artwork =>
-  ({ src: `/images/story/themes/${format}-${theme}.webp`, width: 560, height: 315 });
+export const themeArtwork = (format: StoryFormat, theme: (typeof storyThemes)[number]["id"]) => `/images/story/themes/${format}-${theme}.webp`;
 
-/** One small adventure, drawn once in every mood, that moves on as the visitor does: a door is found (Mood), opened (Story), a person joins as the main character (Photo), and the journey is under way (waiting). */
-const scenes = { door: { width: 1200, height: 800 }, valley: { width: 960, height: 720 }, hero: { width: 880, height: 880 }, voyage: { width: 960, height: 720 } };
-export const adventureArtwork = (mood: string, scene: keyof typeof scenes): Artwork =>
-  ({ src: `/images/story/adventure/${mood}-${scene}.webp`, ...scenes[scene] });
+/**
+ * One small adventure, drawn once in every mood, that moves on as the visitor does: a door is found, opened, and a journey begins.
+ * The book also has it as tall pages, the comic as pencil drawings.
+ */
+export type Scene = "door" | "valley" | "voyage";
+export const scenes: readonly Scene[] = ["door", "valley", "voyage"];
+export const sceneArtwork = (mood: string, scene: Scene, cut?: "page" | "pencil") => `/images/story/adventure/${mood}-${scene}${cut ? `-${cut}` : ""}.webp`;
 
-/** A generated photo of a fictional person, the one drawn in every `hero` picture. */
-export const examplePhoto: Artwork = { src: "/images/story/adventure/photo.webp", width: 360, height: 360 };
+/** Papers, props and rooms the three worlds are made of. */
+export const worldArtwork = (name: "book" | "paper" | "wreath" | "sketch" | "hero-pencil" | "studio" | "wall") => `/images/story/world/${name}.webp`;
+
+/** Every picture a step shows, so it can be ready before the step opens. Steps are numbered as in the flow: 1 theme … 5 result. */
+export function stepArtwork({ format, step, moods, mood, stacked }: { format: StoryFormat; step: number; moods: readonly string[]; mood: string; stacked: boolean }): string[] {
+  const all = (cut?: "page" | "pencil") => scenes.map(scene => sceneArtwork(mood, scene, cut));
+  const themes = storyThemes.map(({ id }) => themeArtwork(format, id));
+  if (format === "comicBook") return [[], themes, moods.map(item => sceneArtwork(item, "door")), [...all("pencil"), ...all()],
+    [worldArtwork("hero-pencil"), sceneArtwork(mood, "voyage")], [...all("pencil"), ...all()]][step] ?? [];
+  if (format === "motionStory") return [worldArtwork(stacked ? "wall" : "studio"), ...stacked ? [worldArtwork("paper")] : [],
+    ...[[], themes, moods.map(item => sceneArtwork(item, "door")), all(), [], all()][step] ?? []];
+  const page = (scene: Scene) => sceneArtwork(mood, scene, stacked ? undefined : "page");
+  return [worldArtwork(stacked ? "paper" : "book"), ...[[], themes,
+    [...moods.map(item => sceneArtwork(item, "door")), ...stacked ? [] : moods.map(item => sceneArtwork(item, "door", "page"))],
+    [page("valley")], [worldArtwork("wreath"), worldArtwork("sketch"), ...stacked ? [] : [page("voyage")]], [page("voyage")]][step] ?? []];
+}
+
+const ready = new Set<string>();
+const loading = new Map<string, Promise<void>>();
+function load(src: string) {
+  let promise = loading.get(src);
+  if (!promise) {
+    const image = new Image();
+    image.src = src;
+    // A picture that fails to load must not hold the visitor back; a later step tries it again.
+    promise = image.decode().then(() => { ready.add(src); }, () => { loading.delete(src); });
+    loading.set(src, promise);
+  }
+  return promise;
+}
+
+/** Loads and decodes pictures. Answers `undefined` when all of them can be painted at once, or a promise that settles when they can, or after `limit` ms. */
+export function loadArtwork(sources: string[], limit = 2500): Promise<void> | undefined {
+  if (typeof Image === "undefined" || sources.every(src => ready.has(src))) return;
+  return Promise.race([Promise.all(sources.map(load)).then(() => undefined), new Promise<void>(resolve => setTimeout(resolve, limit))]);
+}
