@@ -6,6 +6,7 @@ import { BookScene, BookStep, bookFont, turnPage } from "./BookWorld";
 import { ComicScene, ComicStep, comicFont, panPage } from "./ComicWorld";
 import { FilmScene, FilmStep, filmFont, rollFilm } from "./FilmWorld";
 import { steps, type StoryFlow } from "./flow";
+import { useOpening } from "./opening";
 import { usePreload, useStacked, useTurns } from "./motion";
 import { photoTypes } from "./StepParts";
 
@@ -21,10 +22,11 @@ const doubleTap = 300;
 const beforeSpending = 700;
 
 /** The chosen format's world, with the step the flow is at. It shows and turns; the flow itself lives in StoryStudio. */
-export function StoryWorld({ flow }: { flow: StoryFlow }) {
+export function StoryWorld({ flow: current }: { flow: StoryFlow }) {
+  const flow = useOpening(current);
   const { format, step } = flow;
-  // An opened story is shown in its own mood, which may differ from the draft’s.
-  const made = step === 5 ? flow.result?.mood : undefined;
+  // An opened story is shown in its own mood, which may differ from the draft’s. While it opens that is not known, so one mood stands for all.
+  const made = step !== 5 ? undefined : flow.resultState === "loading" ? Object.keys(storyFormats[format].moods)[0] : flow.result?.mood;
   const mood = made && Object.hasOwn(storyFormats[format].moods, made) ? made : flow.mood;
   const stacked = useStacked(format);
   const stage = useRef<HTMLElement>(null);
@@ -66,7 +68,7 @@ export function StoryWorld({ flow }: { flow: StoryFlow }) {
   const shown = view.from === undefined ? [view.step] : [view.from, view.step];
   return <div className={`story-world sw-${name}`} data-stacked={stacked} data-turning={view.from !== undefined} aria-busy={waiting} onPointerDownCapture={press} onClickCapture={click}>
     <link rel="stylesheet" href={`https://fonts.googleapis.com/css2?family=${font}&display=swap`} />
-    <SceneHeader label="Story progress" steps={steps} current={view.step - 1} disabled={flow.busy} onStep={view.step < 5 ? index => flow.go(index + 1) : undefined} />
+    <SceneHeader label="Story progress" steps={steps} current={view.step - 1} disabled={flow.busy} isSignedIn={flow.isSignedIn} authLoading={flow.authLoading} account={flow.account} signIn={flow.signIn("Sign in")} onStep={view.step < 5 ? index => flow.go(index + 1) : undefined} />
     <main ref={stage} className="sw-stage">
       <Scene stacked={stacked}>
         {shown.sort().map(at => <div key={`${view.format}-${at}`} className="sw-layer" data-layer={at} inert={at !== view.step} aria-hidden={at !== view.step || undefined}>

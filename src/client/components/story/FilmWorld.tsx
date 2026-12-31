@@ -5,7 +5,7 @@ import { copy } from "./copy";
 import type { StepProps, StoryFlow } from "./flow";
 import { play, type TurnAnimation } from "./motion";
 import { ChangingPicture, Fill } from "./Pictures";
-import { Opened, ResultText, storyProgress } from "./ResultParts";
+import { ResultText, storyProgress } from "./ResultParts";
 import { Foot, MoodChoices, Photo, PhotoNotes, PhotoSlot, StepForm, StepHeading, StoryField, ThemeChoices, ThemeField } from "./StepParts";
 
 /** A small film studio: a projection screen and a script page. On a phone they share a wall. */
@@ -56,7 +56,7 @@ function Screen({ flow, step, stacked, choosePhoto }: StepProps) {
   if (step === 2) return <MoodChoices flow={flow} listed={!stacked} />;
   if (step === 3) return <><ChangingPicture change="roll" order={written} src={sceneArtwork(flow.mood, scenes[written])} /><Timeline clock amount={Math.min(1, flow.count / 330)} /></>;
   if (step === 4) return <PhotoSlot flow={flow} choosePhoto={choosePhoto} className="fm-test" label={false}><TestCard /><Photo flow={flow} /></PhotoSlot>;
-  if (flow.resultState === "ready" && flow.preview) return <Opened flow={flow} />;
+  if (flow.resultState === "ready" && flow.preview) return <video className="sw-video" src={flow.preview.url} controls playsInline />;
   return <><ChangingPicture change="roll" order={shot} src={sceneArtwork(flow.mood, scenes[shot % 3])} />{making && <Timeline amount={storyProgress(flow) ?? 0} />}</>;
 }
 

@@ -1,6 +1,7 @@
 import type { FormEvent, MouseEvent, ReactNode } from "react";
 import type { StoryFormat } from "../../../shared/story";
 import type { Balance } from "../../lib/useCredits";
+import type { OpenedPages } from "../../lib/useStoryPages";
 import type { StoryJob } from "../CreationCard";
 
 export const steps = ["Theme", "Mood", "Story", "Photo", "Result"] as const;
@@ -34,6 +35,8 @@ export type StoryFlow = {
   authLoading: boolean;
   result?: StoryJob;
   preview?: { url: string; video: boolean };
+  /** The finished story's pages, for the formats that have them. */
+  pages?: OpenedPages;
   getToken: () => Promise<string | null>;
   go: (step: number) => void;
   setTheme: (theme: string) => void;
@@ -43,6 +46,7 @@ export type StoryFlow = {
   removePhoto: () => void;
   create: (event: FormEvent) => void;
   startOver: (event: MouseEvent<HTMLAnchorElement>) => void;
+  account?: ReactNode;
   signIn: (label: "Sign in" | "Sign in to create") => ReactNode;
 };
 

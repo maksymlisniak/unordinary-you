@@ -3,7 +3,7 @@ import { sceneArtwork, storyThemes, themeArtwork, worldArtwork } from "../../lib
 import type { StepProps, StoryFlow } from "./flow";
 import { play, type TurnAnimation } from "./motion";
 import { ChangingPicture, Fill, InkedPicture } from "./Pictures";
-import { BookReader } from "./BookReader";
+import { Reader } from "./Reader";
 import { ResultText, storyProgress } from "./ResultParts";
 import { Foot, MoodChoices, Photo, PhotoNotes, PhotoSlot, StepForm, StepHeading, StoryField, ThemeChoices, ThemeField } from "./StepParts";
 
@@ -64,7 +64,7 @@ function Picture({ flow, step, stacked }: Pick<StepProps, "flow" | "step" | "sta
   if (step === 1) return <TitlePage flow={flow} />;
   if (step === 5) {
     const progress = storyProgress(flow);
-    return <span className="bk-picture">{flow.resultState === "active" || flow.resultState === "loading"
+    return <span className="bk-picture">{flow.resultState === "active"
       ? <InkedPicture mood={flow.mood} scene="voyage" cut={cut} amount={progress ?? 0} /> : <Fill src={sceneArtwork(flow.mood, "voyage", cut)} />}</span>;
   }
   return <span className="bk-picture">
@@ -73,8 +73,19 @@ function Picture({ flow, step, stacked }: Pick<StepProps, "flow" | "step" | "sta
   </span>;
 }
 
+/** The cleared table with the finished book. Made just now, it takes the place of the open book gently; opened later, it is simply there. */
+function Finished({ flow, children }: { flow: StoryFlow; children: ReactNode }) {
+  const [justMade] = useState(flow.resultState === "ready");
+  return <div className="bk-finished" data-just-made={justMade || undefined}><Fill src={worldArtwork("table")} /><ResultText flow={flow} />{children}</div>;
+}
+
 export function BookStep({ flow, step, stacked, choosePhoto }: StepProps) {
-  if (step === 5 && flow.resultState === "ready" && flow.preview) return <BookReader flow={flow} stacked={stacked} turn={turnPage} resting={<Picture flow={flow} step={step} stacked={stacked} />} />;
+  // A finished book is a book of its own: it lies on the table in place of the one it was made in. On a phone it lies on the page.
+  if (step === 5 && (flow.resultState === "loading" || flow.resultState === "ready")) {
+    const reader = <Reader flow={flow} drawing={sceneArtwork("garden-watercolor", "voyage", "page")} />;
+    return stacked ? <div className="bk-right"><div className="bk-page"><ResultText flow={flow}>{reader}</ResultText></div></div>
+      : <Finished flow={flow}>{reader}</Finished>;
+  }
   // Beside the page on a desktop; on a phone inside it, and only where the page has no picture of its own.
   const inside = stacked && (step === 3 || step === 5) ? <div className="bk-band"><Picture flow={flow} step={step} stacked /></div> : null;
   return <>

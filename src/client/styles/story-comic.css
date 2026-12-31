@@ -74,9 +74,6 @@
 .cm-s5 .cm-two { --cut: polygon(40px 0, 100% 0, calc(100% - 40px) 100%, 0 100%); margin-right: -20px; }
 .cm-s5 .cm-three { --cut: polygon(40px 0, 100% 0, 100% 100%, 0 100%); margin-left: -14px; }
 .sw-comic[data-stacked="false"] .cm-opened { grid-template: minmax(0, 1fr) / minmax(0, 1.25fr) minmax(0, 1fr); gap: 0 60px; }
-.sw-comic[data-stacked="false"] .cm-opened > .sw-result { grid-area: 1 / 2; align-self: center; max-height: 100%; overflow-y: auto; padding: 4px; }
-.cm-reader { grid-area: 1 / 1; display: grid; align-items: center; min-height: 0; container-type: size; }
-.cm-reader .viewer-stage { width: min(100%, calc((100cqh - 60px) * 2 / 3)); }
 .sw-comic .viewer-sheet { border: 3px solid var(--line); border-radius: 0; box-shadow: none; }
 
 .sw-comic[data-stacked="true"] { --gap: 8px; }

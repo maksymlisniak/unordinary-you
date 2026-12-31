@@ -3,8 +3,9 @@ import { sceneArtwork, scenes, worldArtwork } from "../../lib/story-artwork";
 import { copy } from "./copy";
 import type { StepProps, StoryFlow } from "./flow";
 import { play, type TurnAnimation } from "./motion";
+import { Reader } from "./Reader";
 import { Fill, InkedPicture } from "./Pictures";
-import { Opened, ResultText, storyProgress } from "./ResultParts";
+import { ResultText, storyProgress } from "./ResultParts";
 import { Foot, MoodChoices, Photo, PhotoNotes, PhotoSlot, StepForm, StepHeading, StoryField, ThemeChoices, ThemeField } from "./StepParts";
 
 /** Reduces a photo to a few flat inks, so it looks printed into its panel. */
@@ -44,12 +45,12 @@ const Tail = ({ stacked }: { stacked: boolean }) => stacked
 
 export function ComicStep({ flow, step, stacked, choosePhoto }: StepProps) {
   if (step === 5) {
-    const opened = flow.resultState === "ready" && flow.preview;
+    const opened = flow.resultState === "ready" || flow.resultState === "loading";
     const progress = storyProgress(flow) ?? 0;
-    const made = flow.resultState === "active" || flow.resultState === "loading" ? progress * 3 : 3;
+    const made = flow.resultState === "active" ? progress * 3 : 3;
     return <div className={`cm-sheet cm-s5 ${opened ? "cm-opened" : ""}`}>
-      <ResultText flow={flow}>{stacked && <Opened flow={flow} />}</ResultText>
-      {opened ? !stacked && <div className="cm-reader"><Opened flow={flow} /></div> : <Panels flow={flow} amount={index => made - index} />}
+      <ResultText flow={flow}>{stacked && opened && <Reader flow={flow} drawing={sceneArtwork("newsprint-pop", "voyage", "pencil")} />}</ResultText>
+      {opened ? !stacked && <Reader flow={flow} drawing={sceneArtwork("newsprint-pop", "voyage", "pencil")} /> : <Panels flow={flow} amount={index => made - index} />}
     </div>;
   }
   return <StepForm flow={flow} step={step} className={`cm-sheet cm-s${step}`}>

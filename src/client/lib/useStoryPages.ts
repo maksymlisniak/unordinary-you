@@ -2,13 +2,16 @@ import { useEffect, useState } from "react";
 import { readFrames } from "../components/comic-strips";
 import type { Art, Manifest } from "../components/StoryPages";
 
-/** The pages of the user's own finished story: what they say first, then their pictures, all at once. `images` is empty until then; one that failed is missing from it. */
-export function useStoryPages(id: string, getToken: () => Promise<string | null>) {
+export type OpenedPages = { manifest?: Manifest; images: (Art | undefined)[]; failed: boolean };
+
+/** The pages of the user's own finished story, once its id is given: what they say first, then their pictures, all at once. `images` is empty until then; one that failed is missing from it. */
+export function useStoryPages(id: string | undefined, getToken: () => Promise<string | null>): OpenedPages {
   const [manifest, setManifest] = useState<Manifest>();
   const [images, setImages] = useState<(Art | undefined)[]>([]);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    if (!id) return;
     const controller = new AbortController();
     const urls: string[] = [];
     setManifest(undefined); setImages([]); setFailed(false);

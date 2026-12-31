@@ -19,7 +19,7 @@ export const scenes: readonly Scene[] = ["door", "valley", "voyage"];
 export const sceneArtwork = (mood: string, scene: Scene, cut?: "page" | "pencil") => `/images/story/adventure/${mood}-${scene}${cut ? `-${cut}` : ""}.webp`;
 
 /** Papers, props and rooms the three worlds are made of. */
-export const worldArtwork = (name: "book" | "paper" | "wreath" | "sketch" | "hero-pencil" | "studio" | "wall") => `/images/story/world/${name}.webp`;
+export const worldArtwork = (name: "book" | "table" | "paper" | "wreath" | "sketch" | "hero-pencil" | "studio" | "wall") => `/images/story/world/${name}.webp`;
 
 /** Every picture a step shows, so it can be ready before the step opens. Steps are numbered as in the flow: 1 theme … 5 result. */
 export function stepArtwork({ format, step, moods, mood, stacked }: { format: StoryFormat; step: number; moods: readonly string[]; mood: string; stacked: boolean }): string[] {
@@ -32,7 +32,7 @@ export function stepArtwork({ format, step, moods, mood, stacked }: { format: St
   const page = (scene: Scene) => sceneArtwork(mood, scene, stacked ? undefined : "page");
   return [worldArtwork(stacked ? "paper" : "book"), ...[[], themes,
     [...moods.map(item => sceneArtwork(item, "door")), ...stacked ? [] : moods.map(item => sceneArtwork(item, "door", "page"))],
-    [page("valley")], [worldArtwork("wreath"), worldArtwork("sketch"), ...stacked ? [] : [page("voyage")]], [page("voyage")]][step] ?? []];
+    [page("valley")], [worldArtwork("wreath"), worldArtwork("sketch"), ...stacked ? [] : [page("voyage")]], [page("voyage"), ...stacked ? [] : [worldArtwork("table")]]][step] ?? []];
 }
 
 const ready = new Set<string>();

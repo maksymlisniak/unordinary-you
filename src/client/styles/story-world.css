@@ -35,6 +35,7 @@ a.sw-link { display: inline-flex; align-items: center; }
 .sw-next, .story-world .sw-signin button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 20px; border-radius: 99px; background: var(--accent); color: #fff8ea; font-size: 15px; font-weight: 700; white-space: nowrap; transition: background .15s; }
 @media (hover: hover) { .sw-next:hover:not(:disabled), .story-world .sw-signin button:hover:not(:disabled) { background: #711e27; } }
 .sw-next:disabled, .story-world .sw-signin button:disabled { background: #8a6a4645; color: #4d3d2e; }
+.sw-next[data-waiting] { background: #8a6a4645; color: #4d3d2e; }
 .story-world .sw-signin button { text-decoration: none; }
 .sw-signin { white-space: normal; }
 .sw-cost { margin-bottom: 6px; font-size: 13.5px; line-height: 1.4; }
@@ -54,6 +55,8 @@ a.sw-link { display: inline-flex; align-items: center; }
 
 .sw-photo-notes { color: var(--muted); font-size: 13.5px; }
 .sw-face { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: cover; object-position: 50% 25%; animation: sw-face .6s ease both; }
+/* Something finished comes up over what stood in for it. As long as useArriving in opening.ts. */
+@keyframes sw-arrive { from { opacity: 0; } }
 @keyframes sw-face { from { opacity: 0; } }
 
 .sw-result { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; min-height: 0; font-size: 15px; }
@@ -72,7 +75,18 @@ a.sw-link { display: inline-flex; align-items: center; }
 .story-world .studio-details { width: 100%; margin: 0; padding: 12px 0 0; }
 .story-world .studio-link { min-height: 44px; color: var(--link); font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
 .story-world .story-viewer { width: 100%; padding: 0; border: 0; background: none; }
-.sw-video { width: 100%; height: 100%; background: #0c0a0d; object-fit: contain; }
+/* A finished book or comic: the viewer on the left, the words beside it. */
+.sw-reader { grid-area: 1 / 1; display: grid; align-items: center; width: 100%; min-height: 0; }
+.sw-reader > * { grid-area: 1 / 1; min-width: 0; }
+.sw-reader > [data-arriving] { animation: sw-arrive .6s ease both; }
+.sw-reader .viewer-controls { min-height: 2.75rem; }
+.sw-blank .sw-fill { animation: sw-wait 1.8s ease-in-out infinite alternate; }
+@keyframes sw-wait { from { opacity: .3; } to { opacity: .65; } }
+.story-world[data-stacked="false"] .sw-reader { container-type: size; }
+.story-world[data-stacked="false"] .sw-reader .viewer-stage { width: min(100%, calc((100cqh - 60px) * 2 / 3)); }
+/* From the top, so the heading stays while the words under it change. */
+.story-world[data-stacked="false"] :is(.cm-opened, .bk-finished) > .sw-result { --top: clamp(30px, 17svh, 200px); grid-area: 1 / 2; align-self: start; max-height: calc(100% - var(--top)); margin-top: var(--top); overflow-y: auto; padding: 4px; }
+.sw-video { animation: sw-arrive .6s ease both; width: 100%; height: 100%; background: #0c0a0d; object-fit: contain; }
 
 [data-stacked="true"] h1 { font-size: 29px; }
 [data-stacked="true"] .sw-stage, [data-stacked="true"] .fm-layer { display: grid; grid-template: minmax(100svh, auto) / minmax(0, 1fr); }

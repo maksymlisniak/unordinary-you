@@ -11,12 +11,25 @@
 .scene-trail button:hover i { transform: scale(1.35); }
 .scene-trail [aria-current] { padding: 0 6px; }
 .scene-trail [aria-current] span { padding: 0 12px; border-radius: 9px; background: var(--accent); color: #fff8ea; font-size: 14px; font-weight: 700; line-height: 26px; text-shadow: none; }
-.scene-account { display: grid; place-items: center; margin: 0 -8px 0 8px; }
+/* The account: the profile picture, or the way to sign in as plain words. */
+.scene-account { display: grid; place-items: center; min-width: 44px; min-height: 44px; margin: 0 -8px 0 12px; }
+.scene-account > i { width: 28px; height: 28px; border-radius: 50%; background: currentColor; opacity: .16; }
 .scene-account button { display: grid; place-items: center; min-width: 44px; min-height: 44px; }
+.scene-header .scene-signin { position: relative; margin-left: 18px; }
+.scene-header .scene-signin button { width: auto; min-height: 44px; padding: 0; border-radius: 4px; background: none; color: inherit; font-size: 15px; font-weight: 700; text-decoration: none; text-shadow: inherit; white-space: nowrap; }
+.scene-header .scene-signin button:hover { text-decoration: underline; text-underline-offset: 4px; }
+.scene-header .scene-signin p { position: absolute; top: 100%; right: 0; width: min(300px, 80vw); margin: 0; padding: 10px 14px; background: #fffaf0; color: #7a1c24; font-size: 14px; text-shadow: none; box-shadow: 0 4px 16px #0004; }
+/* On a phone the way so far is a count, so the account has room. */
+@media (max-width: 519.98px) {
+  .scene-trail { margin-right: 0; }
+  .scene-trail li:not([aria-current]) { display: none; }
+  .scene-trail [aria-current] { padding: 0; }
+  .scene-trail [aria-current] span::after { content: attr(data-count); margin-left: 6px; font-weight: 500; opacity: .85; }
+  .scene-account { margin-left: 2px; }
+  .scene-header .scene-signin { margin-left: 12px; }
+}
 @media (max-width: 350px) {
   .scene-logo { font-size: 17px; }
-  .scene-trail li { min-width: 20px; }
-  .scene-trail button { width: 36px; margin: 0 -8px; } /* Wider ones would cover the next dot. */
-  .scene-trail [aria-current] { padding: 0 3px; }
   .scene-trail [aria-current] span { padding: 0 9px; font-size: 13px; }
+  .scene-header .scene-signin button { font-size: 14px; }
 }

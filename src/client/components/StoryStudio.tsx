@@ -220,7 +220,7 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
     setMood: value => { change(); setMood(value); },
     setStory: value => { change(); setStory(value); },
     removePhoto: () => { change(); setPhoto(null); setPhotoError(""); },
-    signIn: label => requestSignIn?.(prepareSignIn, label),
+    account, signIn: label => requestSignIn?.(prepareSignIn, label),
   }} />;
 
   return <>

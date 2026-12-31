@@ -365,19 +365,25 @@ describe("portrait scene", () => {
       expect((await view.findByRole("alert")).textContent).toContain("won't be submitted again automatically");
       expect(view.getByText(/Please contact support before trying again/)).toBeDefined();
       expect(view.getByRole("link", { name: "My creations" })).toBeDefined();
-      expect(view.queryByRole("button")).toBeNull();
+      expect(view.getAllByRole("button").map(button => button.textContent)).toEqual(["Account"]);
       expect(requests.some(request => request.startsWith("POST"))).toBe(false);
     });
   });
 
-  it("lets a signed-out visitor add a photo and offers sign-in only then", () => {
+  it("lets a signed-out visitor add a photo and offers sign-in for creating only then; the header always holds the account", () => {
     const view = open(photoStep, { isSignedIn: false, userId: null });
-    expect(view.queryByRole("button", { name: /Sign in/ })).toBeNull();
+    const banner = dom.within(view.getByRole("banner"));
+    expect(banner.getByRole("button", { name: "Sign in" })).toBeDefined();
+    expect(view.queryByRole("button", { name: "Sign in to create" })).toBeNull();
     addPhoto(view);
     expect(view.getByRole("button", { name: "Sign in to create" })).toBeDefined();
     view.rerender(<PortraitWorkspace getToken={getToken} authLoading initialStyles={styles} restoreDraft={false} requestSignIn={signIn} />);
     expect(create(view).disabled).toBe(true);
     expect(view.getByText("Loading sign-in…")).toBeDefined();
+    expect(banner.getByRole("status", { name: "Loading account" })).toBeDefined();
+    view.rerender(<PortraitWorkspace getToken={getToken} isSignedIn account={<button>Account</button>} initialStyles={styles} restoreDraft={false} requestSignIn={signIn} />);
+    expect(banner.getByRole("button", { name: "Account" })).toBeDefined();
+    expect(banner.queryByRole("button", { name: "Sign in" })).toBeNull();
   });
 
   it("says when a style is unavailable and lets another be picked", async () => {
