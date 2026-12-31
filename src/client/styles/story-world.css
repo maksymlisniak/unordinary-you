@@ -1,0 +1,114 @@
+/* What the three story studios share. Each studio adds its own file: story-book.css, story-comic.css, story-film.css. */
+.story-world { --ink-colour: #2a2018; --muted: #574634; --accent: #892c32; --gutter: max(20px, calc(50vw - 640px)); --link: #7d262c; --studio-ink: var(--ink-colour); --studio-muted: var(--muted); --studio-line: #8a6a4650; --studio-accent: var(--accent); --display: "Bricolage Grotesque", sans-serif;
+  position: relative; isolation: isolate; overflow-x: clip; color: var(--ink-colour); font-family: "Albert Sans", system-ui, sans-serif; line-height: 1.35; }
+.story-world :is(button, a, input, textarea) { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.story-world button { cursor: pointer; }
+.story-world :disabled { cursor: default; }
+.story-world :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+.story-world :is(textarea, .sw-theme-field input):focus-visible { outline: 0; }
+.story-world[aria-busy="true"] { cursor: progress; }
+/* The scene goes to the edges: no site footer while a story is made. */
+body:has(.story-world) > footer { display: none; }
+
+:is(.sw-film, .sw-book[data-stacked="false"]) .scene-header { color: #fff3dc; text-shadow: 0 1px 6px #0008; }
+
+.sw-stage { position: relative; min-height: 100svh; overflow: hidden; }
+.sw-fill { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: cover; user-select: none; }
+.sw-shot, .sw-ink { position: absolute; inset: 0; overflow: hidden; }
+.sw-ink { clip-path: polygon(0 0, calc(var(--ink) * 1% + 9%) 0, calc(var(--ink) * 1% - 9%) 100%, 0 100%); transition: clip-path .9s cubic-bezier(.3, 0, .2, 1); }
+.sw-undrawn { opacity: .38; filter: grayscale(1) sepia(.5) contrast(.8); }
+
+.story-world h1 { font: 800 clamp(26px, 2.45vw, 38px)/1 var(--display); letter-spacing: -.035em; }
+.story-world h1:focus { outline: 0; }
+.sw-head p { margin-top: 7px; color: var(--muted); font-size: 15px; }
+.story-world textarea { flex: 1; width: 100%; min-height: 64px; border: 0; border-radius: 0; outline: 0; resize: none; background: none; caret-color: var(--accent); }
+.story-world textarea::placeholder, .story-world input::placeholder { color: #6d5844; opacity: 1; }
+.sw-starters { display: flex; flex-wrap: wrap; gap: 0 18px; font-size: 14px; white-space: nowrap; }
+.sw-starters button, .sw-link { min-height: 44px; color: var(--link); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+a.sw-link { display: inline-flex; align-items: center; }
+.sw-error, .story-world .studio-error { color: #9c1f28; font-size: 14px; font-weight: 600; }
+
+.sw-foot { flex: none; color: var(--muted); font-size: 13px; }
+.sw-foot > div:last-child { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; white-space: nowrap; }
+.sw-foot #story-length { font-size: 13px; font-variant-numeric: tabular-nums; }
+.sw-back { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--ink-colour); font-size: 15px; font-weight: 600; }
+.sw-next, .story-world .sw-signin button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 20px; border-radius: 99px; background: var(--accent); color: #fff8ea; font-size: 15px; font-weight: 700; white-space: nowrap; transition: background .15s; }
+@media (hover: hover) { .sw-next:hover:not(:disabled), .story-world .sw-signin button:hover:not(:disabled) { background: #711e27; } }
+.sw-next:disabled, .story-world .sw-signin button:disabled { background: #8a6a4645; color: #4d3d2e; }
+.sw-next[data-waiting] { background: #8a6a4645; color: #4d3d2e; }
+.story-world .sw-signin button { text-decoration: none; }
+.sw-signin { white-space: normal; }
+.sw-cost { margin-bottom: 6px; font-size: 13.5px; line-height: 1.4; }
+.sw-cost strong { color: var(--ink-colour); }
+.sw-cost a, .sw-result p a { color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
+
+/* A picture to choose: a round mark, ticked when it is the one. */
+.sw-choice { position: relative; min-width: 0; min-height: 0; text-align: center; }
+.sw-choice-picture { position: relative; display: block; overflow: hidden; }
+.sw-choice b { font: 700 19px/1.25 var(--display); letter-spacing: -.02em; }
+.sw-choice b::before, .fm-list button::before { content: ""; display: inline-block; width: 1.05em; height: 1.05em; margin-right: .45em; vertical-align: -.16em; border: 2px solid currentColor; border-radius: 50%; }
+.sw-choice[aria-pressed="true"] b::before, .fm-list [aria-pressed="true"]::before { border-color: var(--accent); background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5 10.5l3.4 3.4L15 7' fill='none' stroke='%23fff8ea' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100%; }
+.sw-themes .sw-choice b { font-size: 15px; }
+
+.sw-theme-field label { color: var(--muted); font-size: 15px; }
+.sw-theme-field input { display: block; width: 100%; height: 44px; border: 0; border-radius: 0; outline: 0; background: none; caret-color: var(--accent); }
+
+.sw-photo-notes { color: var(--muted); font-size: 13.5px; }
+.sw-face { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; object-fit: cover; object-position: 50% 25%; animation: sw-face .6s ease both; }
+/* Something finished comes up over what stood in for it. As long as useArriving in opening.ts. */
+@keyframes sw-arrive { from { opacity: 0; } }
+@keyframes sw-face { from { opacity: 0; } }
+
+.sw-result { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; min-height: 0; font-size: 15px; }
+.sw-result p { color: var(--muted); }
+.sw-result .sw-error { color: #9c1f28; }
+.sw-small { font-size: 13.5px; }
+.sw-links { display: flex; gap: 20px; }
+.sw-progress { display: flex; gap: 6px; width: 100%; max-width: 320px; margin-top: 4px; }
+.sw-progress i { position: relative; flex: 1; height: 7px; overflow: hidden; border-radius: 2px; background: #8a6a4640; }
+.sw-progress i[data-state="done"] { background: var(--accent); }
+.sw-progress i[data-state="current"]::after, .sw-progress i[data-unknown]::after { content: ""; position: absolute; inset: 0; background: var(--accent); animation: sw-breathe 1.6s ease-in-out infinite alternate; }
+.sw-progress i[data-unknown]::after { width: 40%; animation-name: sw-run; }
+@keyframes sw-breathe { from { opacity: .15; } to { opacity: .7; } }
+@keyframes sw-run { from { transform: translateX(-20%); } to { transform: translateX(170%); } }
+.sw-result .sw-made { margin-top: -4px; font-size: 14px; font-weight: 600; }
+.story-world .studio-details { width: 100%; margin: 0; padding: 12px 0 0; }
+.story-world .studio-link { min-height: 44px; color: var(--link); font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+.story-world .story-viewer { width: 100%; padding: 0; border: 0; background: none; }
+/* A finished book or comic: the viewer on the left, the words beside it. */
+.sw-reader { grid-area: 1 / 1; display: grid; align-items: center; width: 100%; min-height: 0; }
+.sw-reader > * { grid-area: 1 / 1; min-width: 0; }
+.sw-reader { animation: sw-arrive .6s ease both; }
+/* A story opens on plain paper, the same for every format. Then its own studio comes in whole. */
+.sw-opening { background: #f7f1e3; }
+.sw-opening main { display: grid; place-items: center; min-height: 100svh; padding: 60px var(--gutter); }
+.sw-opening-words { display: grid; justify-items: center; gap: 16px; animation: sw-arrive .4s .3s ease both; }
+.story-world[data-opened] { animation: sw-paper .6s; }
+.story-world[data-opened] > .sw-stage, .story-world[data-opened]::before { animation: sw-arrive .6s ease both; }
+.story-world[data-opened] > .scene-header { animation: sw-header .6s; }
+@keyframes sw-paper { from, 95% { background-color: #f7f1e3; } }
+@keyframes sw-header { from { color: #2a2018; text-shadow: none; } }
+.cm-opened .sw-reader, .story-world[data-opened] :is(.cm-opened, .sw-reader, .sw-video, .bk-finished) { animation: none; }
+.sw-reader .viewer-controls { min-height: 2.75rem; }
+.sw-blank .sw-fill { opacity: .45; }
+.story-world[data-stacked="false"] .sw-reader { container-type: size; }
+.story-world[data-stacked="false"] .sw-reader .viewer-stage { width: min(100%, calc((100cqh - 60px) * 2 / 3)); }
+/* From the top, so the heading stays while the words under it change. */
+.story-world[data-stacked="false"] :is(.cm-opened, .bk-finished) > .sw-result { --top: clamp(30px, 17svh, 200px); grid-area: 1 / 2; align-self: start; max-height: calc(100% - var(--top)); margin-top: var(--top); overflow-y: auto; padding: 4px; }
+.sw-video { animation: sw-arrive .6s ease both; width: 100%; height: 100%; background: #0c0a0d; object-fit: contain; }
+
+[data-stacked="true"] h1 { font-size: 29px; }
+[data-stacked="true"] .sw-stage, [data-stacked="true"] .fm-layer { display: grid; grid-template: minmax(100svh, auto) / minmax(0, 1fr); }
+[data-stacked="true"] .sw-layer { position: relative; grid-area: 1 / 1; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; }
+[data-stacked="true"] .sw-themes .sw-choice b { font-size: 14px; line-height: 1.15; }
+@media (max-width: 400px) { .sw-starters { gap: 0 12px; font-size: 13px; } }
+@media (max-width: 350px) {
+  .sw-starters { gap: 0 7px; font-size: 11.5px; letter-spacing: -.02em; }
+  .sw-next, .story-world .sw-signin button { padding: 0 15px; }
+  .sw-head p, .sw-theme-field label { font-size: 14px; }
+  [data-stacked="true"] h1 { font-size: 25px; }
+  .story-world .sw-foot, .sw-foot #story-length { font-size: 12.5px; }
+  .sw-foot > div:last-child { gap: 5px; }
+  .sw-film .sw-foot { margin-right: -8px; margin-left: -8px; }
+}
+@media (prefers-reduced-motion: reduce) { .story-world *, .story-world *::before, .story-world *::after { animation: none !important; transition: none !important; } }

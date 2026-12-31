@@ -16,7 +16,7 @@ describe("SiteHeader", () => {
     expect(view.queryByRole("link", { name: "My creations" })).toBeNull();
   });
 
-  it("keeps the credits skeleton until the balance arrives, then shows the pill and My creations", () => {
+  it("keeps the credits skeleton until the balance arrives, then shows the credits and My creations", () => {
     const view = dom.render(<SiteHeader isSignedIn account={<button>Account</button>} />);
     expect(skeletons(view)).toEqual(["story-credit-skeleton"]);
     expect(view.getByRole("link", { name: "My creations" }).getAttribute("href")).toBe("/library");
@@ -24,6 +24,13 @@ describe("SiteHeader", () => {
     expect(skeletons(view)).toEqual([]);
     expect(view.getByText(/24 credits/)).toBeDefined();
     expect(view.getByRole("link", { name: "My creations" }).getAttribute("aria-current")).toBe("page");
+    expect(view.container.querySelector(".story-credit-count")?.textContent).not.toContain("reserved");
+  });
+
+  it("keeps reserved credits in the tooltip and the screen reader text only", () => {
+    const view = dom.render(<SiteHeader isSignedIn balance={{ ...balance, reserved: 1 }} account={<button>Account</button>} />);
+    expect(view.getByTitle("24 of 30 credits available, 1 reserved")).toBeDefined();
+    expect(view.getByText(", 1 reserved").className).toBe("sr-only");
   });
 
   it("shows no skeletons or library link once known signed out, and none when credits are unavailable", () => {

@@ -81,3 +81,7 @@ containers/story-renderer/__pycache__/
 /scripts/story-studio/
 /scripts/style-experiment/
 private/
+
+# Locally installed agent skills
+.claude/skills/
+skills-lock.json

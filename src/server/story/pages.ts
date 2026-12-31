@@ -69,7 +69,7 @@ export async function getStoryPage(env: StoryBindings, user: string, id: string,
   return { body: bytes, type };
 }
 
-const THUMBNAIL_WIDTH = 240;
+const THUMBNAIL_WIDTH = 640;
 const THUMBNAIL_QUALITY = 80;
 
 /**

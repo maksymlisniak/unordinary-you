@@ -10,6 +10,12 @@
 .landing-hero { margin-bottom: clamp(3rem, 6.5vw, 5rem); }
 .landing-hero .landing-title { max-width: 13em; text-wrap: balance; }
 .landing-hero .landing-intro { max-width: 36rem; margin: 1rem 0 1.5rem; }
+.landing-hero-art { display: block; width: 100%; max-width: 30rem; height: auto; margin: 1.75rem auto 0; }
+@media (width >= 52em) {
+  .landing-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: clamp(1.5rem, 3vw, 3rem); }
+  .landing-hero .landing-title { font-size: clamp(2.6rem, 5.1vw, 4.5rem); }
+  .landing-hero-art { max-width: none; margin: 0; }
+}
 .landing-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
 .landing-secondary { display: inline-flex; align-items: center; justify-content: center; min-height: 2.8rem; padding: .8rem 1.15rem; border: 1px solid var(--studio-accent); border-radius: 99px; color: var(--studio-accent); font-weight: 700; line-height: 1.2; }
 .landing-secondary:hover { background: #f4e3de; }
@@ -29,7 +35,7 @@
   .landing-link:hover svg { transform: none; }
 }
 /* Cards. One column (below 20em), rows with the picture on the left (20em to 48em), three columns (from 48em).
-   The picture area is square, or in rows at least 4:5 and as tall as the text needs. The picture itself is out of flow, so it cannot change the area. */
+   The picture area is square, or in rows at least square and as tall as the text needs. The picture itself is out of flow, so it cannot change the area. */
 .landing-cards { display: grid; grid-auto-rows: 1fr; gap: .75rem; }
 .landing-cards > li { display: grid; min-width: 0; }
 .landing-card { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; width: 100%; overflow: hidden; border: 1px solid var(--studio-line); border-radius: 1rem; background: #fffaf0; color: inherit; text-align: left; text-decoration: none; cursor: pointer; transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease; }
@@ -40,10 +46,10 @@
 .landing-card-detail { grid-area: detail; color: var(--studio-muted); font-size: .88rem; line-height: 1.4; text-wrap: balance; }
 .landing-card-arrow { grid-area: arrow; align-self: center; display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 50%; background: #f2e4d3; color: var(--studio-accent); transition: background-color .22s ease, color .22s ease; }
 @media (20em <= width < 48em) {
-  .landing-card { grid-template-columns: clamp(6.5rem, 30%, 9rem) minmax(0, 1fr); grid-template-rows: auto; }
-  /* The picture fills the row and is at least 4:5. Its minimum height is padding in the flow: with `min-height: 100%` and `aspect-ratio`, WebKit kept the old card height after a resize or rotation. */
+  .landing-card { grid-template-columns: clamp(7rem, 42%, 13rem) minmax(0, 1fr); grid-template-rows: auto; }
+  /* The picture fills the row and is at least square. Its minimum height is padding in the flow: with `min-height: 100%` and `aspect-ratio`, WebKit kept the old card height after a resize or rotation. */
   .landing-card-picture { aspect-ratio: auto; }
-  .landing-card-picture::before { content: ""; display: block; padding-top: 125%; }
+  .landing-card-picture::before { content: ""; display: block; padding-top: 100%; }
   .landing-card-copy { grid-template-areas: "title arrow" "detail arrow"; align-content: center; column-gap: .5rem; padding: .75rem; }
   .landing-card-copy > strong { font-size: 1.2rem; }
 }

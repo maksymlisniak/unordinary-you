@@ -97,30 +97,28 @@
   }
 }
 
-/* Wooden easel of the portrait flow. */
-.portrait-easel { position: relative; isolation: isolate; display: block; padding: 4% 6% 2%; background: linear-gradient(#efe6d7, #e6dac6); border-radius: .35rem; }
-.portrait-easel-stand { position: relative; z-index: -1; display: block; width: 100%; aspect-ratio: 100 / 150; height: auto; }
-.portrait-easel-frame { position: relative; display: block; }
-/* The portrait canvas: 3:4 like the 960 × 1280 output, resting on the ledge. */
-.portrait-easel--canvas { padding: 3% 5% 1%; }
-/* Art spans x 15–85 of the stand; its bottom edge rests on the ledge top (y 114.6 of 150). */
-.portrait-easel-canvas {
+/* Easel of the portrait flow: a photographed stand with a blank canvas, and the live canvas laid exactly over it. */
+.portrait-easel { position: relative; isolation: isolate; display: block; padding: 3% 7% 1%; background: linear-gradient(#efe6d7, #e6dac6); border-radius: .35rem; }
+/* Where the blank canvas is in easel-v1.webp; 3:4 like the 960 × 1280 output, its bottom edge on the ledge. Measure again when the picture changes. */
+.portrait-easel-frame { --canvas-left: 10.4%; --canvas-bottom: 20.92%; --canvas-width: 79.18%; position: relative; display: block; }
+.portrait-easel-stand { position: relative; z-index: -1; display: block; width: 100%; height: auto; aspect-ratio: 760 / 1221; }
+.portrait-easel-clamp { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; clip-path: inset(10% 40.65% 86.15% 40.55%); }
+.portrait-easel-canvas, .portrait-easel-frame::before { position: absolute; left: var(--canvas-left); bottom: var(--canvas-bottom); width: var(--canvas-width); aspect-ratio: 3 / 4; }
+/* Plain canvas behind the picture, seen only while it loads or if it fails. */
+.portrait-easel-frame::before { content: ""; z-index: -1; background: #f5eee3; }
+.portrait-easel-canvas { overflow: hidden; border-radius: 1px; }
+/* A photo or result lies on the canvas: soft turned edges and the shadow of the clamp. */
+.portrait-easel-canvas:has(> img)::after {
+  content: "";
   position: absolute;
-  left: 15%;
-  bottom: 23.6%;
-  width: 70%;
-  aspect-ratio: 3 / 4;
-  overflow: hidden;
-  border-radius: 1px;
-  /* Primed linen: fine woven texture and a slightly darker tacked edge. */
-  background:
-    repeating-linear-gradient(0deg, rgb(120 100 80 / .045) 0 1px, transparent 1px 3px),
-    repeating-linear-gradient(90deg, rgb(120 100 80 / .04) 0 1px, transparent 1px 3px),
-    #f8f3ea;
-  box-shadow: inset 0 0 0 2px #ece3d4, inset 0 0 12px rgb(120 100 80 / .12), 1px 0 0 #d9cdb8, 2px 1px 0 #c3b59d, 3px 4px 8px #3a2a1c38;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 15% 3% at 50% .5%, rgb(40 24 12 / .5), transparent);
+  box-shadow: inset 0 0 2px rgb(60 40 25 / .35), inset -1px -1px 1px rgb(60 40 25 / .25), inset 1px 1px 1px rgb(255 255 255 / .25);
 }
 .portrait-easel-canvas > img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .portrait-upload {
+  position: relative;
   display: flex;
   width: 100%;
   height: 100%;
@@ -128,11 +126,13 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  border: 1px dashed #9d8e7c;
-  padding: 12px;
+  padding: 16px;
   text-align: center;
   color: #7a1c24;
 }
+/* The drop area is drawn inside the canvas, so the canvas keeps its own edge; the focus ring stays inside the clipped canvas. */
+.portrait-upload::before { content: ""; position: absolute; inset: 5%; border: 1px dashed #9d8e7c; border-radius: 2px; pointer-events: none; }
+.portrait-upload:focus-visible { outline-offset: -4px; }
 /* Neutral blank canvas while a result link is opened: a soft shimmer, no upload affordance. */
 .portrait-easel-loading { position: absolute; inset: 0; background: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / .55) 50%, transparent 70%); background-size: 250% 100%; animation: portrait-easel-loading 1.6s ease-in-out infinite; }
 @keyframes portrait-easel-loading { from { background-position: 100% 0; } to { background-position: -100% 0; } }

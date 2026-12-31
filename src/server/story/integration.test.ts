@@ -1961,3 +1961,30 @@ describe("story list summary", () => {
     expect(storyPreview("ю".repeat(400)).endsWith("…")).toBe(true);
   });
 });
+
+describe("one story by id", () => {
+  it("finds a story older than the first page for its owner only", async () => {
+    const { mf, env, routes, list } = await setup();
+    const errors = spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const ids = Array.from({ length: 21 }, (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`);
+      for (const [index, id] of ids.entries()) await env.DB.prepare("INSERT INTO story_jobs (id,user_id,format,mood,status,stage,attempts,due_at,created_at,theme,story_preview,has_photo) VALUES (?,?,'comicBook','ligne-claire','ready',2,0,0,?,'A boat','It floated.',1)").bind(id, "owner", index + 1).run();
+      const get = (id: string, user = "owner") => routes.request(`/api/stories/${id}`, { headers: { "X-Test-User": user } }, env);
+      const page = await (await list()).json() as { jobs: { id: string }[] };
+      expect(page.jobs.some(job => job.id === ids[0])).toBe(false);
+      const response = await get(ids[0]);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+      expect(await response.json()).toEqual({ job: { id: ids[0], format: "comicBook", mood: "ligne-claire", status: "ready", stage: 2, total: stages.comicBook.length, createdAt: 1, theme: "A boat", storyPreview: "It floated.", hasPhoto: true } });
+      expect((await (await list()).json() as { jobs: object[] }).jobs[0]).toEqual((await (await get(ids[20])).json() as { job: object }).job);
+      for (const missing of [await get(ids[0], "stranger"), await get("00000000-0000-4000-8000-999999999999"), await get("nonsense")]) {
+        expect(missing.status).toBe(404);
+        expect(await missing.json()).toEqual({ error: "not_found" });
+      }
+      expect(errors).not.toHaveBeenCalled();
+      await env.DB.prepare("ALTER TABLE story_jobs RENAME TO unavailable").run();
+      expect((await get(ids[0])).status).toBe(503);
+      expect(errors.mock.calls.some(([entry]) => (entry as { event?: string }).event === "story_read_failed")).toBe(true);
+    } finally { errors.mockRestore(); await mf.dispose(); }
+  });
+});

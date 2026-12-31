@@ -1,0 +1,103 @@
+/* The children's book: an open book on a felt table; on phones and narrow windows a single page. */
+.sw-book { background: #14201a; }
+.bk-table { --h: min(calc((100cqh - 50px) / .86), calc(100cqw / 1.5 * 1.1)); position: absolute; inset: 0; container-type: size; }
+.sw-book[data-stacked="false"] .sw-stage { height: max(100svh, 540px); }
+.bk-book, .bk-spread { inset: auto; left: calc((100cqw - var(--h) * 1.5) / 2); top: calc(50px + (100cqh - 50px - var(--h)) / 2); width: calc(var(--h) * 1.5); height: var(--h); }
+.bk-book { object-fit: fill; mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent); }
+.bk-spread { position: absolute; perspective: 2600px; perspective-origin: 50% 50%; }
+.bk-spread .sw-layer { display: contents; }
+.bk-left, .bk-spread .bk-right { position: absolute; top: 9.2%; height: 80.1%; }
+.bk-left { left: 9.6%; width: 40.3%; transform-origin: 100% 50%; }
+.bk-spread .bk-right { left: 49.9%; width: 40.1%; transform-origin: 0 50%; }
+/* Turning halves are sheets of the book's own paper. */
+.bk-spread [data-turning] { background: url(/images/story/world/book.webp) 0 0 / 248.1% 124.84% no-repeat; }
+.bk-spread .bk-left[data-turning] { background-position: 16.08% 46.2%; }
+.bk-spread .bk-right[data-turning] { background-size: 249.4% 124.84%; background-position: 83.3% 46.2%; }
+.bk-spread [data-turning="under"] { z-index: 1; }
+.bk-spread [data-turning="top"] { z-index: 2; backface-visibility: hidden; -webkit-backface-visibility: hidden; will-change: transform; }
+/* Pictures lie on the paper with a thin soft edge. */
+.bk-picture, .sw-book .sw-choice-picture { mask-image: linear-gradient(90deg, transparent, #000 8px, #000 calc(100% - 8px), transparent), linear-gradient(transparent, #000 8px, #000 calc(100% - 8px), transparent); mask-composite: intersect; -webkit-mask-composite: source-in; }
+.bk-picture { position: relative; display: block; overflow: hidden; }
+.bk-left > .bk-picture { position: absolute; inset: 5% 6.5% 5% 9%; }
+/* The finished book lies on the same table, which is now clear. */
+.bk-table:has(.bk-finished) .bk-spread { inset: 0; width: auto; height: auto; perspective: none; }
+.bk-finished { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1.25fr) minmax(0, 1fr); gap: 0 60px; padding: 62px var(--gutter) 14px; }
+/* Made just now, it takes the place of the open book gently; opened later, it is simply there. */
+.bk-finished { animation: sw-arrive .6s ease both; }
+.bk-finished > :is(.sw-reader, .sw-result) { position: relative; }
+.bk-finished .viewer-sheet { box-shadow: 0 2px 4px #0007, 0 22px 46px -10px #000c; }
+.bk-finished { --ink-colour: #fff3dc; --muted: #e9dcc0; --link: #ffe0a8; --studio-ink: #fff3dc; --studio-muted: #e9dcc0; --studio-line: #fff3dc40; --studio-accent: #ffe0a8; color: var(--ink-colour); }
+.bk-finished .viewer-controls button { background: #fffaf0; color: #2a2018; }
+.bk-finished .viewer-controls button:hover:not(:disabled) { border-color: #ffe0a8; color: #892c32; }
+.bk-finished :focus-visible { outline-color: #ffe0a8; }
+.bk-finished .sw-result .sw-error { color: #ffc9bd; }
+.bk-finished .sw-progress i { background: #fff3dc40; }
+.bk-finished .sw-progress i::after { background: #ffe0a8 !important; }
+.bk-finished .sw-next[data-waiting] { background: #fff3dc2e; color: #fff3dc; }
+.bk-title { position: absolute; inset: 5% 6.5% 5% 9%; display: flex; flex-direction: column; justify-content: center; gap: 7%; }
+.bk-title .bk-picture { aspect-ratio: 16 / 10; }
+.bk-title p { padding: 0 6%; font: 500 clamp(24px, 2.6vw, 38px)/1.2 Literata, Georgia, serif; text-align: center; text-wrap: balance; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+
+.sw-book .sw-foot { margin-top: auto; }
+.bk-page { display: flex; flex-direction: column; }
+.bk-spread .bk-page { position: absolute; inset: 4% 5% 2.1% 6.7%; }
+.bk-spread .bk-page > .sw-result { flex: 1; overflow-y: auto; padding: 4px; margin: -4px; scrollbar-width: thin; }
+.sw-book textarea { margin-top: 12px; padding: 0 2px; background: repeating-linear-gradient(transparent 0 31px, #8a6a4650 31px 32px) local; font: 400 18px/32px Literata, Georgia, serif; }
+.sw-book textarea:focus { background-image: repeating-linear-gradient(transparent 0 31px, #892c3280 31px 32px); }
+.sw-book .sw-theme-field { margin-top: 8px; }
+.sw-book .sw-theme-field input { padding: 0 2px; border-bottom: 1px solid #8a6a4690; font: 400 19px Literata, Georgia, serif; }
+.sw-book .sw-theme-field input:focus { border-color: var(--accent); }
+.sw-book .sw-themes { flex: 1 1 0; display: grid; grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr)); gap: 10px 14px; min-height: 0; max-height: 400px; margin: 16px 0 4px; }
+.sw-book .sw-choice { display: flex; flex-direction: column; align-items: center; }
+.sw-book .sw-choice-picture { flex: 1; width: 100%; min-height: 0; }
+.sw-book .sw-choice b { padding-top: 4px; transition: color .25s; }
+.sw-book .sw-choice[aria-pressed="true"] b { color: var(--link); }
+.sw-book .sw-moods { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 10px; min-height: 0; padding: 10px 0; }
+.sw-book .sw-moods .sw-choice { flex: 0 1 230px; min-height: 96px; }
+.sw-book .sw-moods .sw-choice-picture { transition: opacity .3s, filter .3s; }
+.sw-book .sw-moods .sw-fill { object-position: 20% 40%; }
+.sw-book .sw-moods [aria-pressed="false"] .sw-choice-picture { opacity: .7; filter: saturate(.75); }
+@media (hover: hover) { .sw-book .sw-moods .sw-choice:hover .sw-choice-picture { opacity: 1; filter: none; } }
+
+.bk-hero { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 0; padding: 8px 0; text-align: center; }
+.bk-portrait { flex: 0 1 400px; display: flex; flex-direction: column; align-items: center; width: min(100%, 420px); min-height: 170px; }
+.bk-portrait > span { position: relative; flex: 1; min-height: 0; aspect-ratio: .86; margin: 14px 0 22px; transition: transform .5s; }
+.bk-portrait .bk-picture { position: absolute; inset: 0; background: #fff6e080; }
+.bk-portrait:hover:not(:disabled) > span, .bk-portrait[data-dragging="true"] > span { transform: scale(1.015); }
+.bk-portrait .sw-face { filter: sepia(.18) saturate(.92); }
+.bk-sketch { position: absolute; left: -8%; top: 6%; width: 116%; max-width: none; height: auto; transition: opacity .6s; }
+[data-photo="true"] .bk-sketch { opacity: 0; }
+/* Two sprigs of ivy hold the picture's corners. They are quarters of one garland. */
+.bk-portrait i { position: absolute; width: 56%; aspect-ratio: 1; background: url(/images/story/world/wreath.webp) 0 0 / 200% 200% no-repeat; }
+.bk-portrait i:nth-of-type(1) { left: -12%; top: -6.5%; }
+.bk-portrait i:nth-of-type(2) { right: -12%; bottom: -6.5%; background-position: 100% 100%; }
+.bk-portrait b { padding: 2px 0 6px; color: var(--link); font-size: 16px; font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+
+.bk-lights { position: absolute; inset: 0; pointer-events: none; }
+.bk-lights::before { content: ""; position: absolute; inset: 0; background: radial-gradient(60% 45% at 58% 42%, #ffbd59, transparent); mix-blend-mode: screen; opacity: calc(var(--glow) * .45); transition: opacity 1.2s; }
+.bk-lights i { position: absolute; width: 46px; height: 46px; margin: -23px; border-radius: 50%; background: radial-gradient(#fff3c9 0 6%, #ffc766b0 14%, transparent 68%); mix-blend-mode: screen; opacity: 0; transform: translateY(40px); transition: opacity 1.4s, transform 3.5s ease-out; }
+.bk-lights i[data-on="true"] { opacity: .95; transform: none; }
+
+/* One page. */
+.sw-book[data-stacked="true"] { background: #f3d9b0; }
+.sw-book[data-stacked="true"] .bk-right { display: grid; background: #f3d9b0 url(/images/story/world/paper.webp) center / 100% 100%; box-shadow: inset 22px 0 22px -20px #5a351499; }
+.sw-book[data-stacked="true"] .bk-page { min-width: 0; padding: 62px max(20px, calc(50% - 300px)) max(12px, env(safe-area-inset-bottom)); }
+.sw-book [data-turning="top"].sw-layer { z-index: 2; will-change: transform; }
+.sw-book [data-turning="top"].sw-layer::after { content: ""; position: absolute; top: 0; bottom: 0; left: 100%; width: 34px; background: linear-gradient(90deg, #2a160670, transparent); }
+.bk-band { flex: none; height: clamp(110px, 27svh, 250px); margin-top: 8px; }
+.bk-band .bk-picture { height: 100%; }
+.bk-band .sw-fill { object-position: 45% 42%; }
+.bk-page:has(.sw-result) .bk-band { height: clamp(160px, 38svh, 420px); margin: 0 0 18px; }
+[data-stacked="true"] .bk-page textarea { min-height: 96px; }
+.sw-book[data-stacked="true"] .sw-themes { flex: 1 0 auto; max-height: 580px; grid-template-rows: repeat(2, minmax(118px, 1fr)); margin: 14px 0 6px; }
+[data-stacked="true"] .bk-hero { padding: 6px 0 2px; }
+[data-stacked="true"] .bk-portrait { flex-basis: min(420px, 47svh); }
+.sw-book[data-stacked="true"] .sw-moods { justify-content: space-evenly; gap: 8px; padding: 8px 0 2px; }
+.sw-book[data-stacked="true"] .sw-moods .sw-choice { flex: 1 1 0; width: 100%; min-height: 110px; max-height: calc((min(100vw, 640px) - 40px) / 1.5 + 30px); transition: flex-grow .45s cubic-bezier(.4, 0, .2, 1); }
+.sw-book[data-stacked="true"] .sw-moods [aria-pressed="true"] { flex-grow: 1.55; }
+.sw-book[data-stacked="true"] .sw-moods [aria-pressed="false"] .sw-choice-picture { opacity: .85; filter: saturate(.8); }
+@media (max-height: 620px) {
+  .sw-book[data-stacked="true"] .bk-page { padding-top: 56px; padding-bottom: 6px; }
+  [data-stacked="true"] .bk-page textarea { min-height: 72px; margin-top: 8px; }
+  .bk-band { height: 96px; }
+}

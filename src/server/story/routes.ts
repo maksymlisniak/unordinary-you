@@ -4,7 +4,7 @@ import { storyPhotoLimit } from "../../shared/story";
 import type { AppEnv } from "../middlewares/auth";
 import type { StoryBindings } from "./jobs";
 import { errorFields, logFailure, requestJobId } from "../log";
-import { createStory, getStoryFile, listStories } from "./service";
+import { createStory, getStory, getStoryFile, listStories } from "./service";
 import { getStoryPage, getStoryPages, getStoryThumbnail } from "./pages";
 import { remove, type StoryDeletionEnv } from "./deletion";
 import { parsePageQuery } from "../pagination";
@@ -47,6 +47,18 @@ const readFailed = (id: string, view: string) => (error: unknown) => {
   logFailure("story_read_failed", { jobId: requestJobId(id), view, ...errorFields(error) });
   return undefined;
 };
+
+/** Owner-only. 404 when the story is missing or someone else's; 503 when that could not be found out. */
+storyRoutes.get("/:id", async c => {
+  c.header("Cache-Control", "private, no-store");
+  try {
+    const job = await getStory(c.env as StoryBindings, c.get("userId"), c.req.param("id"));
+    return job ? c.json({ job }) : c.json({ error: "not_found" }, 404);
+  } catch (error) {
+    readFailed(c.req.param("id"), "job")(error);
+    return c.json({ error: "Could not load this story. Try again in a moment." }, 503);
+  }
+});
 
 storyRoutes.get("/:id/file", async c => {
   const file = await getStoryFile(c.env as StoryBindings, c.get("userId"), c.req.param("id"));
