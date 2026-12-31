@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ClerkProvider, UserButton, useAuth } from "@clerk/react";
+import type { StoryFormat } from "../../shared/story";
 import { forgetPortraitJobs } from "../lib/portraitJobs";
 import { useNow } from "../lib/relativeTime";
 import { useCredits } from "../lib/useCredits";
@@ -8,17 +9,27 @@ import { CreationCard, storyActive, type Creation, type PortraitJob, type StoryJ
 import { PreservedSignIn } from "./PreservedSignIn";
 import { SiteHeader } from "./SiteHeader";
 
-type Filter = "all" | "story" | "portrait";
+type Filter = "all" | StoryFormat | "portrait";
+const filters: ReadonlyArray<readonly [Filter, label: string]> = [["all", "All"], ["childrensBook", "Books"], ["comicBook", "Comics"], ["motionStory", "Motion stories"], ["portrait", "Portraits"]];
+/** Where a filter's creations come from. The three story formats share one source and are told apart here. */
+const kindsOf = (filter: Filter): Kind[] => filter === "all" ? ["story", "portrait"] : filter === "portrait" ? ["portrait"] : ["story"];
 
 const itemKey = (item: Creation) => `${item.kind}-${item.job.id}`;
+/** Leaves out what was deleted here and the stories of other formats. */
+const hiddenBy = (filter: Filter, removed: ReadonlySet<string>) => (entry: { kind: Kind; job: { id: string } }) => {
+  const item = entry as Creation;
+  return removed.has(itemKey(item)) || (item.kind === "story" && filter !== "all" && item.job.format !== filter);
+};
 
 const empty = {
   all: <>Nothing here yet. <a className="studio-link" href="/">Visualize a story</a> or <a className="studio-link" href="/#portrait">make a portrait</a>.</>,
-  story: <>No stories yet. <a className="studio-link" href="/">Choose a format to start one</a>.</>,
+  childrensBook: <>No books yet. <a className="studio-link" href="/story?format=childrensBook&step=theme">Start one</a>.</>,
+  comicBook: <>No comics yet. <a className="studio-link" href="/story?format=comicBook&step=theme">Start one</a>.</>,
+  motionStory: <>No motion stories yet. <a className="studio-link" href="/story?format=motionStory&step=theme">Start one</a>.</>,
   portrait: <>No portraits yet. <a className="studio-link" href="/#portrait">Choose a portrait style</a>.</>,
 };
 
-const filterParam: Record<Filter, string | null> = { all: null, story: "stories", portrait: "portraits" };
+const filterParam: Record<Filter, string | null> = { all: null, childrensBook: "books", comicBook: "comics", motionStory: "motion-stories", portrait: "portraits" };
 function readLocation(): { filter: Filter; pages: number } {
   if (typeof window === "undefined") return { filter: "all", pages: 1 };
   const params = new URLSearchParams(window.location.search);
@@ -69,9 +80,10 @@ export function CreationsWorkspace({ getToken, isSignedIn, authLoading = false, 
   const list = useRef<HTMLUListElement>(null);
 
   // A source that failed before its first page is left out (with an alert) so the other one stays usable; polling retries it.
-  const kinds: Kind[] = (filter === "all" ? ["story", "portrait"] as Kind[] : [filter]).filter(kind => sources[kind].started || !failed);
+  const kinds: Kind[] = kindsOf(filter).filter(kind => sources[kind].started || !failed);
   const shown = pages * PAGE_SIZE;
-  const view = viewOf(sources, kinds, shown, entry => removed.has(itemKey(entry as Creation)));
+  const hidden = hiddenBy(filter, removed);
+  const view = viewOf(sources, kinds, shown, hidden);
   const items = view.visible as Creation[];
   const loaded = sources.story.started || sources.portrait.started;
   // Nothing is certain to be newest until the other source answers too: that is still loading, not an empty library.
@@ -98,9 +110,9 @@ export function CreationsWorkspace({ getToken, isSignedIn, authLoading = false, 
   }
 
   /** Pulls pages from whichever source bounds the merged order until `shown` entries are certain (or nothing is left). */
-  const fill = (wanted: Kind[], count: number, hidden: ReadonlySet<string>, signal?: AbortSignal) => enqueue(async () => {
+  const fill = (wanted: Kind[], count: number, hidden: ReturnType<typeof hiddenBy>, signal?: AbortSignal) => enqueue(async () => {
     for (let guard = 0; guard < 40; guard++) {
-      const { need } = viewOf(latest.current, wanted, count, entry => hidden.has(itemKey(entry as Creation)));
+      const { need } = viewOf(latest.current, wanted, count, hidden);
       if (!need || signal?.aborted) return;
       const source = latest.current[need];
       const page = await fetchPage(need, source.started ? source.cursor : null, signal);
@@ -121,9 +133,9 @@ export function CreationsWorkspace({ getToken, isSignedIn, authLoading = false, 
         if (first) {
           first = false;
           // Open with the pages in the URL; a failed source leaves the other one usable.
-          const results = await Promise.allSettled((filter === "all" ? ["story", "portrait"] as const : [filter]).map(kind => fill([kind], 1, new Set(), controller.signal)));
+          const results = await Promise.allSettled(kindsOf(filter).map(kind => fill([kind], 1, () => false, controller.signal)));
           if (controller.signal.aborted) return;
-          await fill(filter === "all" ? ["story", "portrait"] : [filter], shown, removed, controller.signal).catch(() => undefined);
+          await fill(kindsOf(filter), shown, hidden, controller.signal).catch(() => undefined);
           setFailed(results.some(result => result.status === "rejected"));
           return;
         }
@@ -147,7 +159,7 @@ export function CreationsWorkspace({ getToken, isSignedIn, authLoading = false, 
   // A filter switch or a delete can leave fewer certain entries than the shown count: top up quietly.
   useEffect(() => {
     if (!isSignedIn || !loaded || loadingMore || !view.need) return;
-    void fill(kinds, shown, removed).catch(() => setFailed(true));
+    void fill(kinds, shown, hidden).catch(() => setFailed(true));
   }, [isSignedIn, loaded, filter, view.need, removed]);
 
   async function loadMore() {
@@ -156,8 +168,8 @@ export function CreationsWorkspace({ getToken, isSignedIn, authLoading = false, 
     setLoadingMore(true);
     setMoreError(false);
     try {
-      await fill(kinds, target, removed);
-      const after = viewOf(latest.current, kinds, target, entry => removed.has(itemKey(entry as Creation))).visible.length;
+      await fill(kinds, target, hidden);
+      const after = viewOf(latest.current, kinds, target, hidden).visible.length;
       focusFrom.current = after > before ? before : undefined;
       setPages(value => value + 1);
       setAnnouncement(after > before ? `Loaded ${after - before} more. Showing ${after}.` : "No more creations.");
@@ -211,7 +223,7 @@ export function CreationsWorkspace({ getToken, isSignedIn, authLoading = false, 
         <div className="creations-header">
           <h1>My creations<span aria-hidden="true">.</span></h1>
           {(authLoading || isSignedIn) && <div className="creations-filters" role="group" aria-label="Show">
-            {([["all", "All"], ["story", "Stories"], ["portrait", "Portraits"]] as const).map(([value, label]) =>
+            {filters.map(([value, label]) =>
               <button key={value} type="button" aria-pressed={filter === value} onClick={() => chooseFilter(value)}>{label}</button>)}
           </div>}
         </div>

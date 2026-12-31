@@ -153,13 +153,16 @@ describe("My creations", () => {
     } finally { fetchMock.mockRestore(); }
   });
 
-  it("shows an empty state per kind that links back to the landing page", async () => {
+  it("shows an empty state per filter that links to where one is started", async () => {
     const fetchMock = mockApi([], []);
     try {
       const view = dom.render(<CreationsWorkspace getToken={getToken} isSignedIn />);
       expect((await view.findByRole("link", { name: "make a portrait" })).getAttribute("href")).toBe("/#portrait");
-      dom.fireEvent.click(view.getByRole("button", { name: "Stories" }));
-      expect(view.getByRole("link", { name: "Choose a format to start one" }).getAttribute("href")).toBe("/");
+      for (const [name, text, format] of [["Books", "No books yet.", "childrensBook"], ["Comics", "No comics yet.", "comicBook"], ["Motion stories", "No motion stories yet.", "motionStory"]]) {
+        dom.fireEvent.click(view.getByRole("button", { name }));
+        expect(view.getByText(text!, { exact: false })).toBeDefined();
+        expect(view.getByRole("link", { name: "Start one" }).getAttribute("href")).toBe(`/story?format=${format}&step=theme`);
+      }
       dom.fireEvent.click(view.getByRole("button", { name: "Portraits" }));
       expect(view.getByRole("link", { name: "Choose a portrait style" }).getAttribute("href")).toBe("/#portrait");
     } finally { fetchMock.mockRestore(); }
@@ -254,7 +257,7 @@ describe("My creations", () => {
   });
 
   it("restores the filter and loaded pages from the URL", async () => {
-    window.history.replaceState(null, "", "/library?filter=stories&pages=2");
+    window.history.replaceState(null, "", "/library?filter=comics&pages=2");
     const stories = Array.from({ length: 45 }, (_, index) => ({ id: `s${String(index).padStart(2, "0")}`, format: "comicBook", status: "ready", createdAt: 1_000_000 - index }));
     const fetchMock = spyOn(globalThis as Fetch, "fetch").mockImplementation(async input => {
       const url = new URL(String(input), "http://localhost");
@@ -262,15 +265,41 @@ describe("My creations", () => {
         const start = url.searchParams.get("cursor") ? Number(url.searchParams.get("cursor")) : 0;
         return Response.json({ jobs: stories.slice(start, start + 20), nextCursor: start + 20 < stories.length ? String(start + 20) : null });
       }
-      if (url.pathname === "/api/generations") throw new Error("not requested for the stories filter");
+      if (url.pathname === "/api/generations") throw new Error("not requested for a story format");
       return Response.json({ available: 1, allowance: 10, reserved: 0, resetsAt: 0, costs: { portrait: 1, comicBook: 5, childrensBook: 4, motionStory: 6 } });
     });
     try {
       const view = dom.render(<CreationsWorkspace getToken={getToken} isSignedIn />);
       await dom.waitFor(() => expect(view.getAllByRole("listitem")).toHaveLength(40));
-      expect(view.getByRole("button", { name: "Stories" }).getAttribute("aria-pressed")).toBe("true");
+      expect(view.getByRole("button", { name: "Comics" }).getAttribute("aria-pressed")).toBe("true");
       expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith("/api/generations"))).toBe(false);
       expect(view.getByRole("button", { name: "Load more" })).toBeDefined();
+    } finally { fetchMock.mockRestore(); }
+  });
+
+  it("shows one story format, looking further back when the newest stories are of others", async () => {
+    // One book among the first 20 stories, two more on the last page.
+    const stories = Array.from({ length: 45 }, (_, index) => ({ id: `s${String(index).padStart(2, "0")}`, format: [3, 41, 44].includes(index) ? "childrensBook" : index % 2 ? "comicBook" : "motionStory", status: "ready", createdAt: 1_000_000 - index }));
+    const fetchMock = spyOn(globalThis as Fetch, "fetch").mockImplementation(async input => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/stories") {
+        const start = Number(url.searchParams.get("cursor") ?? 0);
+        return Response.json({ jobs: stories.slice(start, start + 20), nextCursor: start + 20 < stories.length ? String(start + 20) : null });
+      }
+      if (url.pathname === "/api/generations") return Response.json({ generations: [{ id: "p1", style: { slug: "crayon", name: "Crayon" }, status: "ready", createdAt: 2_000_000, hasResult: true }] });
+      return new Response(null, { status: 404 });
+    });
+    try {
+      const view = dom.render(<CreationsWorkspace getToken={getToken} isSignedIn />);
+      await dom.waitFor(() => expect(view.getAllByRole("listitem")).toHaveLength(20));
+      dom.fireEvent.click(view.getByRole("button", { name: "Books" }));
+      expect(window.location.search).toBe("?filter=books");
+      await dom.waitFor(() => expect(view.getAllByRole("listitem")).toHaveLength(3));
+      expect(view.getAllByRole("listitem").map(item => item.querySelector("a")!.getAttribute("href")!.split("result=")[1])).toEqual(["s03", "s41", "s44"]);
+      expect(view.queryByRole("button", { name: "Load more" })).toBeNull();
+      dom.fireEvent.click(view.getByRole("button", { name: "Motion stories" }));
+      expect(view.getAllByRole("listitem")).toHaveLength(20);
+      expect(view.getAllByRole("link", { name: "Motion story story" })).toHaveLength(20);
     } finally { fetchMock.mockRestore(); }
   });
 });
