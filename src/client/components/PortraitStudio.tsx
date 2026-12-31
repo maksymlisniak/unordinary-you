@@ -11,7 +11,7 @@ import { EaselPicture, type EaselView } from "./portrait/EaselPicture";
 import { PortraitCost } from "./portrait/PortraitCost";
 import { StylePicker } from "./portrait/StylePicker";
 import { PreservedSignIn } from "./PreservedSignIn";
-import { SceneHeader } from "./SceneHeader";
+import { StudioHeader } from "./StudioHeader";
 
 const steps = ["Photo", "Result"] as const;
 /** The create button appears where "Start a new portrait" was: the second tap of a double tap must never spend a credit. */
@@ -137,7 +137,7 @@ export function PortraitWorkspace({ getToken, userId = null, isSignedIn, authLoa
   const drop = (event: DragEvent<HTMLElement>) => { if (view === "photo") studio.handleDrop(event); else event.preventDefault(); };
 
   return <main className="portrait-scene" data-view={view} onDragOver={over} onDragLeave={studio.handleDragLeave} onDrop={drop}>
-    <SceneHeader label="Portrait progress" steps={steps} current={view === "photo" ? 0 : 1} onStep={view === "result" ? makeAnother : undefined} isSignedIn={isSignedIn} authLoading={authLoading} account={account} signIn={requestSignIn?.(prepareSignIn, "Sign in")} />
+    <StudioHeader label="Portrait progress" steps={steps} current={view === "photo" ? 0 : 1} onStep={view === "result" ? makeAnother : undefined} isSignedIn={isSignedIn} authLoading={authLoading} account={account} signIn={requestSignIn?.(prepareSignIn, "Sign in")} />
     <div className="scene-top">
       {view === "photo" && <a className="scene-back" href={landingHref("portrait")}><ArrowLeft size={17} aria-hidden="true" /> Back</a>}
       <h1 ref={heading} tabIndex={-1}>{title}</h1>
@@ -180,7 +180,7 @@ function AccountWorkspace() {
     requestSignIn={(prepare, label) => <PreservedSignIn prepare={prepare} className="scene-go" disabled={!isLoaded}>{label}</PreservedSignIn>} />;
 }
 
-export default function PortraitFlow() {
+export default function PortraitStudio() {
   const key = import.meta.env.PUBLIC_CLERK_PUBLISHABLE_KEY;
   if (!key || key === "pk_test_replace_me") return <PortraitWorkspace getToken={async () => null}
     requestSignIn={(_prepare, label) => <button type="button" className="scene-go" disabled title={`${label} is unavailable right now`}>{label === "Sign in" ? label : "Sign-in is unavailable"}</button>} />;

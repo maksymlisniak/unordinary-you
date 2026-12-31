@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { sceneArtwork, scenes, worldArtwork } from "../../lib/story-artwork";
+import { sceneArtwork, scenes, studioArtwork } from "../../lib/story-artwork";
 import { copy } from "./copy";
 import type { StepProps, StoryFlow } from "./flow";
 import { play, type TurnAnimation } from "./motion";
@@ -59,7 +59,7 @@ export function ComicStep({ flow, step, stacked, choosePhoto }: StepProps) {
     {step === 2 && <MoodChoices flow={flow} />}
     {step === 3 && <><div className="cm-talk"><Tail stacked={stacked} /><StoryField flow={flow} /></div><Panels flow={flow} amount={index => inked(flow, index)} /></>}
     {step === 4 && <>
-      <PhotoSlot flow={flow} choosePhoto={choosePhoto} className="cm-panel cm-hero"><span className="cm-in"><Fill src={worldArtwork("hero-pencil")} /><span className="cm-print"><Photo flow={flow} /></span></span></PhotoSlot>
+      <PhotoSlot flow={flow} choosePhoto={choosePhoto} className="cm-panel cm-hero"><span className="cm-in"><Fill src={studioArtwork("hero-pencil")} /><span className="cm-print"><Photo flow={flow} /></span></span></PhotoSlot>
       <Panel name="next"><Fill src={sceneArtwork(flow.mood, "voyage")} /></Panel>
       <PhotoNotes flow={flow} />
     </>}

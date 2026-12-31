@@ -1,6 +1,6 @@
 # Unordinary You
 
-Unordinary You turns your ideas and photos into illustrated work. In the Story Studio, describe a story and receive a comic book, a children’s book or a short motion story. Or choose one of three portrait styles on the landing page — Doodle You, Paper Cut Collage or Crayon — upload a photo of yourself, and receive a portrait in that style.
+Unordinary You turns your ideas and photos into illustrated work. Describe a story in the comic, children’s book or motion story studio and receive it in that format. Or choose one of three portrait styles on the landing page — Doodle You, Paper Cut Collage or Crayon — upload a photo of yourself, and receive a portrait in that style.
 
 Sign in to create. Create with monthly credits. Your portraits and stories are kept in My creations (`/library`) until you delete them or your account.
 
@@ -59,7 +59,7 @@ Open <http://localhost:4321>. Astro proxies `/api` to the Worker on port 8787. L
 
 The public portrait catalogue in `src/shared/portrait.ts` defines the styles exposed by the UI. `bun run db:seed:generate` creates `src/server/db/seed.sql` from that catalogue. The seed updates D1 style metadata and deactivates retired styles while keeping their rows for existing generations.
 
-Edit prompts for both studios in the Git-ignored `src/server/prompts/prompts.private.json`. Upload that file to the private R2 object `config/prompt-registry.json` in the matching environment. Both studios read the registry when starting a job and save the selected prompts with the job's input in R2. Updating prompts requires only replacing that R2 object. The SQL seed is for catalogue changes. The old portrait presets are archived locally under `src/server/prompts/archive/`.
+Edit prompts for all studios in the Git-ignored `src/server/prompts/prompts.private.json`. Upload that file to the private R2 object `config/prompt-registry.json` in the matching environment. All studios read the registry when starting a job and save the selected prompts with the job's input in R2. Updating prompts requires only replacing that R2 object. The SQL seed is for catalogue changes. The old portrait presets are archived locally under `src/server/prompts/archive/`.
 
 For story creation, also start the renderer using the [local renderer setup](./containers/story-renderer/README.md#local-development).
 

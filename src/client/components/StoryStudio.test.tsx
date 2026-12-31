@@ -105,7 +105,7 @@ describe("Visualize your story", () => {
     expect(view.getByRole("heading", { name: "Choose a visual mood" })).toBeDefined();
   });
 
-  for (const format of Object.keys(storyFormats) as StoryFormat[]) it(`shows every ${format} step in its own world with existing, decorative pictures`, () => {
+  for (const format of Object.keys(storyFormats) as StoryFormat[]) it(`shows every ${format} step in its own studio with existing, decorative pictures`, () => {
     const pictures = (view: ReturnType<typeof dom.render>) => {
       const images = [...view.container.querySelectorAll("img")];
       expect(images.length).toBeGreaterThan(0);

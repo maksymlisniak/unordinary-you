@@ -12,6 +12,12 @@ The language of creating portraits and illustrated stories.
 
 **Credit period**: A UTC calendar month for which a user receives an allowance of **Credits**.
 
+**Studio**: The place where one kind of creation is made, with a look of its own. There are four: the **Portrait studio**, the **Comic studio**, the **Children's book studio** and the **Motion story studio**. A studio has **Steps** and ends with a **Result**. The last three are together the story studios.
+
+**Step**: One screen of a **Studio** that asks for one thing. The **Portrait studio** has one, Photo, where the **Portrait style** can be changed too; the story studios have four: Theme, Mood, Story and Photo.
+
+**Result**: The last screen of a **Studio**, where a creation is made, shown and downloaded. It has its own link and can be opened again from **My creations**.
+
 **My creations**: The signed-in library of a user's portraits and stories.
 
 ## Portraits

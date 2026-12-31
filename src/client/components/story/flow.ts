@@ -9,7 +9,7 @@ export const steps = ["Theme", "Mood", "Story", "Photo", "Result"] as const;
 /** Where the result step stands. */
 export type ResultState = "loading" | "signedOut" | "missing" | "active" | "ready" | "failed";
 
-/** The story flow's state and actions. StoryStudio owns them; the worlds only show them. */
+/** The story flow's state and actions. StoryStudio owns them; the studios only show them. */
 export type StoryFlow = {
   format: StoryFormat;
   /** 1 theme, 2 mood, 3 story, 4 photo, 5 result. */

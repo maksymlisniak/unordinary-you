@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { storyFormats } from "../../../shared/story";
-import { sceneArtwork, scenes, worldArtwork } from "../../lib/story-artwork";
+import { sceneArtwork, scenes, studioArtwork } from "../../lib/story-artwork";
 import { copy } from "./copy";
 import type { StepProps, StoryFlow } from "./flow";
 import { play, type TurnAnimation } from "./motion";
@@ -10,7 +10,7 @@ import { Foot, MoodChoices, Photo, PhotoNotes, PhotoSlot, StepForm, StepHeading,
 
 /** A small film studio: a projection screen and a script page. On a phone they share a wall. */
 export const FilmScene = ({ stacked, children }: { stacked: boolean; children: ReactNode }) => stacked ? <>{children}</>
-  : <div className="fm-room"><Fill src={worldArtwork("studio")} /><div className="fm-dark" />{children}</div>;
+  : <div className="fm-room"><Fill src={studioArtwork("studio")} /><div className="fm-dark" />{children}</div>;
 
 /** The film rolls one frame on, and the script with it. On a phone the whole frame rolls. */
 export const rollFilm: TurnAnimation = ({ from, to, forward, stacked }) => {

@@ -1,17 +1,17 @@
 import { useEffect, useRef, type MouseEvent, type PointerEvent } from "react";
 import { storyFormats } from "../../../shared/story";
 import { stepArtwork } from "../../lib/story-artwork";
-import { SceneHeader } from "../SceneHeader";
-import { BookScene, BookStep, bookFont, turnPage } from "./BookWorld";
-import { ComicScene, ComicStep, comicFont, panPage } from "./ComicWorld";
-import { FilmScene, FilmStep, filmFont, rollFilm } from "./FilmWorld";
+import { StudioHeader } from "../StudioHeader";
+import { BookScene, BookStep, bookFont, turnPage } from "./ChildrensBookStudio";
+import { ComicScene, ComicStep, comicFont, panPage } from "./ComicStudio";
+import { FilmScene, FilmStep, filmFont, rollFilm } from "./MotionStoryStudio";
 import { steps, type StoryFlow } from "./flow";
 import { useOpening } from "./opening";
 import { Opening } from "./ResultParts";
 import { usePreload, useStacked, useTurns } from "./motion";
 import { photoTypes } from "./StepParts";
 
-const worlds = {
+const studios = {
   childrensBook: { name: "book", Scene: BookScene, Step: BookStep, font: bookFont },
   comicBook: { name: "comic", Scene: ComicScene, Step: ComicStep, font: comicFont },
   motionStory: { name: "film", Scene: FilmScene, Step: FilmStep, font: filmFont },
@@ -22,8 +22,8 @@ const doubleTap = 300;
 /** A second tap of a double tap must never start a paid story: the create button stands where Continue was. */
 const beforeSpending = 700;
 
-/** The chosen format's world, with the step the flow is at. It shows and turns; the flow itself lives in StoryStudio. */
-export function StoryWorld({ flow: current }: { flow: StoryFlow }) {
+/** The studio of the chosen format, at the step the flow is at. It shows and turns; the flow itself lives in StoryStudio. */
+export function FormatStudio({ flow: current }: { flow: StoryFlow }) {
   const { format, step } = current;
   const stacked = useStacked(format);
   const { opened, ...flow } = useOpening(current, stacked);
@@ -34,7 +34,7 @@ export function StoryWorld({ flow: current }: { flow: StoryFlow }) {
   const files = useRef<HTMLInputElement>(null);
   const art = (at: number) => stepArtwork({ format, step: at, moods: Object.keys(storyFormats[format].moods), mood, stacked });
   const { view, waiting, shownAt, finish } = useTurns({ format, step, artwork: art(step), animate, stage, stacked });
-  // The same page for every format, until the story's own world can come in whole.
+  // The same page for every format, until the story's own studio can come in whole.
   const opening = opened === false || (opened && view.step !== 5);
   usePreload([...art(view.step), ...view.step < 4 ? art(view.step + 1) : view.step === 4 ? art(5) : []]);
 
@@ -64,12 +64,12 @@ export function StoryWorld({ flow: current }: { flow: StoryFlow }) {
     element.focus(); element.click();
   }
 
-  const { name, Scene, Step, font } = worlds[view.format];
+  const { name, Scene, Step, font } = studios[view.format];
   // While another format's pictures load, the shown one keeps a mood of its own.
   const looks = Object.keys(storyFormats[view.format].moods);
   const shownFlow = { ...flow, format: view.format, mood: looks.includes(mood) ? mood : looks[0] };
   const shown = view.from === undefined ? [view.step] : [view.from, view.step];
-  const header = <SceneHeader label="Story progress" steps={steps} current={(opening ? step : view.step) - 1} disabled={flow.busy} isSignedIn={flow.isSignedIn} authLoading={flow.authLoading} account={flow.account} signIn={flow.signIn("Sign in")} onStep={!opening && view.step < 5 ? index => flow.go(index + 1) : undefined} />;
+  const header = <StudioHeader label="Story progress" steps={steps} current={(opening ? step : view.step) - 1} disabled={flow.busy} isSignedIn={flow.isSignedIn} authLoading={flow.authLoading} account={flow.account} signIn={flow.signIn("Sign in")} onStep={!opening && view.step < 5 ? index => flow.go(index + 1) : undefined} />;
   if (opening) return <div className="story-world sw-opening">{header}<main><Opening /></main></div>;
   return <div className={`story-world sw-${name}`} data-opened={opened} data-stacked={stacked} data-turning={view.from !== undefined} aria-busy={waiting} onPointerDownCapture={press} onClickCapture={click}>
     <link rel="stylesheet" href={`https://fonts.googleapis.com/css2?family=${font}&display=swap`} />

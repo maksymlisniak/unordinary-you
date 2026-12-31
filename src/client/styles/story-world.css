@@ -1,4 +1,4 @@
-/* What the three story worlds share. Each world adds its own file: story-book.css, story-comic.css, story-film.css. */
+/* What the three story studios share. Each studio adds its own file: story-book.css, story-comic.css, story-film.css. */
 .story-world { --ink-colour: #2a2018; --muted: #574634; --accent: #892c32; --gutter: max(20px, calc(50vw - 640px)); --link: #7d262c; --studio-ink: var(--ink-colour); --studio-muted: var(--muted); --studio-line: #8a6a4650; --studio-accent: var(--accent); --display: "Bricolage Grotesque", sans-serif;
   position: relative; isolation: isolate; overflow-x: clip; color: var(--ink-colour); font-family: "Albert Sans", system-ui, sans-serif; line-height: 1.35; }
 .story-world :is(button, a, input, textarea) { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
@@ -79,7 +79,7 @@ a.sw-link { display: inline-flex; align-items: center; }
 .sw-reader { grid-area: 1 / 1; display: grid; align-items: center; width: 100%; min-height: 0; }
 .sw-reader > * { grid-area: 1 / 1; min-width: 0; }
 .sw-reader { animation: sw-arrive .6s ease both; }
-/* A story opens on plain paper, the same for every format. Then its own world comes in whole. */
+/* A story opens on plain paper, the same for every format. Then its own studio comes in whole. */
 .sw-opening { background: #f7f1e3; }
 .sw-opening main { display: grid; place-items: center; min-height: 100svh; padding: 60px var(--gutter); }
 .sw-opening-words { display: grid; justify-items: center; gap: 16px; animation: sw-arrive .4s .3s ease both; }

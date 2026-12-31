@@ -12,7 +12,7 @@ import { LandingHero } from "./LandingHero";
 import { LandingSection } from "./LandingSection";
 import { PortraitTeaser } from "./PortraitTeaser";
 import { storyActive, type StoryJob } from "./CreationCard";
-import { StoryWorld } from "./story/StoryWorld";
+import { FormatStudio } from "./story/FormatStudio";
 
 export type Job = StoryJob;
 type Preview = { id: string; url: string; video: boolean };
@@ -139,7 +139,7 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
     return () => { controller.abort(); if (objectURL) URL.revokeObjectURL(objectURL); };
   }, [getToken, isSignedIn, resultId, resultFormat, target]);
 
-  // Back on the landing page. Inside the flow the story's world moves the focus.
+  // Back on the landing page. Inside a studio, FormatStudio moves the focus.
   useEffect(() => {
     if (!navigation.current) return;
     heading.current?.focus({ preventScroll: true });
@@ -209,7 +209,7 @@ export function StoryWorkspace({ getToken, isSignedIn, authLoading = false, requ
     else await clearFlowDraft("story");
   }
 
-  if (step > 0 && format) return <StoryWorld flow={{
+  if (step > 0 && format) return <FormatStudio flow={{
     format, step, moved: () => navigation.current, mood, theme, story, count, storyValid, themeValid, photo, photoUrl, photoError, busy, message,
     isSignedIn, balance, cost: storyCreditCost, anotherActive: jobs.some(storyActive), authLoading, result, getToken,
     preview: preview && preview.id === result?.id ? preview : undefined,

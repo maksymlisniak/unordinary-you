@@ -1,5 +1,5 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { sceneArtwork, storyThemes, themeArtwork, worldArtwork } from "../../lib/story-artwork";
+import { sceneArtwork, storyThemes, themeArtwork, studioArtwork } from "../../lib/story-artwork";
 import type { StepProps, StoryFlow } from "./flow";
 import { play, type TurnAnimation } from "./motion";
 import { ChangingPicture, Fill, InkedPicture } from "./Pictures";
@@ -9,7 +9,7 @@ import { Foot, MoodChoices, Photo, PhotoNotes, PhotoSlot, StepForm, StepHeading,
 
 /** The open book on a felt table, or on a phone one page of it. */
 export const BookScene = ({ stacked, children }: { stacked: boolean; children: ReactNode }) => stacked ? <>{children}</>
-  : <div className="bk-table"><Fill src={worldArtwork("book")} className="bk-book" /><div className="bk-spread">{children}</div></div>;
+  : <div className="bk-table"><Fill src={studioArtwork("book")} className="bk-book" /><div className="bk-spread">{children}</div></div>;
 
 /**
  * Desktop: one sheet turns about the spine. Its front is the right page of the earlier step and its back the picture of the later one; they turn together, each hidden while it faces away.
@@ -80,7 +80,7 @@ export function BookStep({ flow, step, stacked, choosePhoto }: StepProps) {
   if (step === 5 && flow.resultState === "ready") {
     const reader = <Reader flow={flow} drawing={sceneArtwork("garden-watercolor", "voyage", "page")} />;
     return stacked ? <div className="bk-right"><div className="bk-page"><ResultText flow={flow}>{reader}</ResultText></div></div>
-      : <div className="bk-finished"><Fill src={worldArtwork("table")} /><ResultText flow={flow} />{reader}</div>;
+      : <div className="bk-finished"><Fill src={studioArtwork("table")} /><ResultText flow={flow} />{reader}</div>;
   }
   // Beside the page on a desktop; on a phone inside it, and only where the page has no picture of its own.
   const inside = stacked && (step === 3 || step === 5) ? <div className="bk-band"><Picture flow={flow} step={step} stacked /></div> : null;
@@ -95,7 +95,7 @@ export function BookStep({ flow, step, stacked, choosePhoto }: StepProps) {
         {step === 3 && <StoryField flow={flow} />}
         {step === 4 && <div className="bk-hero">
           <PhotoSlot flow={flow} choosePhoto={choosePhoto} className="bk-portrait">
-            <span><span className="bk-picture"><Photo flow={flow} /><img className="bk-sketch" src={worldArtwork("sketch")} alt="" /></span><i /><i /></span>
+            <span><span className="bk-picture"><Photo flow={flow} /><img className="bk-sketch" src={studioArtwork("sketch")} alt="" /></span><i /><i /></span>
           </PhotoSlot>
           <PhotoNotes flow={flow} />
         </div>}

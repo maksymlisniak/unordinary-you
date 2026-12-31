@@ -1,7 +1,6 @@
 # Story generation architecture
 
-How the Story Studio turns a user's story into a comic book, a children's book
-or a motion story. The same private R2 prompt registry serves stories and portraits. Each job saves its own prompt snapshot.
+How a story from the comic, children's book or motion story studio is made. The same private R2 prompt registry serves stories and portraits. Each job saves its own prompt snapshot.
 
 ## Shared flow
 

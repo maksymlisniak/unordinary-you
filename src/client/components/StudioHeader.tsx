@@ -1,12 +1,12 @@
 import type { ReactNode } from "react";
 
 /**
- * Header of a creation scene: no bar, only the logo, a progress trail on the picture, and the account at its end.
+ * Header of every studio: no bar, only the logo, a progress trail on the picture, and the account at its end.
  * The current step is a named pill; the others are dots, and on a phone their count stands in the pill instead.
  * `onStep` makes earlier steps tappable where going back is safe; `disabled` holds them while something is being sent.
  * The account's place is kept while sign-in loads, so nothing moves when `account` or `signIn` comes.
  */
-export function SceneHeader({ label, steps, current, onStep, disabled, isSignedIn, authLoading, account, signIn }: {
+export function StudioHeader({ label, steps, current, onStep, disabled, isSignedIn, authLoading, account, signIn }: {
   label: string; steps: readonly string[]; current: number; onStep?: (step: number) => void; disabled?: boolean;
   isSignedIn?: boolean; authLoading?: boolean; account?: ReactNode; signIn?: ReactNode;
 }) {

@@ -1,4 +1,4 @@
-/* The header of a creation scene (SceneHeader.tsx): the logo and the progress trail on the picture, with no bar.
+/* The header of a creation scene (StudioHeader.tsx): the logo and the progress trail on the picture, with no bar.
    A scene sets --gutter and --accent, and may set --scene-header-height. */
 .scene-header { position: absolute; z-index: 20; inset: 0 0 auto; display: flex; align-items: center; height: var(--scene-header-height, 56px); padding: 0 var(--gutter); pointer-events: none; }
 .scene-header > * { pointer-events: auto; }

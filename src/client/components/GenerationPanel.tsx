@@ -30,7 +30,7 @@ function SignedInGeneration({ styleId, styleName, studio }: Omit<Props, "authCon
   return <GenerationExperience styleId={styleId} styleName={styleName} studio={studio} getToken={getToken} userId={userId ?? null} />;
 }
 
-/** The compact panel of the quiz experiment. The portrait page has its own scene (PortraitFlow) over the same `usePortraitGeneration`. */
+/** The compact panel of the quiz experiment. The portrait page has its own scene (PortraitStudio) over the same `usePortraitGeneration`. */
 export function GenerationExperience({ styleId, studio, getToken, userId }: Omit<Props, "authConfigured"> & { getToken: () => Promise<string | null>; userId: string | null }) {
   const photo = studio.photoFile;
   const credits = useCreditBalance(getToken);
