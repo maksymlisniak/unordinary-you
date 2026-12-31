@@ -10,6 +10,12 @@
 .landing-hero { margin-bottom: clamp(3rem, 6.5vw, 5rem); }
 .landing-hero .landing-title { max-width: 13em; text-wrap: balance; }
 .landing-hero .landing-intro { max-width: 36rem; margin: 1rem 0 1.5rem; }
+.landing-hero-art { display: block; width: 100%; max-width: 30rem; height: auto; margin: 1.75rem auto 0; }
+@media (width >= 52em) {
+  .landing-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: clamp(1.5rem, 3vw, 3rem); }
+  .landing-hero .landing-title { font-size: clamp(2.6rem, 5.1vw, 4.5rem); }
+  .landing-hero-art { max-width: none; margin: 0; }
+}
 .landing-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
 .landing-secondary { display: inline-flex; align-items: center; justify-content: center; min-height: 2.8rem; padding: .8rem 1.15rem; border: 1px solid var(--studio-accent); border-radius: 99px; color: var(--studio-accent); font-weight: 700; line-height: 1.2; }
 .landing-secondary:hover { background: #f4e3de; }
