@@ -73,6 +73,7 @@
 .cm-s5 .cm-one { --cut: polygon(0 0, 100% 0, calc(100% - 40px) 100%, 0 100%); margin-right: -34px; }
 .cm-s5 .cm-two { --cut: polygon(40px 0, 100% 0, calc(100% - 40px) 100%, 0 100%); margin-right: -20px; }
 .cm-s5 .cm-three { --cut: polygon(40px 0, 100% 0, 100% 100%, 0 100%); margin-left: -14px; }
+.cm-opened { animation: sw-arrive .6s ease both; }
 .sw-comic[data-stacked="false"] .cm-opened { grid-template: minmax(0, 1fr) / minmax(0, 1.25fr) minmax(0, 1fr); gap: 0 60px; }
 .sw-comic .viewer-sheet { border: 3px solid var(--line); border-radius: 0; box-shadow: none; }
 

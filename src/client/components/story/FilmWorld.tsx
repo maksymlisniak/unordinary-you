@@ -49,7 +49,7 @@ const TestCard = () => <svg className="sw-fill" viewBox="0 0 400 250" preserveAs
 </svg>;
 
 function Screen({ flow, step, stacked, choosePhoto }: StepProps) {
-  const making = step === 5 && (flow.resultState === "active" || flow.resultState === "loading");
+  const making = step === 5 && flow.resultState === "active";
   const shot = useShot(making);
   const written = Math.max(0, copy[flow.format].marks.filter(mark => flow.count >= mark).length - 1);
   if (step === 1) return <ThemeChoices flow={flow} />;

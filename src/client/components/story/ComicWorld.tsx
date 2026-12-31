@@ -45,10 +45,10 @@ const Tail = ({ stacked }: { stacked: boolean }) => stacked
 
 export function ComicStep({ flow, step, stacked, choosePhoto }: StepProps) {
   if (step === 5) {
-    const opened = flow.resultState === "ready" || flow.resultState === "loading";
+    const opened = flow.resultState === "ready";
     const progress = storyProgress(flow) ?? 0;
     const made = flow.resultState === "active" ? progress * 3 : 3;
-    return <div className={`cm-sheet cm-s5 ${opened ? "cm-opened" : ""}`}>
+    return <div key={opened ? "opened" : "making"} className={`cm-sheet cm-s5 ${opened ? "cm-opened" : ""}`}>
       <ResultText flow={flow}>{stacked && opened && <Reader flow={flow} drawing={sceneArtwork("newsprint-pop", "voyage", "pencil")} />}</ResultText>
       {opened ? !stacked && <Reader flow={flow} drawing={sceneArtwork("newsprint-pop", "voyage", "pencil")} /> : <Panels flow={flow} amount={index => made - index} />}
     </div>;

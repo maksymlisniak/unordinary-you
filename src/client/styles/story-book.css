@@ -22,7 +22,8 @@
 /* The finished book lies on the same table, which is now clear. */
 .bk-table:has(.bk-finished) .bk-spread { inset: 0; width: auto; height: auto; perspective: none; }
 .bk-finished { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1.25fr) minmax(0, 1fr); gap: 0 60px; padding: 62px var(--gutter) 14px; }
-.bk-finished[data-just-made] { animation: sw-arrive .6s ease both; }
+/* Made just now, it takes the place of the open book gently; opened later, it is simply there. */
+.bk-finished { animation: sw-arrive .6s ease both; }
 .bk-finished > :is(.sw-reader, .sw-result) { position: relative; }
 .bk-finished .viewer-sheet { box-shadow: 0 2px 4px #0007, 0 22px 46px -10px #000c; }
 .bk-finished { --ink-colour: #fff3dc; --muted: #e9dcc0; --link: #ffe0a8; --studio-ink: #fff3dc; --studio-muted: #e9dcc0; --studio-line: #fff3dc40; --studio-accent: #ffe0a8; color: var(--ink-colour); }

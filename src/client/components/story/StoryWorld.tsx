@@ -7,6 +7,7 @@ import { ComicScene, ComicStep, comicFont, panPage } from "./ComicWorld";
 import { FilmScene, FilmStep, filmFont, rollFilm } from "./FilmWorld";
 import { steps, type StoryFlow } from "./flow";
 import { useOpening } from "./opening";
+import { Opening } from "./ResultParts";
 import { usePreload, useStacked, useTurns } from "./motion";
 import { photoTypes } from "./StepParts";
 
@@ -23,23 +24,25 @@ const beforeSpending = 700;
 
 /** The chosen format's world, with the step the flow is at. It shows and turns; the flow itself lives in StoryStudio. */
 export function StoryWorld({ flow: current }: { flow: StoryFlow }) {
-  const flow = useOpening(current);
-  const { format, step } = flow;
-  // An opened story is shown in its own mood, which may differ from the draft’s. While it opens that is not known, so one mood stands for all.
-  const made = step !== 5 ? undefined : flow.resultState === "loading" ? Object.keys(storyFormats[format].moods)[0] : flow.result?.mood;
-  const mood = made && Object.hasOwn(storyFormats[format].moods, made) ? made : flow.mood;
+  const { format, step } = current;
   const stacked = useStacked(format);
+  const { opened, ...flow } = useOpening(current, stacked);
+  // An opened story is shown in its own mood, which may differ from the draft’s.
+  const made = step === 5 ? flow.result?.mood : undefined;
+  const mood = made && Object.hasOwn(storyFormats[format].moods, made) ? made : flow.mood;
   const stage = useRef<HTMLElement>(null);
   const files = useRef<HTMLInputElement>(null);
   const art = (at: number) => stepArtwork({ format, step: at, moods: Object.keys(storyFormats[format].moods), mood, stacked });
   const { view, waiting, shownAt, finish } = useTurns({ format, step, artwork: art(step), animate, stage, stacked });
+  // The same page for every format, until the story's own world can come in whole.
+  const opening = opened === false || (opened && view.step !== 5);
   usePreload([...art(view.step), ...view.step < 4 ? art(view.step + 1) : view.step === 4 ? art(5) : []]);
 
   useEffect(() => {
     if (!flow.moved()) return;
     window.scrollTo({ top: 0, behavior: "instant" });
     stage.current?.querySelector<HTMLElement>(`[data-layer="${view.step}"] h1`)?.focus({ preventScroll: true });
-  }, [view.format, view.step]);
+  }, [view.format, view.step, opening]);
 
   // A tap during a turn ends the turn and counts for what is under the finger then.
   const tap = useRef<{ element?: HTMLElement | null; ignored?: boolean }>({});
@@ -66,9 +69,11 @@ export function StoryWorld({ flow: current }: { flow: StoryFlow }) {
   const looks = Object.keys(storyFormats[view.format].moods);
   const shownFlow = { ...flow, format: view.format, mood: looks.includes(mood) ? mood : looks[0] };
   const shown = view.from === undefined ? [view.step] : [view.from, view.step];
-  return <div className={`story-world sw-${name}`} data-stacked={stacked} data-turning={view.from !== undefined} aria-busy={waiting} onPointerDownCapture={press} onClickCapture={click}>
+  const header = <SceneHeader label="Story progress" steps={steps} current={(opening ? step : view.step) - 1} disabled={flow.busy} isSignedIn={flow.isSignedIn} authLoading={flow.authLoading} account={flow.account} signIn={flow.signIn("Sign in")} onStep={!opening && view.step < 5 ? index => flow.go(index + 1) : undefined} />;
+  if (opening) return <div className="story-world sw-opening">{header}<main><Opening /></main></div>;
+  return <div className={`story-world sw-${name}`} data-opened={opened} data-stacked={stacked} data-turning={view.from !== undefined} aria-busy={waiting} onPointerDownCapture={press} onClickCapture={click}>
     <link rel="stylesheet" href={`https://fonts.googleapis.com/css2?family=${font}&display=swap`} />
-    <SceneHeader label="Story progress" steps={steps} current={view.step - 1} disabled={flow.busy} isSignedIn={flow.isSignedIn} authLoading={flow.authLoading} account={flow.account} signIn={flow.signIn("Sign in")} onStep={view.step < 5 ? index => flow.go(index + 1) : undefined} />
+    {header}
     <main ref={stage} className="sw-stage">
       <Scene stacked={stacked}>
         {shown.sort().map(at => <div key={`${view.format}-${at}`} className="sw-layer" data-layer={at} inert={at !== view.step} aria-hidden={at !== view.step || undefined}>

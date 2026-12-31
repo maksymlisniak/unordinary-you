@@ -10,15 +10,15 @@ export function storyProgress({ result }: StoryFlow) {
 }
 
 const headings = {
-  loading: "Opening your story…", signedOut: "Sign in to see your story", missing: "We couldn’t find this story",
+  signedOut: "Sign in to see your story", missing: "We couldn’t find this story",
   active: "Your story is taking shape", ready: "Your story is ready", failed: "Your story couldn’t be completed",
 };
 
 /** The stages as marks, the current one breathing. Without stages, a line that only says work is going on. */
 function Progress({ flow }: { flow: StoryFlow }) {
   const { total = 0, stage = 0 } = flow.result ?? {};
-  const label = flow.resultState === "active" ? "Creating your story" : "Loading your story";
-  if (!total || flow.resultState === "loading") return <div className="sw-progress" role="progressbar" aria-label={label}><i data-unknown /></div>;
+  const label = "Creating your story";
+  if (!total) return <div className="sw-progress" role="progressbar" aria-label={label}><i data-unknown /></div>;
   const text = `Stage ${Math.min(total, stage + 1)} of ${total}`;
   return <>
     <div className="sw-progress" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={total} aria-valuenow={Math.min(total, stage)} aria-valuetext={text}>
@@ -30,14 +30,20 @@ function Progress({ flow }: { flow: StoryFlow }) {
 
 const StartOver = ({ flow }: { flow: StoryFlow }) => <a className="sw-link" href="/" onClick={flow.startOver}>Start over</a>;
 
+/** A story that is being opened, the same for every format. It comes a moment late, so a quick opening shows none of it. */
+export const Opening = () => <div className="sw-opening-words" aria-live="polite">
+  <h1 tabIndex={-1}>Opening your story…</h1>
+  <div className="sw-progress" role="progressbar" aria-label="Loading your story"><i data-unknown /></div>
+</div>;
+
 /** The result step's words and actions. `children` is the opened story, or what stands in for it, where the layout has no other place for it. */
 export function ResultText({ flow, children }: { flow: StoryFlow; children?: ReactNode }) {
   const { resultState: state, result, preview } = flow;
+  if (state === "loading") return null; // Opening stands in for it.
   return <section className="sw-result" data-state={state}>
     <div aria-live="polite"><h1 tabIndex={-1}>{headings[state]}</h1></div>
     {state === "signedOut" && <><p>It’s kept in your account.</p><span className="sw-signin">{flow.signIn("Sign in")}</span></>}
-    {(state === "loading" || state === "ready") && children}
-    {state === "loading" && <Progress flow={flow} />}
+    {state === "ready" && children}
     {state === "missing" && <><p>It may have been deleted, or it belongs to another account.</p><a className="sw-next" href="/library">Go to My creations</a></>}
     {state === "active" && <>
       <Progress flow={flow} />

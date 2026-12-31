@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Upload, X } from "lucide-react";
 import { portraitStyles, type PortraitStyleSlug } from "../../../shared/portrait";
 import { usePencilSketch } from "../../lib/pencilSketch";
+import { EaselDoodle } from "./EaselDoodle";
 
 /** The size of the easel's canvas in the room picture; every layer uses it. */
 const W = 371, H = 530;
@@ -50,6 +51,9 @@ export function EaselPicture({ view, style, photo, portrait, dragging, onAdd, on
   const sketching = useRef<ReturnType<typeof draw>>(undefined);
   const [resting, setResting] = useState(false);
   const [revealing, setRevealing] = useState<{ width: number; height: number } | null>(null);
+  // A portrait that was opened comes in over the face being drawn meanwhile.
+  const [opened, setOpened] = useState<"drawing" | "coming">();
+  if (view === "opening" ? opened !== "drawing" : view !== "result" && opened) setOpened(view === "opening" ? "drawing" : undefined);
   const revealed = useRef(onRevealed);
   revealed.current = onRevealed;
 
@@ -94,8 +98,10 @@ export function EaselPicture({ view, style, photo, portrait, dragging, onAdd, on
       {portrait && <g mask={`url(#${id}portrait)`}><image href={portrait} {...cover(revealing ?? { width: 3, height: 4 })} preserveAspectRatio="none" /></g>}
     </svg>}
     {making && resting && !revealing && <span className="scene-sheen" />}
-    {view === "opening" && <span className="scene-sheen" role="img" aria-label="Loading your portrait" />}
-    {view === "result" && portrait && <img className="scene-portrait" src={portrait} alt="Your generated portrait with an Unordinary You watermark" />}
+    {view === "opening" && <span className="sr-only" role="img" aria-label="Loading your portrait" />}
+    {(view === "opening" || opened) && <EaselDoodle />}
+    {view === "result" && portrait && <img className="scene-portrait" src={portrait} data-opened={opened}
+      onLoad={() => setOpened(value => value && "coming")} onError={() => setOpened(undefined)} onAnimationEnd={() => setOpened(undefined)} alt="Your generated portrait with an Unordinary You watermark" />}
     {showsExample && !revealing && <span className="scene-example-label">Example</span>}
     {view === "photo" && <button type="button" className="scene-drop" data-photo={photo ? "" : undefined} onClick={onAdd}><span><Upload aria-hidden="true" strokeWidth={2.4} />{photo ? "Change photo" : "Add your photo"}</span></button>}
     {view === "photo" && photo && onRemove && <button type="button" className="scene-remove" onClick={onRemove} aria-label="Remove photo"><i><X size={17} strokeWidth={2.4} aria-hidden="true" /></i></button>}

@@ -24,6 +24,8 @@ export const turnPage: TurnAnimation = ({ from, to, forward, stacked }) => {
     return [play(top, way(["none", "translateX(calc(-100% - 36px))"]), options), play(under, way(["translateX(16%)", "none"]), options)].map(clearing(top, under));
   }
   const half = (layer: HTMLElement, side: string) => layer.querySelector<HTMLElement>(`.bk-${side}`)!;
+  // A story on the table has no book around it: nothing turns.
+  if (!half(from, "left") || !half(to, "left")) return [];
   const front = half(forward ? from : to, "right"), back = half(forward ? to : from, "left");
   const under = [half(forward ? to : from, "right"), half(forward ? from : to, "left")];
   front.dataset.turning = back.dataset.turning = "top";
@@ -73,18 +75,12 @@ function Picture({ flow, step, stacked }: Pick<StepProps, "flow" | "step" | "sta
   </span>;
 }
 
-/** The cleared table with the finished book. Made just now, it takes the place of the open book gently; opened later, it is simply there. */
-function Finished({ flow, children }: { flow: StoryFlow; children: ReactNode }) {
-  const [justMade] = useState(flow.resultState === "ready");
-  return <div className="bk-finished" data-just-made={justMade || undefined}><Fill src={worldArtwork("table")} /><ResultText flow={flow} />{children}</div>;
-}
-
 export function BookStep({ flow, step, stacked, choosePhoto }: StepProps) {
   // A finished book is a book of its own: it lies on the table in place of the one it was made in. On a phone it lies on the page.
-  if (step === 5 && (flow.resultState === "loading" || flow.resultState === "ready")) {
+  if (step === 5 && flow.resultState === "ready") {
     const reader = <Reader flow={flow} drawing={sceneArtwork("garden-watercolor", "voyage", "page")} />;
     return stacked ? <div className="bk-right"><div className="bk-page"><ResultText flow={flow}>{reader}</ResultText></div></div>
-      : <Finished flow={flow}>{reader}</Finished>;
+      : <div className="bk-finished"><Fill src={worldArtwork("table")} /><ResultText flow={flow} />{reader}</div>;
   }
   // Beside the page on a desktop; on a phone inside it, and only where the page has no picture of its own.
   const inside = stacked && (step === 3 || step === 5) ? <div className="bk-band"><Picture flow={flow} step={step} stacked /></div> : null;
