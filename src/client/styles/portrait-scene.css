@@ -1,0 +1,164 @@
+/* The portrait page: one studio room with an easel. Everything on the easel is placed from the picture's own coordinates
+   (1536 × 1024, canvas at 868, 190, 371 × 530), so it stays on the canvas at every size without scripts. */
+.portrait-scene {
+  --ink: #2a2018; --soft: #57462f; --accent: #892c32; --cream: #fffaf0;
+  --gutter: max(24px, calc(50vw - 640px));
+  position: relative; isolation: isolate; overflow: hidden;
+  display: flex; flex-direction: column; justify-content: center;
+  min-height: max(500px, 100svh); padding: 76px 0 24px;
+  color: var(--ink); background: #eedcc4; font-family: "Albert Sans", system-ui, sans-serif;
+}
+.portrait-scene :is(a, button, label) { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+/* A quick double tap must not select the picture or the words. Messages stay selectable. */
+.portrait-scene { -webkit-user-select: none; user-select: none; }
+.scene-alert { -webkit-user-select: text; user-select: text; }
+.portrait-scene button:not(:disabled) { cursor: pointer; }
+.portrait-scene :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.portrait-scene h1:focus { outline: 0; }
+
+/* Header on the picture: no bar. */
+.scene-header { position: absolute; z-index: 3; inset: 0 0 auto; display: flex; align-items: center; height: 64px; padding: 0 var(--gutter); }
+.scene-logo { display: inline-flex; align-items: center; min-height: 44px; margin-right: auto; font-size: 21px; font-weight: 800; letter-spacing: -.03em; }
+.scene-trail { display: flex; align-items: center; margin-right: -6px; }
+.scene-trail li { display: grid; place-items: center; min-width: 26px; padding: 0 6px; }
+.scene-trail i { display: block; width: 9px; height: 9px; border: 1.5px solid; border-radius: 50%; opacity: .6; }
+.scene-trail [data-done] i { background: currentColor; opacity: 1; }
+.scene-trail button { display: grid; place-items: center; width: 44px; height: 44px; margin: 0 -15px; }
+.scene-trail [aria-current] span { padding: 0 12px; border-radius: 9px; background: var(--accent); color: #fff8ea; font-size: 14px; font-weight: 700; line-height: 26px; }
+.scene-account { display: grid; place-items: center; min-width: 28px; margin-left: 14px; }
+
+/* The words and controls stand on the empty wall to the left. */
+.scene-top, .scene-panel {
+  --scale: max(100vw / 1536, max(500px, 100svh) / 1024);
+  position: relative; z-index: 2; margin-left: var(--gutter);
+  width: min(520px, 100vw - 896 * var(--scale) - var(--gutter) - 12px);
+}
+.scene-top h1 { font: 800 clamp(34px, 4.1vw, 60px)/.98 "Bricolage Grotesque", system-ui, sans-serif; letter-spacing: -.04em; text-wrap: balance; }
+.scene-top p { margin-top: 14px; max-width: 25em; font-size: clamp(16px, 1.3vw, 18px); line-height: 1.45; color: var(--soft); }
+.scene-top p:empty, .scene-note:empty { display: none; }
+.scene-note { margin-top: 14px; max-width: 25em; font-size: clamp(16px, 1.3vw, 18px); line-height: 1.45; color: var(--soft); }
+.scene-alert { margin-top: 16px; padding: 10px 14px; max-width: 30em; border-left: 3px solid var(--accent); background: var(--cream); font-size: 15px; line-height: 1.4; color: #7d262c; }
+
+.scene-styles { display: flex; gap: 14px; margin-top: 26px; min-width: 0; }
+.scene-styles label { position: relative; flex: 0 1 128px; min-width: 0; cursor: pointer; }
+.scene-styles img { display: block; width: 100%; aspect-ratio: 4/5; object-fit: cover; object-position: center 18%; border-radius: 3px; box-shadow: 0 1px 2px #5a3a1c55, 0 6px 14px #5a3a1c26; opacity: .72; transition: transform .25s, opacity .25s; }
+.scene-styles span { display: flex; align-items: center; gap: 6px; margin-top: 9px; font-size: 15px; font-weight: 600; line-height: 1.2; letter-spacing: -.01em; white-space: nowrap; }
+.scene-styles span::before { content: ""; flex: none; width: 17px; height: 17px; border: 2px solid #6a5746; border-radius: 50%; }
+.scene-styles input:checked + img { opacity: 1; outline: 3px solid var(--accent); outline-offset: 3px; }
+.scene-styles input:checked ~ span { color: #7d262c; }
+.scene-styles input:checked ~ span::before { border-color: var(--accent); background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5 10.5l3.4 3.4L15 7' fill='none' stroke='%23fff8ea' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/100%; }
+.scene-styles input:focus-visible ~ span { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 2px; }
+@media (hover: hover) { .scene-styles label:hover img { opacity: 1; transform: translateY(-3px); } }
+
+.scene-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-top: 26px; }
+.scene-go { display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 0 26px; border-radius: 99px; background: var(--accent); color: #fff8ea; font-size: 17px; font-weight: 700; white-space: nowrap; transition: background .3s; }
+.scene-go:disabled { background: #d9c3a6; color: #58452f; cursor: default; }
+@media (hover: hover) { .scene-go:not(:disabled):hover { background: #74232a; } }
+.scene-cost { flex: 1 1 12em; font-size: 14px; line-height: 1.35; color: var(--soft); }
+.scene-link { font-weight: 600; color: #7d262c; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+/* Links inside a sentence get a finger-sized area without moving the lines. */
+.scene-note .scene-link { margin: -12px -6px; padding: 12px 6px; }
+.scene-cost .scene-link { margin: -5px -8px; padding: 5px 8px; }
+.scene-actions > .scene-link { min-height: 44px; padding: 0 4px; }
+
+/* The room fills the page and keeps the easel in view on the right. */
+.scene-stage { position: absolute; inset: 0; container-type: size; }
+.scene-room {
+  --s: max(100cqw / 1536, 100cqh / 1024);
+  position: absolute; width: calc(1536 * var(--s)); height: calc(1024 * var(--s));
+  left: calc(100cqw - 1536 * var(--s));
+  top: max(100cqh - 1024 * var(--s), min(0px, min(112px, (100cqh - 530 * var(--s)) / 2 + 16px) - 190 * var(--s)));
+}
+.scene-room::before { content: ""; position: absolute; inset: 0; background: url("/images/portrait/room-v1.webp") 0 0 / 100% 100%; }
+.scene-canvas { position: absolute; left: calc(868% / 15.36); top: calc(190% / 10.24); width: calc(371% / 15.36); height: calc(530% / 10.24); overflow: hidden; container-type: size; }
+.scene-canvas::after { content: ""; position: absolute; inset: 0; z-index: 4; pointer-events: none; box-shadow: inset 0 0 2px #6b4a2a66; }
+.scene-canvas[data-over]::after { box-shadow: inset 0 0 0 4px var(--accent); }
+.scene-canvas > img, .scene-drawing { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.scene-example { opacity: 0; transition: opacity .22s; }
+.scene-example[data-shown] { opacity: 1; }
+.scene-photo { animation: scene-fade .35s both; }
+/* Slightly right of the middle, so the wordmark near the portrait's right edge keeps its margin. Same as cover() in EaselPicture. */
+.scene-canvas > .scene-portrait { object-position: 75% 50%; }
+.scene-example-label { position: absolute; z-index: 2; left: 10px; top: 10px; padding: 4px 9px; border-radius: 2px; background: var(--cream); color: #4d3b27; font-size: 12px; font-weight: 600; }
+
+/* The whole canvas is the button; what looks like one is large, light and always on a dark fade. */
+.scene-drop { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; }
+.portrait-scene .scene-drop:focus-visible { outline-offset: -5px; }
+.scene-drop::before { content: ""; position: absolute; inset: 45% 0 0; background: linear-gradient(transparent, #1d1009d9 75%); }
+.scene-drop[data-photo]::before { opacity: .45; }
+.scene-drop span { position: absolute; left: 50%; bottom: 7%; transform: translateX(-50%); display: flex; align-items: center; gap: .45em; padding: 0 1.25em 0 1em; border-radius: 99px; background: var(--cream); color: #7d262c; font-size: clamp(14px, 7.2cqw, 18px); font-weight: 700; line-height: max(46px, 3em); white-space: nowrap; box-shadow: 0 0 0 3px var(--accent), 0 8px 24px #1a0d06a6; transition: transform .2s; }
+.scene-drop svg { width: 1.2em; height: 1.2em; }
+@media (hover: hover) { .scene-drop:hover span { transform: translateX(-50%) scale(1.04); } }
+@container (max-width: 190px) {
+  .scene-drop span { bottom: 5%; padding: 0 .9em; line-height: 44px; box-shadow: 0 0 0 2px var(--accent), 0 5px 14px #1a0d06a6; }
+  .scene-drop svg { display: none; }
+}
+@container (max-width: 135px) { .scene-drop span { padding: 0 .75em; font-size: 12px; } }
+.scene-remove { position: absolute; z-index: 3; top: 0; right: 0; display: grid; place-items: center; width: 48px; height: 48px; color: #7d262c; }
+.portrait-scene .scene-remove:focus-visible { outline-offset: -5px; }
+.scene-remove i { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--cream); box-shadow: 0 1px 5px #1a0d0680; }
+
+/* Drawing: a zigzag stroke uncovers the sketch, and later the portrait over it. In between the sketch breathes, however long it takes. */
+.scene-stroke { fill: none; stroke: #fff; stroke-width: 120; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; }
+.scene-drawing[data-resting] .scene-sketch { animation: scene-breathe 5s ease-in-out infinite alternate; }
+.scene-sheen { position: absolute; inset: 0; z-index: 1; overflow: hidden; }
+.scene-sheen::before { content: ""; position: absolute; inset: -20% 0; background: linear-gradient(105deg, transparent 30%, #fffaf0a6 50%, transparent 70%); transform: translateX(-100%); animation: scene-sheen 4.5s ease-in-out infinite; }
+@keyframes scene-fade { from { opacity: 0; } }
+@keyframes scene-breathe { to { opacity: .78; } }
+@keyframes scene-sheen { 60%, 100% { transform: translateX(100%); } }
+
+@media (min-width: 700px) and (max-width: 1100px) and (min-aspect-ratio: 6/5) {
+  .scene-styles { gap: 10px; }
+  .scene-styles span { gap: 4px; font-size: 13px; }
+  .scene-styles span::before { width: 15px; height: 15px; }
+}
+
+@media (max-height: 559.98px) and (min-width: 700px) and (min-aspect-ratio: 6/5) {
+  .portrait-scene { padding: 60px 0 12px; }
+  .scene-styles, .scene-actions, .scene-alert { margin-top: 14px; }
+}
+
+/* Phones and tall windows: words, the easel down to its legs, then a plain panel with the controls. */
+@media (max-width: 699.98px), not all and (min-aspect-ratio: 6/5) {
+  .portrait-scene { justify-content: flex-start; padding: 54px 0 0; }
+  .scene-header { height: 52px; padding: 0 16px; }
+  .scene-top, .scene-panel { width: auto; margin: 0; }
+  .scene-top { flex: none; padding: 0 16px; text-align: center; }
+  .scene-top h1 { font-size: clamp(25px, 7.4vw, 42px); }
+  .scene-top p { margin: 5px auto 0; font-size: 15px; line-height: 1.3; }
+  .scene-top p:empty { display: block; height: 1.3em; } /* The easel keeps its place when a view has nothing to add. */
+  .scene-stage { position: relative; inset: auto; z-index: 0; flex: 1 0 200px; margin-top: 12px; }
+  .scene-room { --shown: 724; --s: max(min(100cqh / var(--shown), 78cqw / 371), .3px); left: calc(50cqw - 1053.5 * var(--s)); top: calc(max(0px, 100cqh - var(--shown) * var(--s)) - 120 * var(--s)); }
+  .scene-room::before { background-image: url("/images/portrait/room-phone-v1.webp"); -webkit-mask: linear-gradient(transparent, #000 60px); mask: linear-gradient(transparent, #000 60px); }
+  .scene-panel { flex: none; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; min-height: 178px; padding: 12px max(16px, 50vw - 260px) 10px; background: #fdf7ea; box-shadow: 0 -6px 20px #5a3a1c26; }
+  .scene-panel > * { margin-top: 0; }
+  .scene-styles { gap: 10px; }
+  .scene-styles label { flex: 1 1 0; }
+  .scene-styles img { height: 50px; aspect-ratio: auto; object-position: center 21%; }
+  .scene-styles span { gap: 5px; margin-top: 7px; font-size: 13px; }
+  .scene-styles span::before { width: 15px; height: 15px; }
+  .scene-actions { flex-direction: column; flex-wrap: nowrap; gap: 6px; text-align: center; }
+  .scene-go { width: 100%; min-height: 50px; }
+  .scene-cost { flex: none; font-size: 13px; color: #4d3b27; }
+  .scene-alert { max-width: none; font-size: 14px; background: #f7e6d8; }
+  .scene-note { max-width: none; font-size: 14px; text-align: center; color: #4d3b27; }
+  .portrait-scene:not([data-view="photo"], [data-view="result"]) .scene-panel { justify-content: center; }
+  .portrait-scene:is([data-view="sending"], [data-view="waiting"], [data-view="unknown"]) .scene-note { max-width: 19em; margin: 0 auto; font-size: 17px; color: var(--ink); }
+}
+@media (max-width: 699.98px) and (max-height: 599.98px) {
+  .scene-top p { font-size: 14px; }
+  .scene-room { --shown: 650; }
+  .scene-panel { min-height: 160px; }
+  .scene-styles img { height: 42px; }
+  .scene-alert ~ .scene-actions .scene-cost { display: none; } /* The message matters more here than the usual price line. */
+}
+@media (max-width: 350px) {
+  .scene-logo { font-size: 19px; }
+  .scene-styles span { font-size: 11.5px; }
+  .scene-styles span::before { width: 13px; height: 13px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scene-drawing .scene-sketch, .scene-sheen::before { animation: none !important; }
+  .scene-sheen { display: none; }
+  .scene-stroke { stroke-dashoffset: 0; }
+}

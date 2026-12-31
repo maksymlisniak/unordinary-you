@@ -1,0 +1,10 @@
+---
+import "../styles/portrait-scene.css";
+import TmpHarness from "../components/TmpHarness";
+import BaseLayout from "../layouts/BaseLayout.astro";
+---
+<BaseLayout themeClass="theme-zine" title="Unordinary You — Portrait from your photo" description="Turn a photo of yourself into a Doodle You, Paper Cut Collage or Crayon portrait.">
+  <link rel="preload" as="image" href="/images/portrait/room-v1.webp" media="(min-width: 700px) and (min-aspect-ratio: 6/5)" />
+  <link rel="preload" as="image" href="/images/portrait/room-phone-v1.webp" media="(max-width: 699.98px), not all and (min-aspect-ratio: 6/5)" />
+  <TmpHarness client:only="react" />
+</BaseLayout>
