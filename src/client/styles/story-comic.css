@@ -18,14 +18,21 @@
 .cm-s1 .sw-head { padding-bottom: 8px; }
 .sw-comic .sw-theme-field input { margin-top: 3px; height: 46px; padding: 0 18px; border: 3px solid var(--line); border-radius: 23px; background: #fff; font: 700 18px "Comic Neue", "Albert Sans", sans-serif; }
 .sw-comic .sw-theme-field input:focus { border-color: var(--accent); }
-.sw-comic .sw-themes { --lean: 40px; align-self: stretch; display: grid; grid-template: repeat(2, minmax(0, 1fr)) / repeat(4, minmax(0, 1fr)); gap: var(--gap) 0; min-height: 0; }
-.sw-comic .sw-themes .sw-choice { grid-column: span 2; }
-.sw-comic .sw-themes .sw-choice:nth-child(odd) { --cut: polygon(0 0, 100% 0, calc(100% - var(--lean)) 100%, 0 100%); margin-right: calc(var(--gap) / 2 - var(--lean) / 2); }
-.sw-comic .sw-themes .sw-choice:nth-child(even) { --cut: polygon(var(--lean) 0, 100% 0, 100% 100%, 0 100%); margin-left: calc(var(--gap) / 2 - var(--lean) / 2); }
+/* Two rows of two panels. --y is where the rows part, --x where the panels of a row part; the chosen panel pushes both away. */
+.sw-comic .sw-themes { --lean: 40px; --wide: 64%; --tall: 60%; --y: 50%; --x-top: 50%; --x-bottom: 50%; --slant: calc(var(--lean) / 2 - var(--gap) / 2); position: relative; align-self: stretch; min-height: 0; }
+.sw-comic .sw-themes .sw-choice { --x: var(--x-top); position: absolute; top: 0; height: calc(var(--y) - var(--gap) / 2); transition: .55s cubic-bezier(.3, 1.35, .5, 1); transition-property: left, top, width, height; }
+.sw-comic .sw-themes .sw-choice:nth-child(n + 3) { --x: var(--x-bottom); top: calc(var(--y) + var(--gap) / 2); height: calc(100% - var(--y) - var(--gap) / 2); }
+.sw-comic .sw-themes .sw-choice:nth-child(odd) { --cut: polygon(0 0, 100% 0, calc(100% - var(--lean)) 100%, 0 100%); left: 0; width: calc(var(--x) + var(--slant)); }
+.sw-comic .sw-themes .sw-choice:nth-child(even) { --cut: polygon(var(--lean) 0, 100% 0, 100% 100%, 0 100%); left: calc(var(--x) - var(--slant)); width: calc(100% - var(--x) + var(--slant)); }
+.sw-comic .sw-themes:has(> :nth-child(-n + 2)[aria-pressed="true"]) { --y: var(--tall); }
+.sw-comic .sw-themes:has(> :nth-child(n + 3)[aria-pressed="true"]) { --y: calc(100% - var(--tall)); }
+.sw-comic .sw-themes:has(> :nth-child(1)[aria-pressed="true"]) { --x-top: var(--wide); }
+.sw-comic .sw-themes:has(> :nth-child(2)[aria-pressed="true"]) { --x-top: calc(100% - var(--wide)); }
+.sw-comic .sw-themes:has(> :nth-child(3)[aria-pressed="true"]) { --x-bottom: var(--wide); }
+.sw-comic .sw-themes:has(> :nth-child(4)[aria-pressed="true"]) { --x-bottom: calc(100% - var(--wide)); }
+.sw-comic .sw-themes:has(> [aria-pressed="true"]) .sw-choice[aria-pressed="false"] .sw-choice-picture { filter: saturate(.45) brightness(1.06); }
 .sw-comic .sw-themes .sw-choice:nth-child(even) b { left: auto; right: 18px; }
 .sw-comic .sw-themes .sw-choice b { bottom: 14px; padding: 5px 10px; font-size: clamp(14px, 1.25vw, 17px); }
-.sw-comic .sw-themes .sw-choice .sw-fill { transition: transform .5s cubic-bezier(.3, 1.35, .5, 1); }
-.sw-comic .sw-themes .sw-choice[aria-pressed="true"] .sw-fill { transform: scale(1.05); }
 .cm-s1 .sw-formats { margin-block: -6px -14px; }
 
 .cm-s2 { grid-template-rows: auto minmax(0, 1fr) auto; }
@@ -77,9 +84,10 @@
 [data-stacked="true"] .cm-sheet { padding: 60px max(16px, calc(50vw - 320px)) max(8px, env(safe-area-inset-bottom)); }
 [data-stacked="true"] .cm-s1 { grid-template: auto auto minmax(230px, 1fr) auto auto / minmax(0, 1fr); align-items: stretch; row-gap: 6px; }
 [data-stacked="true"] .cm-s1 .sw-head { padding: 0; }
-.sw-comic[data-stacked="true"] .sw-themes { --lean: 20px; margin-top: 4px; }
+.sw-comic[data-stacked="true"] .sw-themes { --lean: 20px; --wide: 57%; margin-top: 4px; }
 .sw-comic[data-stacked="true"] .sw-themes .sw-choice b { left: 9px; bottom: 9px; max-width: calc(100% - 26px); padding: 4px 7px; border-width: 2px; }
 .sw-comic[data-stacked="true"] .sw-themes .sw-choice:nth-child(even) b { right: auto; }
+.sw-comic[data-stacked="true"] .sw-themes .sw-choice:nth-child(odd) b { max-width: calc(100% - var(--lean) - 15px); } /* Clear of the slanted edge. */
 [data-stacked="true"] .cm-s1 .sw-formats { margin-block: 0 -6px; }
 .sw-comic[data-stacked="true"] .sw-moods { flex-direction: column; min-height: 330px; }
 .sw-comic[data-stacked="true"] .sw-moods .sw-choice:first-child { --cut: polygon(0 0, 100% 0, 100% calc(100% - 30px), 0 100%); margin-bottom: calc(var(--gap) / 2 - 15px); }
