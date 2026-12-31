@@ -315,6 +315,10 @@ describe("portrait scene", () => {
       await view.findByRole("heading", { name: "There you are" });
       expect(url()).toBe("/portrait?style=crayon&step=result&result=job-1");
       dom.fireEvent.click(view.getByRole("button", { name: "Back to Photo" }));
+      dom.fireEvent.click(create(view)); // The second tap of a double tap: nothing is spent.
+      expect(view.getByRole("heading", { name: "Looking good" })).toBeDefined();
+      expect(keys).toHaveLength(1);
+      await new Promise(resolve => setTimeout(resolve, 650));
       dom.fireEvent.click(create(view));
       await dom.waitFor(() => expect(url()).toBe("/portrait?style=crayon&step=result&result=job-2"));
       expect(keys[0]).not.toBe(keys[1]);

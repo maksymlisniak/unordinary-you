@@ -25,7 +25,8 @@
 .scene-trail [data-done] i { background: currentColor; opacity: 1; }
 .scene-trail button { display: grid; place-items: center; width: 44px; height: 44px; margin: 0 -15px; }
 .scene-trail [aria-current] span { padding: 0 12px; border-radius: 9px; background: var(--accent); color: #fff8ea; font-size: 14px; font-weight: 700; line-height: 26px; }
-.scene-account { display: grid; place-items: center; min-width: 28px; margin-left: 14px; }
+.scene-account { display: grid; place-items: center; margin: 0 -8px 0 8px; }
+.scene-account button { display: grid; place-items: center; min-width: 44px; min-height: 44px; }
 
 /* The words and controls stand on the empty wall to the left. */
 .scene-top, .scene-panel {
@@ -57,8 +58,8 @@
 .scene-cost { flex: 1 1 12em; font-size: 14px; line-height: 1.35; color: var(--soft); }
 .scene-link { font-weight: 600; color: #7d262c; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
 /* Links inside a sentence get a finger-sized area without moving the lines. */
-.scene-note .scene-link { margin: -12px -6px; padding: 12px 6px; }
-.scene-cost .scene-link { margin: -5px -8px; padding: 5px 8px; }
+.scene-note .scene-link { margin: -14px -6px; padding: 14px 6px; }
+.scene-cost .scene-link { min-height: 44px; margin: -6px 0; padding: 0 8px; }
 .scene-actions > .scene-link { min-height: 44px; padding: 0 4px; }
 
 /* The room fills the page and keeps the easel in view on the right. */
@@ -132,6 +133,7 @@
   .scene-room::before { background-image: url("/images/portrait/room-phone-v1.webp"); -webkit-mask: linear-gradient(transparent, #000 60px); mask: linear-gradient(transparent, #000 60px); }
   .scene-panel { flex: none; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; min-height: 178px; padding: 12px max(16px, 50vw - 260px) 10px; background: #fdf7ea; box-shadow: 0 -6px 20px #5a3a1c26; }
   .scene-panel > * { margin-top: 0; }
+  .portrait-scene[data-view="unknown"] .scene-panel { padding-bottom: 18px; }
   .scene-styles { gap: 10px; }
   .scene-styles label { flex: 1 1 0; }
   .scene-styles img { height: 50px; aspect-ratio: auto; object-position: center 21%; }

@@ -43,6 +43,11 @@ function drawPencil(pixels: Uint8ClampedArray) {
   }
 }
 
+export function hasPicture(pixels: Uint8ClampedArray) {
+  for (let i = 3; i < pixels.length; i += 4) if (pixels[i]) return true;
+  return false;
+}
+
 /** Draws a picture as a pencil sketch, cropped like the easel. Everything happens on the device; plain pixel work, because Safari has no canvas filters. */
 async function sketch(src: string): Promise<Blob> {
   const image = document.createElement("img");
@@ -54,8 +59,15 @@ async function sketch(src: string): Promise<Blob> {
   if (!context || !image.naturalWidth) throw new Error("sketch_unavailable");
   const scale = Math.max(WIDTH / image.naturalWidth, HEIGHT / image.naturalHeight);
   const width = image.naturalWidth * scale, height = image.naturalHeight * scale;
-  context.drawImage(image, (WIDTH - width) / 2, (HEIGHT - height) / 2, width, height);
-  const data = context.getImageData(0, 0, WIDTH, HEIGHT);
+  let data: ImageData;
+  // Safari may draw nothing the first time for a large photo, even after decode(). Then every pixel is still transparent: draw it again.
+  for (let attempt = 0; ; attempt++) {
+    context.drawImage(image, (WIDTH - width) / 2, (HEIGHT - height) / 2, width, height);
+    data = context.getImageData(0, 0, WIDTH, HEIGHT);
+    if (hasPicture(data.data)) break;
+    if (attempt === 20) throw new Error("sketch_unavailable");
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
   drawPencil(data.data);
   context.putImageData(data, 0, 0);
   return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("sketch_unavailable")), "image/jpeg", .88));

@@ -13,6 +13,8 @@ import { PreservedSignIn } from "./PreservedSignIn";
 import { SceneHeader } from "./SceneHeader";
 
 const steps = ["Photo", "Result"] as const;
+/** The create button appears where "Start a new portrait" was: the second tap of a double tap must never spend a credit. */
+const beforeSpending = 600;
 type SignIn = (prepare: () => Promise<void>, label: "Sign in" | "Sign in to create") => ReactNode;
 type PortraitValues = { style: string };
 /** What the page is doing. `closed` is a result that cannot be shown while the styles are unavailable. */
@@ -97,8 +99,9 @@ export function PortraitWorkspace({ getToken, userId = null, isSignedIn, authLoa
     setPosition(previous => ({ ...previous, style, picked: true }));
   }, [replaceUrl]);
 
+  const returnedAt = useRef(-beforeSpending);
   function create() {
-    if (!job.canSubmit) return;
+    if (!job.canSubmit || performance.now() - returnedAt.current < beforeSpending) return;
     window.scrollTo?.({ top: 0 });
     void job.submit();
   }
@@ -106,6 +109,7 @@ export function PortraitWorkspace({ getToken, userId = null, isSignedIn, authLoa
   function makeAnother() {
     void clearFlowDraft("portrait").catch(() => {}); // The draft also expires by itself.
     leavingResult.current = view === "result";
+    returnedAt.current = performance.now();
     job.startAgain();
     window.scrollTo?.({ top: 0 });
     setPosition(previous => ({ ...previous, result: undefined, picked: true }));
