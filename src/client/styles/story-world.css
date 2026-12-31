@@ -89,5 +89,7 @@ a.sw-link { display: inline-flex; align-items: center; }
   .sw-head p, .sw-theme-field label { font-size: 14px; }
   [data-stacked="true"] h1 { font-size: 25px; }
   .story-world .sw-foot, .sw-foot #story-length { font-size: 12.5px; }
+  .sw-foot > div:last-child { gap: 5px; }
+  .sw-film .sw-foot { margin-right: -8px; margin-left: -8px; }
 }
 @media (prefers-reduced-motion: reduce) { .story-world *, .story-world *::before, .story-world *::after { animation: none !important; transition: none !important; } }
