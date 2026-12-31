@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { useTestDom } from "../../../test/dom";
+import { relativeTime } from "../lib/relativeTime";
 import { CreationsWorkspace } from "./CreationsLibrary";
 
 const dom = useTestDom();
@@ -22,6 +23,9 @@ beforeEach(() => { window.history.replaceState(null, "", "/library"); });
 describe("My creations", () => {
   it("lists stories and portraits newest first with type labels, thumbnails and result links", async () => {
     const now = Date.now();
+    // Just after midnight these are "yesterday", so the expected labels follow the clock.
+    const comicDate = relativeTime(now - 2.1 * 3_600_000);
+    const crayonDate = relativeTime(now - 60 * 60_000);
     const fetchMock = mockApi([
       { id: "comic", format: "comicBook", status: "processing", stage: 2, total: 5, createdAt: now - 2.1 * 3_600_000, mood: "newsprint-pop", theme: "A secret door", storyPreview: "B".repeat(200), hasPhoto: true },
       { id: "video", format: "motionStory", status: "ready", createdAt: now - 7.5 * 60_000 },
@@ -41,14 +45,14 @@ describe("My creations", () => {
       const comic = items[2]!;
       const texts = (item: HTMLElement) => [...item.querySelectorAll("p")].map(line => line.textContent);
       // One line that identifies the story, then the date. The state is said once, in the picture area, and describes the link.
-      expect(texts(comic)).toEqual(["A secret door", "2 hours ago"]);
+      expect(texts(comic)).toEqual(["A secret door", comicDate]);
       expect(comic.textContent!.match(/In progress/g)).toHaveLength(1);
       const open = dom.within(comic).getByRole("link", { name: "Comic book story" });
       expect(open.getAttribute("href")).toBe("/story?format=comicBook&step=result&result=comic");
-      expect(open.getAttribute("aria-describedby")!.split(" ").map(id => document.getElementById(id)?.textContent)).toEqual(["In progress: Stage 3 of 5", "2 hours ago"]);
+      expect(open.getAttribute("aria-describedby")!.split(" ").map(id => document.getElementById(id)?.textContent)).toEqual(["In progress: Stage 3 of 5", comicDate]);
       for (const text of ["Bold & playful", "With photo", "Show more"]) expect(dom.within(comic).queryByText(text)).toBeNull();
       const crayon = items[1]!;
-      expect(texts(crayon)).toEqual(["1 hour ago"]);
+      expect(texts(crayon)).toEqual([crayonDate]);
       expect(dom.within(crayon).getByRole("link", { name: "Crayon portrait" }).getAttribute("href")).toBe("/portrait?style=crayon&step=result&result=p-ready");
       await dom.waitFor(() => expect(crayon.querySelector(".creation-thumb img")?.getAttribute("alt")).toBe("Crayon portrait"));
       await dom.waitFor(() => expect(items[0]!.querySelector(".creation-thumb img")?.getAttribute("alt")).toBe("Frame from motion story"));
