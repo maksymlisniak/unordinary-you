@@ -1,6 +1,7 @@
 import { useEffect, useRef, type MouseEvent, type PointerEvent } from "react";
 import { storyFormats } from "../../../shared/story";
 import { stepArtwork } from "../../lib/story-artwork";
+import { SceneHeader } from "../SceneHeader";
 import { BookScene, BookStep, bookFont, turnPage } from "./BookWorld";
 import { ComicScene, ComicStep, comicFont, panPage } from "./ComicWorld";
 import { FilmScene, FilmStep, filmFont, rollFilm } from "./FilmWorld";
@@ -14,19 +15,6 @@ const worlds = {
   motionStory: { name: "film", Scene: FilmScene, Step: FilmStep, font: filmFont },
 };
 const animate = { childrensBook: turnPage, comicBook: panPage, motionStory: rollFilm };
-
-/** The logo and the way so far. Finished steps lead back until the story is being made. */
-function Trail({ flow, step }: { flow: StoryFlow; step: number }) {
-  return <header className="sw-header">
-    <a href="/">Unordinary You</a>
-    <ol aria-label="Story progress">{steps.map((name, index) => {
-      const at = index + 1, done = at < step;
-      return <li key={name} aria-current={at === step ? "step" : undefined} data-done={done}>
-        {done && step < 5 ? <button type="button" aria-label={`Back to ${name}`} title={name} disabled={flow.busy} onClick={() => flow.go(at)}><i /><span>{name}</span></button> : <><i /><span>{name}</span></>}
-      </li>;
-    })}</ol>
-  </header>;
-}
 
 const doubleTap = 300;
 /** A second tap of a double tap must never start a paid story: the create button stands where Continue was. */
@@ -78,7 +66,7 @@ export function StoryWorld({ flow }: { flow: StoryFlow }) {
   const shown = view.from === undefined ? [view.step] : [view.from, view.step];
   return <div className={`story-world sw-${name}`} data-stacked={stacked} data-turning={view.from !== undefined} aria-busy={waiting} onPointerDownCapture={press} onClickCapture={click}>
     <link rel="stylesheet" href={`https://fonts.googleapis.com/css2?family=${font}&display=swap`} />
-    <Trail flow={flow} step={view.step} />
+    <SceneHeader label="Story progress" steps={steps} current={view.step - 1} disabled={flow.busy} onStep={view.step < 5 ? index => flow.go(index + 1) : undefined} />
     <main ref={stage} className="sw-stage">
       <Scene stacked={stacked}>
         {shown.sort().map(at => <div key={`${view.format}-${at}`} className="sw-layer" data-layer={at} inert={at !== view.step} aria-hidden={at !== view.step || undefined}>

@@ -1,0 +1,22 @@
+/* The header of a creation scene (SceneHeader.tsx): the logo and the progress trail on the picture, with no bar.
+   A scene sets --gutter and --accent, and may set --scene-header-height. */
+.scene-header { position: absolute; z-index: 20; inset: 0 0 auto; display: flex; align-items: center; height: var(--scene-header-height, 56px); padding: 0 var(--gutter); pointer-events: none; }
+.scene-header > * { pointer-events: auto; }
+.scene-logo { display: flex; align-items: center; min-height: 44px; margin-right: auto; font-size: 20px; font-weight: 800; letter-spacing: -.03em; white-space: nowrap; }
+.scene-trail { display: flex; align-items: center; margin-right: -6px; }
+.scene-trail li { display: grid; place-items: center; min-width: 24px; height: 44px; }
+.scene-trail i { display: block; width: 9px; height: 9px; border: 1.5px solid; border-radius: 50%; opacity: .6; }
+.scene-trail [data-done] i { background: currentColor; opacity: 1; }
+.scene-trail button { display: grid; place-items: center; width: 44px; height: 44px; margin: 0 -10px; }
+.scene-trail button:hover i { transform: scale(1.35); }
+.scene-trail [aria-current] { padding: 0 6px; }
+.scene-trail [aria-current] span { padding: 0 12px; border-radius: 9px; background: var(--accent); color: #fff8ea; font-size: 14px; font-weight: 700; line-height: 26px; text-shadow: none; }
+.scene-account { display: grid; place-items: center; margin: 0 -8px 0 8px; }
+.scene-account button { display: grid; place-items: center; min-width: 44px; min-height: 44px; }
+@media (max-width: 350px) {
+  .scene-logo { font-size: 17px; }
+  .scene-trail li { min-width: 20px; }
+  .scene-trail button { margin: 0 -12px; }
+  .scene-trail [aria-current] { padding: 0 3px; }
+  .scene-trail [aria-current] span { padding: 0 9px; font-size: 13px; }
+}
