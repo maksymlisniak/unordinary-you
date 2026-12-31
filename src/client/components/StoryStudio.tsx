@@ -23,9 +23,9 @@ type Preview = { id: string; url: string; video: boolean };
 const active = storyActive;
 const steps = ["Theme", "Mood", "Story", "Photo", "Result"] as const;
 const formats = {
-  comicBook: { art: "comic", crop: "50% 50%" },
-  childrensBook: { art: "book", crop: "50% 50%" },
-  motionStory: { art: "motion", crop: "42% 50%" },
+  comicBook: { art: "comic-v2", crop: "55% 50%" },
+  childrensBook: { art: "book-v2", crop: "50% 50%" },
+  motionStory: { art: "motion-v2", crop: "46% 50%" },
 };
 const stepIds = [undefined, "theme", "mood", "story", "photo", "result"] as const;
 type StoryValues = { format: StoryFormat; mood: string; theme: string; story: string };
