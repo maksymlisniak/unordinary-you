@@ -19,8 +19,23 @@
 .bk-picture, .sw-book .sw-choice-picture { mask-image: linear-gradient(90deg, transparent, #000 8px, #000 calc(100% - 8px), transparent), linear-gradient(transparent, #000 8px, #000 calc(100% - 8px), transparent); mask-composite: intersect; -webkit-mask-composite: source-in; }
 .bk-picture { position: relative; display: block; overflow: hidden; }
 .bk-left > .bk-picture { position: absolute; inset: 5% 6.5% 5% 9%; }
-.bk-left > .story-viewer { position: absolute; inset: 5% 6.5% 3% 9%; align-content: center; }
-.bk-left .viewer-stage { width: min(100%, calc(100cqh * .4)); }
+/* The finished story, printed into the book: a picture on the left page, its words on the right. */
+.bk-reader { display: contents; }
+/* A page keeps its own height beside a longer one, or its words would jump when the turn ends. */
+[data-stacked="true"] .bk-reader > .sw-layer { align-self: start; min-height: 100svh; }
+.bk-print { position: relative; }
+.bk-print img { display: block; width: 100%; aspect-ratio: auto 1; user-select: none; }
+.bk-print h2 { position: absolute; inset: 0 0 auto; padding: 5% 6% 16%; background: linear-gradient(#f3dcb4 25%, #f3dcb4b0 60%, transparent); font: 800 clamp(24px, 2.5vw, 38px)/1.06 var(--display); letter-spacing: -.03em; text-wrap: balance; overflow-wrap: anywhere; }
+.bk-missing { display: grid; place-items: center; min-height: 200px; color: var(--muted); font-size: 14px; }
+.bk-left > .bk-print { position: absolute; inset: 5% 6.5% 5% 9%; display: grid; align-content: center; }
+.bk-left > .bk-print[data-cover] .bk-picture { position: absolute; inset: 0; }
+.bk-print[data-cover] img { height: 100%; object-fit: cover; }
+.bk-prose { container-type: inline-size; flex: 1 1 auto; display: flex; min-height: 0; padding: 0 4%; scrollbar-width: thin; }
+.bk-spread .bk-prose { overflow-y: auto; }
+.bk-prose p { width: 100%; margin: auto; font: 400 clamp(17px, var(--fit) * 1.35cqw, 30px)/1.5 Literata, Georgia, serif; text-align: center; text-wrap: pretty; white-space: pre-line; overflow-wrap: anywhere; }
+.bk-turn { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; color: var(--muted); font-size: 14px; white-space: nowrap; }
+.bk-turn button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--ink-colour); font-size: 15px; font-weight: 600; }
+.bk-turn button:only-child { margin-left: auto; color: var(--link); font-size: 16px; font-weight: 700; }
 .bk-title { position: absolute; inset: 5% 6.5% 5% 9%; display: flex; flex-direction: column; justify-content: center; gap: 7%; }
 .bk-title .bk-picture { aspect-ratio: 16 / 10; }
 .bk-title p { padding: 0 6%; font: 500 clamp(24px, 2.6vw, 38px)/1.2 Literata, Georgia, serif; text-align: center; text-wrap: balance; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
@@ -77,6 +92,13 @@
 .bk-page:has(.sw-result) .bk-band { height: clamp(160px, 38svh, 420px); margin: 0 0 18px; }
 [data-stacked="true"] .bk-page textarea { min-height: 96px; }
 .sw-book[data-stacked="true"] .sw-themes { flex: 1 0 auto; max-height: 580px; grid-template-rows: repeat(2, minmax(118px, 1fr)); margin: 14px 0 6px; }
+[data-stacked="true"] .bk-print { width: min(100%, var(--size, 46svh)); margin: 4px auto 0; }
+[data-stacked="true"] .bk-print[data-cover] { height: min(52svh, 150vw); width: min(100%, 36svh); }
+[data-stacked="true"] .bk-print[data-cover] .bk-picture { height: 100%; }
+[data-stacked="true"] .bk-print h2 { font-size: clamp(19px, 3.4svh, 30px); }
+[data-stacked="true"] .bk-prose { padding: 12px 0 4px; }
+[data-stacked="true"] .sw-result .bk-turn { align-self: stretch; justify-content: center; margin-block: -8px; }
+[data-stacked="true"] .sw-result .bk-turn button { margin: 0; }
 [data-stacked="true"] .bk-hero { padding: 6px 0 2px; }
 [data-stacked="true"] .bk-portrait { flex-basis: min(420px, 47svh); }
 .sw-book[data-stacked="true"] .sw-moods { justify-content: space-evenly; gap: 8px; padding: 8px 0 2px; }

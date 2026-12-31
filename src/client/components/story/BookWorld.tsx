@@ -3,7 +3,8 @@ import { sceneArtwork, storyThemes, themeArtwork, worldArtwork } from "../../lib
 import type { StepProps, StoryFlow } from "./flow";
 import { play, type TurnAnimation } from "./motion";
 import { ChangingPicture, Fill, InkedPicture } from "./Pictures";
-import { Opened, ResultText, storyProgress } from "./ResultParts";
+import { BookReader } from "./BookReader";
+import { ResultText, storyProgress } from "./ResultParts";
 import { Foot, FormatSwitch, MoodChoices, Photo, PhotoNotes, PhotoSlot, StepForm, StepHeading, StoryField, ThemeChoices, ThemeField } from "./StepParts";
 
 /** The open book on a felt table, or on a phone one page of it. */
@@ -73,12 +74,12 @@ function Picture({ flow, step, stacked }: Pick<StepProps, "flow" | "step" | "sta
 }
 
 export function BookStep({ flow, step, stacked, choosePhoto }: StepProps) {
-  const opened = step === 5 && flow.resultState === "ready" && flow.preview ? <Opened flow={flow} /> : null;
+  if (step === 5 && flow.resultState === "ready" && flow.preview) return <BookReader flow={flow} stacked={stacked} turn={turnPage} resting={<Picture flow={flow} step={step} stacked={stacked} />} />;
   // Beside the page on a desktop; on a phone inside it, and only where the page has no picture of its own.
-  const inside = stacked && (step === 3 || step === 5 && !opened) ? <div className="bk-band"><Picture flow={flow} step={step} stacked /></div> : null;
+  const inside = stacked && (step === 3 || step === 5) ? <div className="bk-band"><Picture flow={flow} step={step} stacked /></div> : null;
   return <>
-    {!stacked && <div className="bk-left">{opened ?? <Picture flow={flow} step={step} stacked={false} />}</div>}
-    <div className="bk-right">{step === 5 ? <div className="bk-page">{inside}<ResultText flow={flow}>{stacked && opened}</ResultText></div>
+    {!stacked && <div className="bk-left"><Picture flow={flow} step={step} stacked={false} /></div>}
+    <div className="bk-right">{step === 5 ? <div className="bk-page">{inside}<ResultText flow={flow} /></div>
       : <StepForm flow={flow} step={step} className="bk-page">
         <StepHeading flow={flow} step={step} />
         {inside}

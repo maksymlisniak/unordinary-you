@@ -420,6 +420,41 @@ describe("Visualize your story", () => {
     });
   });
 
+  it("prints a finished children's book into the open book, with the download beside its cover", async () => {
+    let broken = false;
+    const fetchMock = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async url => {
+      if (String(url).endsWith("/file")) return new Response("pdf", { headers: { "Content-Type": "application/pdf" } });
+      if (String(url).endsWith("/pages")) return broken ? new Response("down", { status: 503 }) : Response.json({ format: "childrensBook", title: "The Milk Shop", language: "en", pages: [
+        { kind: "cover" }, { kind: "book", text: "A cow sat at the till." }, { kind: "book", text: "Milk, she said." }] });
+      if (/\/pages\/\d$/.test(String(url))) return new Response("png", { headers: { "Content-Type": "image/png" } });
+      return Response.json({ jobs: [{ id: "book", format: "childrensBook", status: "ready" }] });
+    });
+    try {
+      window.history.replaceState(null, "", "/story?format=childrensBook&step=result&result=book");
+      const view = dom.render(<StoryWorkspace getToken={getToken} isSignedIn restoreDraft={false} />);
+      expect(await view.findByRole("img", { name: "Cover of The Milk Shop" })).toBeTruthy();
+      expect(view.getByRole("link", { name: "Download PDF" })).toBeTruthy();
+      dom.fireEvent.click(view.getByRole("button", { name: "Open the book" }));
+      expect(await view.findByText("A cow sat at the till.")).toBeTruthy();
+      expect(view.getByRole("img", { name: "Illustration for page 1" })).toBeTruthy();
+      expect(view.queryByRole("link", { name: "Download PDF" })).toBeNull();
+      dom.fireEvent.keyDown(document.body, { key: "ArrowRight" });
+      expect(await view.findByText("Milk, she said.")).toBeTruthy();
+      expect(view.queryByRole("button", { name: "Next page" })).toBeNull();
+      dom.fireEvent.keyDown(document.body, { key: "ArrowRight" });
+      dom.fireEvent.click(view.getByRole("button", { name: "Previous page" }));
+      expect(await view.findByText("A cow sat at the till.")).toBeTruthy();
+      dom.fireEvent.click(view.getByRole("button", { name: "Next page" }));
+      dom.fireEvent.click(await view.findByRole("button", { name: "To the cover" }));
+      expect(await view.findByRole("link", { name: "Download PDF" })).toBeTruthy();
+      view.unmount();
+      broken = true;
+      const failing = dom.render(<StoryWorkspace getToken={getToken} isSignedIn restoreDraft={false} />);
+      expect(await failing.findByText(/pages could not load/)).toBeTruthy();
+      expect(failing.getByRole("link", { name: "Download PDF" })).toBeTruthy();
+    } finally { fetchMock.mockRestore(); }
+  });
+
   it("reads a finished comic page by page with balloons, keyboard and swipe, and still downloads the PDF", async () => {
     const urls: string[] = [];
     const fetchMock = spyOn(globalThis as { fetch: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> }, "fetch").mockImplementation(async (url, init) => {

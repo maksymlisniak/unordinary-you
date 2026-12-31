@@ -1,3 +1,4 @@
+import { ArrowLeft } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { ClerkProvider, UserButton, useAuth } from "@clerk/react";
 import { portraitStyleBySlug, type PortraitStyleSlug } from "../../shared/portrait";
@@ -138,6 +139,7 @@ export function PortraitWorkspace({ getToken, userId = null, isSignedIn, authLoa
   return <main className="portrait-scene" data-view={view} onDragOver={over} onDragLeave={studio.handleDragLeave} onDrop={drop}>
     <SceneHeader label="Portrait progress" steps={steps} current={view === "photo" ? 0 : 1} onStep={view === "result" ? makeAnother : undefined} account={isSignedIn && view === "result" ? account : undefined} />
     <div className="scene-top">
+      {view === "photo" && <a className="scene-back" href={landingHref("portrait")}><ArrowLeft size={17} aria-hidden="true" /> Back</a>}
       <h1 ref={heading} tabIndex={-1}>{title}</h1>
       <p role="status">{lead}</p>
     </div>
