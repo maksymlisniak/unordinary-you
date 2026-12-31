@@ -91,7 +91,7 @@ Rejected and uncertain submissions count toward the fal limit; already submitted
 
 ## Pages and URLs
 
-Both creation flows use the same scheme: the format or style is chosen on the landing page, the flow page reflects the step and selection in the query, each step is a browser history entry (back and forward move between steps), and results are addressable. A flow URL without a valid format or style returns to the landing page.
+Both creation flows use the same scheme: the format or style is chosen on the landing page, the flow page reflects the step and selection in the query, each step is a browser history entry (back and forward move between steps), and results are addressable. A flow URL without a valid format or style returns to the landing page. The portrait page can also change the style itself; that replaces the current history entry instead of adding one.
 
 | Path | Shows |
 | --- | --- |
